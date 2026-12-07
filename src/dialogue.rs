@@ -5,7 +5,7 @@ const MENTION: &str = "@Mira";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Intent {
-    Attention, Greeting, Follow, Stay, Autonomous, Status, Clarify,
+    Attention, Greeting, Follow, Stay, Autonomous, Status, Build(crate::construction::Design), Clarify,
 }
 
 fn identifier(c: char) -> bool {
@@ -61,7 +61,7 @@ pub fn parse(raw: &str) -> Option<Intent> {
         "faça o que quiser" | "pode fazer o que quiser" => Intent::Autonomous,
         "como você está" | "como voce esta" | "quanto de vida você tem" |
         "qual é sua vida" | "qual seu estado" => Intent::Status,
-        _ => Intent::Clarify,
+        _ => crate::construction::Design::parse(words).map_or(Intent::Clarify, Intent::Build),
     })
 }
 
@@ -110,6 +110,12 @@ mod tests {
     }
     #[test] fn no_unbounded_text() {
         assert_eq!(parse(&format!("@Mira {}", "a".repeat(2048))), None);
+    }
+    #[test] fn construction_requires_address_and_unambiguous_design(){
+        use crate::construction::{Design,Shape,Material};
+        assert_eq!(parse("@Mira, planeje uma casa de madeira 7x5"),Some(Intent::Build(Design{shape:Shape::Shelter,material:Material::Oak,width:7,depth:5})));
+        assert_eq!(parse("planeje uma casa de madeira 7x5"),None);
+        assert_eq!(parse("@Mira, não construa uma casa de madeira 7x5"),Some(Intent::Clarify));
     }
     #[test] fn natural_modes_and_status() {
         assert_eq!(parse("@Mira, faça o que quiser"), Some(Intent::Autonomous));

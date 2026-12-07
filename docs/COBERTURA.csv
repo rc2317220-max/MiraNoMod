@@ -12,13 +12,13 @@ Armas e combate,"Espada, machado, arco, besta, tridente, maça, escudo",Pendente
 Projéteis,"Flechas, pérolas, bolas de neve, poções",Pendente,Ações vanilla via executor contextual; sem atalhos
 Inventário,"Slots, mão, equipamento, pilhas",Pendente,Mob só fornece equipamento; inventário persistente próprio necessário
 Armazenamento,"Baú, barril, shulker, funil, Ender chest",Simulação parcial,Transferências e autorização reais pendentes; Ender chest exige dados próprios
-Fabricação,"Bancada, receitas, inventário",Pendente,Registros reais e consumo atômico de ingredientes
+Fabricação,"Bancada, receitas, inventário",Planejador quantitativo testado R03,"Receitas tipadas e busca limitada; registros reais e executor transacional pendentes"
 Fornalha,"Combustível, fundir, retirar",Simulação parcial,Receita simbólica; execução e tempo real pendentes
 Alquimia,Produzir e beber/arremessar poções,Simulação parcial,Consumo simbólico de remédio; efeitos reais e fabricação pendentes
 Encantamentos,"Encantar, rebolo, bigorna, ferraria",Pendente,Menus/transações sem suporte direto no fake player
 Agricultura,"Plantar, colher e replantar",Pendente,"Permissões de ação, ferramenta, maturidade, inventário"
 Pesca,"Vara, boia, espera, recompensa",Pendente,Entidade da boia e uso contínuo
-Construção,"Minerar, colocar, construir e farms",Pendente,"Ação vanilla, duração de mineração e autorização"
+Construção,"Minerar, colocar, construir e farms",Blueprint e planejamento testados R03,"Abrigo/muro/plataforma; percepção e colocação física ainda não integradas"
 Redstone,"Portas, botões, alavancas, circuitos",Pendente,Interação e conhecimento de estados
 Transporte,"Barco, minecart, cavalo, burro, mula",Pendente,Fake player não monta; executor de veículo necessário
 Montarias,"Domar, equipar, alimentar",Pendente,Interação vanilla e inventários de montaria

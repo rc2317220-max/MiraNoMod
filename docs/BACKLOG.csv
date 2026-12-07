@@ -69,12 +69,12 @@ F7 Conhecimento e projetos,KNOW-01,Registros vanilla versionados,Reload invalida
 F7 Conhecimento e projetos,KNOW-02,Propriedades e compatibilidade,Dados reais em vez de IDs fixos,Pendente de validação/implementação específica
 F7 Conhecimento e projetos,EXP-01,Biomas e estruturas,Somente descoberta e memória,Pendente de validação/implementação específica
 F7 Conhecimento e projetos,EXP-02,Mapas e bússolas,Itens e localização legítima,Pendente de validação/implementação específica
-F7 Conhecimento e projetos,BUILD-01,Blueprint e materiais,Construção por ações e consumo,Pendente de validação/implementação específica
+F7 Conhecimento e projetos,BUILD-01,Blueprint e materiais,Construção por ações e consumo,Núcleo R03 testado; execução física pendente
 F7 Conhecimento e projetos,BUILD-02,Farms e automação,Projeto e manutenção verificáveis,Pendente de validação/implementação específica
 F7 Conhecimento e projetos,RED-01,"Alavancas, botões, sensores, pistões, comparadores",Estados e ticks reais,Pendente de validação/implementação específica
 F7 Conhecimento e projetos,PROG-01,Progressão de ferramentas e armaduras,Recursos reais e aquisição em survival,Pendente de validação/implementação específica
 F7 Conhecimento e projetos,PROG-02,Nether/End/chefes,"Preparação, retirada e objetivos",Pendente de validação/implementação específica
-F7 Conhecimento e projetos,PLAN-01,GOAP e HTN hierárquico,"Preempção, custo, orçamento e replanejamento",Pendente de validação/implementação específica
+F7 Conhecimento e projetos,PLAN-01,GOAP e HTN hierárquico,"Preempção, custo, orçamento e replanejamento",GOAP e decomposição inicial testados; integração pendente
 F8 Social e UI,SOC-01,Pedidos e parser PT-BR,"Gramática semântica, contexto, ambiguidade, autorização, recusa e adaptação",Pendente de validação/implementação específica
 F8 Social e UI,SOC-02,Relações e confiança,"Reincidência, perdão e memória durável",Pendente de validação/implementação específica
 F8 Social e UI,SOC-03,Autonomia sem dono,Rotina em chunk carregado,Pendente de validação/implementação específica

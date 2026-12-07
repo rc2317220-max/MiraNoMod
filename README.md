@@ -44,3 +44,10 @@ A revisão documental V3.0 permanece normativa. A migração de comunicação po
 - [Voz offline — decisão técnica F03](docs/VOICE.md)
 
 - [Primeiro despertar e identidade por mundo](docs/F01_CORPO.md) — candidato experimental; não é build instalável.
+
+## R03 — planejamento de projetos
+- `src/construction.rs`: desenho paramétrico e escolha de próxima colocação a partir de fatos observados.
+- `src/resources.rs`: planejamento de receitas e alocação de recursos; não fabrica itens.
+- `@Mira, planeje uma casa de madeira 7x5`: calcula quantidade de blocos; não constrói no mundo nesta revisão.
+- A árvore remota mantém o contrato do SDK-alvo. O pacote local R03 inclui R02 experimental ainda não reconciliada. Ver `docs/PROGRESSO.md`.
+- Teste do parser: `rustc --edition=2024 --test src/dialogue_tests.rs` ou `bash scripts/test-core.sh`.

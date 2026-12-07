@@ -14,9 +14,11 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 "$compiler" --edition=2024 --test src/brain.rs -o "$tmp/brain"
 "$tmp/brain"
-"$compiler" --edition=2024 --test src/dialogue.rs -o "$tmp/dialogue"
+"$compiler" --edition=2024 --test src/dialogue_tests.rs -o "$tmp/dialogue"
 "$compiler" --edition=2024 --test src/identity.rs -o "$tmp/identity"
 "$tmp/identity"
+"$compiler" --edition=2024 --test src/resources.rs -o "$tmp/resources"
+"$tmp/resources"
 if grep -nE 'fn[[:space:]]+register_commands|Command::new[[:space:]]*\(' src/*.rs; then
     echo "Legacy command registration found"
     exit 1
