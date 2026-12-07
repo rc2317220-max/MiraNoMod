@@ -57,7 +57,7 @@ fn inspect_site(host:&dyn Host,level:LevelRef,eye:[f64;3],b:[i32;3])->Option<Sit
 /// A single verified waypoint is submitted to the engine. Retains progress and
 /// rejects changed or stalled routes instead of repeatedly issuing the endpoint.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-enum TravelKind{Follow,Retreat(Danger)}
+enum TravelKind{Follow,Retreat(Danger),Roam}
 #[derive(Default,Debug)]
 pub struct Travel{kind:Option<TravelKind>,nav:navigation::Navigator,retry_after:u64}
 impl Travel{
@@ -82,8 +82,8 @@ impl Travel{
         else{self.nav.rejected(step.cell,now);let _=mob.stop(host);false}
     }
 }
-fn point(c:Cell)->[f64;3]{[f64::from(c[0])+0.5,f64::from(c[1]),f64::from(c[2])+0.5]}
-fn cell(at:[f64;3])->Option<Cell>{
+pub fn point(c:Cell)->[f64;3]{[f64::from(c[0])+0.5,f64::from(c[1]),f64::from(c[2])+0.5]}
+pub fn cell(at:[f64;3])->Option<Cell>{
     let at=at.map(f64::floor);at.iter().all(|v|v.is_finite()&&*v>=f64::from(i32::MIN)&&*v<=f64::from(i32::MAX)).then(||at.map(|v|v as i32))
 }
 fn distance(a:[f64;3],b:[f64;3])->f64{(a[0]-b[0]).hypot(a[1]-b[1]).hypot(a[2]-b[2])}
@@ -128,6 +128,21 @@ pub fn follow(host:&mut dyn ServerHost,level:LevelRef,e:EntityRef,mob:MobRef,tar
     travel.route(host,level,eye,pos,mob,TravelKind::Follow,&goals,now,1.0,|p|{
         let d=distance(point(p),target);if d<1.25{u32::MAX}else if d>start_distance+1.{15}else{0}
     })
+}
+
+/// Only currently visible, loaded, supported destinations. A selected
+/// destination remains a proposal until every actual step is checked.
+pub fn routine_candidates(host:&dyn Host,level:LevelRef,e:EntityRef)->Vec<Cell>{
+    let Some(origin)=e.position(host).and_then(cell)else{return Vec::new();};
+    let Some(eye)=e.eye_position(host)else{return Vec::new();};
+    candidates(origin).filter(|&p|walk_cell(host,level,eye,p,None)).collect()
+}
+pub fn roam(host:&mut dyn ServerHost,level:LevelRef,e:EntityRef,mob:MobRef,goal:Cell,travel:&mut Travel,now:u64)->bool{
+    let Some(pos)=e.position(host).filter(|p|cell(*p).is_some())else{return false;};
+    let Some(eye)=e.eye_position(host)else{return false;};
+    if cell(pos)==Some(goal){travel.clear();let _=mob.stop(host);return true;}
+    if !walk_cell(host,level,eye,goal,None){travel.clear();let _=mob.stop(host);return false;}
+    travel.route(host,level,eye,pos,mob,TravelKind::Roam,&[goal],now,0.85,|_|0)
 }
 #[cfg(test)]mod tests{
  use super::*;

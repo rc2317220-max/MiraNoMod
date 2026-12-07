@@ -19,9 +19,19 @@ impl EntityRenderer for MiraRenderer {
         let light=draw.light();
         let state=e.living.as_ref();
         let body=state.map_or(e.yaw,|s|s.body_rot);
-        let step=state.map_or(0.,|s|(s.walk_animation_pos*0.6662).cos()*s.walk_animation_speed.clamp(0.,1.)*38.);
+        let mut input=crate::animation::Input{age:e.age,..Default::default()};
+        if let Some(s)=state{
+            input.walk_pos=s.walk_animation_pos;input.speed=s.walk_animation_speed;input.head_yaw=s.y_rot;input.head_pitch=s.x_rot;input.death=s.death_time;
+            #[cfg(not(mira_legacy_sdk_check))]
+            {input.swimming=s.is_in_water;input.hurt=s.has_red_overlay;}
+        }
+        let pose=crate::animation::sample(input);
         draw.push();
         draw.rotate_about([0.,1.,0.],-body,[0.;3]);
+        draw.scale([pose.emerge;3]);
+        draw.rotate_about([1.,0.,0.],pose.lean,PIVOTS[1]);
+        draw.rotate_about([0.,0.,1.],pose.roll,PIVOTS[1]);
+        draw.scale([1.,pose.breath,1.]);
         if let Some(s)=state{
             let k=s.scale*s.age_scale;
             if k.is_finite()&&k>0.{draw.scale([k;3]);}
@@ -30,20 +40,14 @@ impl EntityRenderer for MiraRenderer {
         for (g,m) in GROUPS.iter().zip(models.iter()){
             draw.push();
             if (2..=7).contains(&g.bone){
-                if let Some(s)=state{
-                    draw.rotate_about([0.,1.,0.],-s.y_rot.clamp(-75.,75.),PIVOTS[2]);
-                    draw.rotate_about([1.,0.,0.],s.x_rot.clamp(-55.,55.),PIVOTS[2]);
-                }
-                if g.bone>=3{
-                    let sway=step*0.08+(e.age*0.13).sin()*1.25;
-                    draw.rotate_about([1.,0.,0.],sway,PIVOTS[g.bone]);
-                }
-            }else if g.bone>=8{
-                let angle=match g.bone{8|11=>-step,9|10=>step,_=>0.};
-                draw.rotate_about([1.,0.,0.],angle,PIVOTS[g.bone]);
+                draw.rotate_about([0.,1.,0.],-pose.head_yaw,PIVOTS[2]);
+                draw.rotate_about([1.,0.,0.],pose.head_pitch,PIVOTS[2]);
+                if g.bone>=3{draw.rotate_about([1.,0.,0.],pose.hair[g.bone-3],PIVOTS[g.bone]);}
+            }else if (8..=11).contains(&g.bone){
+                draw.rotate_about([1.,0.,0.],pose.limb[g.bone-8],PIVOTS[g.bone]);
             }
             draw.set_light(if g.emissive{0xf0f0}else{light});
-            let result=draw.model(*m,0xffffffff);
+            let result=draw.model(*m,if g.emissive{0xffffffff}else{pose.tint});
             draw.pop();
             if let Err(err)=result {
                 draw.set_light(light);draw.pop();

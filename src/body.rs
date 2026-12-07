@@ -65,12 +65,11 @@ pub fn first_wake(host: &mut dyn ServerHost, p: PlayerRef) -> &'static str {
         return "Sistema Mira: primeiro despertar disponível apenas ao anfitrião vivo.";
     }
     let Some(level) = p.entity().level(host) else { return "Sistema Mira: mundo indisponível."; };
-    if level.dimension().id(host) != Some("minecraft:overworld") || !level.in_place(host) {
-        return "Sistema Mira: primeiro despertar requer o Overworld ativo.";
-    }
+    if !level.in_place(host) {return "Sistema Mira: mundo indisponível."; }
     let Some(world)=host.world_dir() else{return "Sistema Mira: diretório do mundo indisponível.";};
     let journal=Journal::new(&world);
     let Some(tags)=p.entity().tags(host)else{return "Sistema Mira: vínculo indisponível.";};
+    if !matches!(journal.state(),Ok(State::Recorded(_)))&&level.dimension().id(host)!=Some("minecraft:overworld"){return "Sistema Mira: primeiro despertar requer o Overworld ativo.";}
     if matches!(journal.state(),Ok(State::Uninitialized)){
         if tags.contains("mira:bonded"){return "Sistema Mira: vínculo anterior; migração necessária.";}
         let Some(pos)=p.entity().position(host)else{return "Sistema Mira: posição indisponível.";};

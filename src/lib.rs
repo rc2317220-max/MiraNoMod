@@ -29,6 +29,8 @@ mod building;
 mod pack;
 mod storage;
 mod storage_contract;
+mod routine;
+mod animation;
 use brain::{Mode,Intent,Threat,Request,Decision};
 use mod_api::*;
 use std::{collections::HashMap, sync::Mutex, ops::ControlFlow, time::{Duration, Instant}};
@@ -47,6 +49,7 @@ struct Runtime {
     contact:Option<(u32,u128)>,
     last_seen:Option<(u128,u64,[f64;3])>,
     travel:perception::Travel,
+    routine:routine::Routine,
     identity:Option<identity::Identity>,
     commitment:Option<brain::Commitment>,
     plan_level:Option<LevelRef>,
@@ -266,7 +269,9 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
                             };
                             format!("Ar: {air} ticks; {danger}.")
                         }).unwrap_or_else(||"Não consegui verificar meu ambiente.".into());
-                        format!("Mira: Estou com {h:.1}/{m:.1} de vida. {physical} Meu objetivo de movimento é {state}.")
+                        let activity=agent.runtime.lock().unwrap_or_else(|e|e.into_inner()).get(&e)
+                            .and_then(|r|r.routine.activity()).map(|a|format!(" Estou {}.",a.label())).unwrap_or_default();
+                        format!("Mira: Estou com {h:.1}/{m:.1} de vida. {physical} Meu objetivo de movimento é {state}.{activity}")
                     },
                 _=>format!("Mira: Não consegui consultar minha vida. Meu objetivo de movimento é {state}."),
             };
@@ -284,7 +289,7 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
             match m{
                 Mode::Stay=>"Mira: Vou ficar por aqui, enquanto for seguro.",
                 Mode::Follow=>"Mira: Vou tentar acompanhá-lo quando for seguro.",
-                Mode::Autonomous=>"Mira: Vou parar de seguir você automaticamente.",
+                Mode::Autonomous=>"Mira: Vou explorar, observar e descansar por conta própria, sem abandonar minha segurança.",
             }.into()
         },
         Decision::Refuse(s)=>format!("Mira: {s}"),
@@ -502,7 +507,7 @@ impl MiraMod {
         if rt.plan_level!=Some(level)||rt.last_sample.is_some_and(|t|tick<t){
             let first_sample=rt.plan_level.is_none()&&rt.last_sample.is_none();
             rt.plan_level=Some(level);rt.commitment=None;rt.last_execution=None;rt.last_danger=None;
-            rt.last_threat=None;rt.pressure=brain::Pressure::default();rt.contact=None;rt.last_seen=None;rt.travel.clear();
+            rt.last_threat=None;rt.pressure=brain::Pressure::default();rt.contact=None;rt.last_seen=None;rt.travel.clear();rt.routine.clear();
             if !first_sample{rt.pending=None;}rt.next_plan=tick;rt.alerts.clear();rt.last_defense=None;
         }
         rt.last_sample=Some(tick);
@@ -572,6 +577,7 @@ impl MiraMod {
             let Some(rt)=guard.get_mut(&e)else{return;};
             rt.commitment=Some(c);rt.last_execution=Some(execution);rt.last_danger=Some(danger);
             rt.contact=contact;rt.last_seen=last_seen;
+            if mode!=Mode::Autonomous{rt.routine.clear();}else if !safe||settling{rt.routine.interrupt();}
             if changed{rt.travel.clear();}
             let alert=player.and_then(|_|rt.alerts.observe(danger,tick));
             let plan=tick>=next_plan||changed;
@@ -580,14 +586,14 @@ impl MiraMod {
         };
         if let (Some(p),Some(line))=(player,alert){self.private_reply(host,p,e,&format!("Mira: {line}"),voice::Tone::Alert);}
         // Active mining has its own per-tick executor; do not overwrite its path.
-        if safe&&(self.mining_active(e)||self.building_active(e)){
-            if settling{let _=mob.stop(host);}
-            if let Some(r)=self.runtime.lock().unwrap_or_else(|e|e.into_inner()).get_mut(&e){r.travel.clear();}
+        if safe&&(self.mining_active(e)||self.building_active(e)||self.pack.pending_for(e)){
+            if settling||self.pack.pending_for(e){let _=mob.stop(host);}
+            if let Some(r)=self.runtime.lock().unwrap_or_else(|e|e.into_inner()).get_mut(&e){r.travel.clear();r.routine.interrupt();}
             return;
         }
         if !should_plan{return;}
         if self.advance_work(host,e,mob,safe,settling){
-            if let Some(r)=self.runtime.lock().unwrap_or_else(|e|e.into_inner()).get_mut(&e){r.travel.clear();}
+            if let Some(r)=self.runtime.lock().unwrap_or_else(|e|e.into_inner()).get_mut(&e){r.travel.clear();r.routine.interrupt();}
             return;
         }
         let mut travel={
@@ -596,6 +602,34 @@ impl MiraMod {
         };
         let route_now=self.clock_ms();
         match execution {
+            Intent::Idle if mode==Mode::Autonomous&&safe&&!settling=>{
+                let mut routine={
+                    let mut g=self.runtime.lock().unwrap_or_else(|e|e.into_inner());
+                    let Some(r)=g.get_mut(&e)else{return;};std::mem::take(&mut r.routine)
+                };
+                if let Some(cell)=perception::cell(pos){
+                    let action=routine.decide(now,cell,o.health_fraction(),||perception::routine_candidates(host,level,e));
+                    // An actual view, sampled at most every eight seconds of game time.
+                    // Survey stores only first-hit observations, never authorizes harvesting.
+                    if matches!(action,routine::Action::Observe(_))&&routine.scan_due(now){
+                        let _=survey::observe(host,e,materials::Search::Wood);
+                    }
+                    match action{
+                        routine::Action::Observe(i)=>{
+                            travel.clear();let _=mob.stop(host);
+                            let [dx,dz]=[[4.,0.],[0.,4.],[-4.,0.],[0.,-4.]][usize::from(i)];
+                            let _=mob.look_at(host,[pos[0]+dx,pos[1]+1.4,pos[2]+dz]);
+                        }
+                        routine::Action::Roam(goal)|routine::Action::Return(goal)=>{
+                            if !perception::roam(host,level,e,mob,goal,&mut travel,route_now){
+                                routine.failed(goal,now);travel.clear();let _=mob.stop(host);
+                            }else{let _=mob.look_at(host,perception::point(goal));}
+                        }
+                        routine::Action::Rest=>{travel.clear();let _=mob.stop(host);}
+                    }
+                }else{routine.interrupt();travel.clear();let _=mob.stop(host);}
+                if let Some(r)=self.runtime.lock().unwrap_or_else(|e|e.into_inner()).get_mut(&e){r.routine=routine;}
+            }
             Intent::Follow=>{
                 if let Some(target)=owner_pos{
                     let _=mob.look_at(host,[target[0],target[1]+1.5,target[2]]);

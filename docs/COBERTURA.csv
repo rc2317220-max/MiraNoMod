@@ -54,3 +54,5 @@ Pressão R13,"Janela de dano real, identidade de agressor e perigo oculto",Candi
 Deslocamento R13,"Seguimento e fuga por rota observada",Candidato integrado não compilado,"A* ponderado e revalidação, orçamento limitado, sem natação avançada ou teleporte"
 Logística R14,"Inspeção e transferência de baú simples/barril",Candidato integrado não compilado,"Sete tipos comuns, 1 a 64 unidades, dono local, raio, backing, transação e recibo bilateral; sem menu ou baú duplo"
 Despertar R15,"Primeiro spawn pelo chat e chamada do corpo existente",Candidato integrado não compilado,"@mira apareca, journal, sem payload, sem teleporte ou recuperação"
+Vida R16,"Exploração, observação, retorno e descanso autônomos",Candidato integrado não compilado,"Referência de sessão, 14 blocos, A* e memória de visitas, sem trabalho destrutivo automático"
+Animação R16,"Emergência, respiração, marcha, natação e reação visual",Candidato integrado não compilado,"Curvas por frame com estado do SDK e grupos R08, sem ataque/uso de item específico"
