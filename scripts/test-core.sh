@@ -19,6 +19,9 @@ trap 'rm -rf "$tmp"' EXIT
 "$tmp/identity"
 "$compiler" --edition=2024 --test src/resources.rs -o "$tmp/resources"
 "$tmp/resources"
+# Núcleo IA offline v2 (mind, skills, memory, language, personality, voice): puro, sem SDK.
+"$compiler" --edition=2024 --test src/core_v2_tests.rs -o "$tmp/core_v2"
+"$tmp/core_v2"
 if grep -nE 'fn[[:space:]]+register_commands|Command::new[[:space:]]*\(' src/*.rs; then
     echo "Legacy command registration found"
     exit 1

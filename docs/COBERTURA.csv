@@ -4,21 +4,21 @@ Token,"Receita, item, textura, vínculo inicial",Rust/API + conteúdo,Receita e 
 Renderização,"Modelo R08, 17 OBJ, rig de 12 pivôs",Conversão + Rust/API,Animação procedural básica; bake e pose precisam de teste in game
 Locomoção,"Seguir, parar, livre, olhar e navegar",Rust/API,API de navegação; sem teste de caminhos reais
 Social,Recusar ordens de saque e ataque indevido; confiança,Núcleo testado,Comandos legados a remover; comunicação estrita @Mira e contexto por UUID pendentes
-Memória,"Agressões recentes, expiração, perdão",Núcleo testado + hook de dano,Histórico de curto prazo em RAM; memória longa e por UUID pendentes
-GOAP,"7 ações simbólicas, custo, risco, orçamento",Núcleo testado,Planejador não aciona inventários; não habilitar ações sem executor
+Memória,"Agressões recentes, expiração, perdão","Branch ia-offline-v2: núcleo testado (rustc 1.95, fora do pin); legado mantido","Episódica limitada por saliência/idade e CBR com penalidade que decai; ainda em RAM, sem persistência por UUID nem ligação ao Host"
+GOAP,"7 ações simbólicas, custo, risco, orçamento","Branch ia-offline-v2: núcleo testado (rustc 1.95, fora do pin)","src/mind: crenças tipadas, Utility com histerese, HTN, GOAP A* com orçamento e fatiamento, BT Prepare→Act→Observe→Commit/Abort; registro bloqueia toda habilidade sem adaptador; brain.rs legado ainda é o usado no jogo"
 Percepção,"Vida, posição, linha de visão, agressão real",Rust/API,Sem visão de chunks não carregados; campos ambientais ainda não preenchidos
 Autodefesa,Retirada e decisão de defender,Rust/API + núcleo testado,Dano pós-hit; sem ataque real nem PvP
 Armas e combate,"Espada, machado, arco, besta, tridente, maça, escudo",Pendente,"Executor de arma, cooldown, alcance e PvP"
 Projéteis,"Flechas, pérolas, bolas de neve, poções",Pendente,Ações vanilla via executor contextual; sem atalhos
 Inventário,"Slots, mão, equipamento, pilhas",Pendente,Mob só fornece equipamento; inventário persistente próprio necessário
 Armazenamento,"Baú, barril, shulker, funil, Ender chest",Simulação parcial,Transferências e autorização reais pendentes; Ender chest exige dados próprios
-Fabricação,"Bancada, receitas, inventário",Planejador quantitativo testado R03,"Receitas tipadas e busca limitada; registros reais e executor transacional pendentes"
+Fabricação,"Bancada, receitas, inventário",Planejador quantitativo testado R03,Receitas tipadas e busca limitada; registros reais e executor transacional pendentes
 Fornalha,"Combustível, fundir, retirar",Simulação parcial,Receita simbólica; execução e tempo real pendentes
 Alquimia,Produzir e beber/arremessar poções,Simulação parcial,Consumo simbólico de remédio; efeitos reais e fabricação pendentes
 Encantamentos,"Encantar, rebolo, bigorna, ferraria",Pendente,Menus/transações sem suporte direto no fake player
 Agricultura,"Plantar, colher e replantar",Pendente,"Permissões de ação, ferramenta, maturidade, inventário"
 Pesca,"Vara, boia, espera, recompensa",Pendente,Entidade da boia e uso contínuo
-Construção,"Minerar, colocar, construir e farms",Blueprint e planejamento testados R03,"Abrigo/muro/plataforma; percepção e colocação física ainda não integradas"
+Construção,"Minerar, colocar, construir e farms",Blueprint e planejamento testados R03,Abrigo/muro/plataforma; percepção e colocação física ainda não integradas
 Redstone,"Portas, botões, alavancas, circuitos",Pendente,Interação e conhecimento de estados
 Transporte,"Barco, minecart, cavalo, burro, mula",Pendente,Fake player não monta; executor de veículo necessário
 Montarias,"Domar, equipar, alimentar",Pendente,Interação vanilla e inventários de montaria
@@ -32,12 +32,13 @@ Emergência,"Lava, fogo, queda, falta de ar",Núcleo testado,Fatos ambientais n�
 Fome,"Fome, saturação, alimentação",Núcleo testado,Sem fome/saturação persistentes reais
 Progressão,"Equipamentos, chefes, metas de longo prazo",Pendente,Planejador hierárquico e conhecimento versionado
 Equilíbrio,"Sem rede/LLM, sem ataques não autorizados, sem teleporte",Código inspecionado + testes,Entidade de base zombie ainda tem efeitos herdados; não equivale a jogador
-Chat V3.0,"Menção literal @Mira e ausência de comandos",Candidato em código sem build,"Registro removido; filtro, gramática inicial e server_chat escritos; testes e integração pendentes"
-Linguagem V3.0,"Gramática semântica PT-BR e contexto",Candidato inicial sem build,"Somente frases completas de modos/estado; quantidades, contexto e intenções compostas pendentes"
-Voz V3.0,"TTS feminino offline e PCM espacial",Fonte do pin consultada,"open_audio_stream e StreamPlacement::Entity documentados no pin; SDK/binário, voz, licença e execução pendentes"
-Recuperação V3.0,"HP zero, incapacitação, 1 Token ou 3 Tokens",Pendente,"Preservar identidade e memória; sem recriar itens ou clone"
+Chat V3.0,Menção literal @Mira e ausência de comandos,Candidato em código sem build,"Registro removido; filtro, gramática inicial e server_chat escritos; testes e integração pendentes"
+Linguagem V3.0,Gramática semântica PT-BR e contexto,"Branch ia-offline-v2: núcleo testado (rustc 1.95, fora do pin)","src/language: números por extenso, frações, gírias, negação/restrições, referências com TTL, pedidos encadeados, exemplo 192/96/64/128; não ligado ao lib.rs nem testado com chat real"
+Voz V3.0,TTS feminino offline e PCM espacial,"Branch ia-offline-v2: núcleo testado (rustc 1.95, fora do pin); voz real ausente","src/voice: normalização, G2P próprio, fila, worker, efeito doce/robótico; Piper/Sherpa não ligado; reserva de formantes não inteligível; open_audio_stream não chamado"
+Recuperação V3.0,"HP zero, incapacitação, 1 Token ou 3 Tokens",Pendente,Preservar identidade e memória; sem recriar itens ou clone
 Memória longa V3.0,"Locais, relações, fatos, estratégias",Pendente,"Schema, migração, backup, TTL e fonte"
-Engenharia V3.0,"Geração paramétrica de farms e diagnóstico",Pendente,"Farm física com produção medida; módulos não presumidos funcionais"
-Personalidade V3.0,"Autonomia, negociação, recusa e reconciliação",Pendente,"Comportamento contextual; sem submissão ou vingança"
-UI V3.0,"Perfil, inventário, tarefas, memórias, projetos e configurações",Pendente,"Sem comandos; animações e recovery pela interface"
-Offline V3.0,"Cérebro, diálogo, voz, ações sem internet",Pendente,"Teste integral com rede desligada; sem LLM"
+Engenharia V3.0,Geração paramétrica de farms e diagnóstico,Pendente,Farm física com produção medida; módulos não presumidos funcionais
+Personalidade V3.0,"Autonomia, negociação, recusa e reconciliação","Branch ia-offline-v2: núcleo testado (rustc 1.95, fora do pin)","src/personality: humor, aceitar/negociar/adiar/recusar/não sei com estado real; fala intenção, nunca sucesso; reconciliação e memória longa pendentes"
+UI V3.0,"Perfil, inventário, tarefas, memórias, projetos e configurações",Pendente,Sem comandos; animações e recovery pela interface
+Offline V3.0,"Cérebro, diálogo, voz, ações sem internet",Pendente,Teste integral com rede desligada; sem LLM
+Habilidades v2,"Registro tipado: pré-condições, efeitos, custo, risco, timeout, retry, locks, evidência","Branch ia-offline-v2: núcleo testado (rustc 1.95, fora do pin)",Catálogo de 13 habilidades todas bloqueadas até adaptador verificado no Host; nenhuma executa no jogo

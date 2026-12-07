@@ -67,3 +67,11 @@ Próximo item concreto: F00 — localizar e completar arquivos R08 faltantes, co
 - Variante do parser do main (sem transferência R02 experimental): 31/31 testes de diálogo/construção, mais 13/13 resources; hashes conferidos. Código novo incorporado preservando assinatura do hook do pin. Não houve check completo do main nesta sessão.
 - R02 local não estava integralmente publicada no main. Preservar pacote integral R03 (inclui R02, R08 e logs), não substituir pela árvore remota parcial. R10 permanece meta de primeira versão jogável; nenhuma fase encerrada por contagem de testes.
 - Próximo item: reconciliar fontes R02 com SDK oficial, implementar primeira operação física de colocação/mineração com verificação de inventário e recibo, conectar observação por visibilidade e aquisição de recursos aos planejadores. Depois expandir tarefas e memória, sem atalhos.
+
+## IA offline v2 — branch ia-offline-v2 (2026-12-07)
+- Novo núcleo puro, sem SDK, sem LLM: `src/skills` (registro tipado + catálogo de 13 habilidades, todas bloqueadas sem adaptador), `src/mind` (crenças, Utility com histerese, HTN, GOAP A* com orçamento/fatiamento, BT com fases e locks, cache/replanejamento), `src/memory` (episódica + CBR), `src/language` (MIRA Language v2), `src/personality`, `src/voice`.
+- `dialogue.rs`: filtro `@Mira` extraído para `addressed_body()` e reutilizado; comportamento legado preservado.
+- Testes: núcleo v2 110/110; legados brain 20/20, dialogue_tests 31/31, identity 21/21, resources 13/13. Compilador local Rust 1.95.0 (59807616e), NÃO o pin 1.99.1/58cf8f9c: `scripts/test-core.sh` oficial pararia na checagem de revisão; testes rodados diretamente. Reexecutar com o pin.
+- Não ligado ao `lib.rs`: o mod em jogo continua usando `brain.rs`/`dialogue.rs` legados. Nenhuma habilidade v2 executa no mundo. Nada testado in-game; sem build ARM64/SMOD.
+- Voz: sem voz real. Reserva de formantes não inteligível em teste automático. Licenças pesquisadas em docs/VOICE.md.
+- Próximo item concreto: com o SDK do pin, ligar `language::understand` + `personality` ao handler de chat do `lib.rs` (só respostas, sem ações), depois um adaptador verificado de `Move` e `Give` com evidência, e só então liberar essas habilidades no `Registry`.
