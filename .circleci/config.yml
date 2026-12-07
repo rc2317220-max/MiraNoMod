@@ -1,0 +1,86 @@
+version: 2.1
+parameters:
+  run_core_tests:
+    type: boolean
+    default: false
+  import_r08:
+    type: boolean
+    default: false
+  publish_import_branch:
+    type: boolean
+    default: false
+jobs:
+  core-tests:
+    docker:
+      - image: cimg/base:stable
+    steps:
+      - checkout
+      - run:
+          name: Install and verify exact Rust revision
+          command: |
+            set -euo pipefail
+            source config/versions.env
+            if ! command -v rustup >/dev/null; then
+              curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            fi
+            export PATH="$HOME/.cargo/bin:$PATH"
+            rustup toolchain install "$RUST_VERSION" --profile minimal
+            rustup default "$RUST_VERSION"
+            echo 'export PATH="$HOME/.cargo/bin:$PATH"' >> "$BASH_ENV"
+      - run:
+          name: Test actual Rust core and mention parser
+          command: bash scripts/test-core.sh circle-evidence
+      - store_artifacts:
+          path: circle-evidence
+  r08-import:
+    docker:
+      - image: cimg/python:3.12
+    environment:
+      PUBLISH_IMPORT_BRANCH: << pipeline.parameters.publish_import_branch >>
+    steps:
+      - checkout
+      - run:
+          name: Import trusted archive onto detached main worktree
+          command: |
+            set -euo pipefail
+            mkdir -p circle-evidence
+            evidence="$PWD/circle-evidence"
+            archive="$(mktemp)"
+            if [ -f imports/MiraNoMod-arquivos-pendentes.zip ]; then
+              cp imports/MiraNoMod-arquivos-pendentes.zip "$archive"
+              expected=""
+            elif [ -n "${MIRA_R08_BUNDLE_URL:-}" ] && [ -n "${MIRA_R08_BUNDLE_SHA256:-}" ]; then
+              curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 --max-filesize 33554432 --output "$archive" "$MIRA_R08_BUNDLE_URL"
+              expected="$MIRA_R08_BUNDLE_SHA256"
+            else
+              echo "No input archive. Upload to input branch or configure HTTPS source and SHA256."
+              exit 1
+            fi
+            git fetch origin refs/heads/main
+            base=$(git rev-parse FETCH_HEAD)
+            base_dir=$(mktemp -d)
+            git worktree add --detach "$base_dir" "$base"
+            git -C "$base_dir" rev-parse HEAD > "$evidence/base-commit.txt"
+            python3 "$base_dir/scripts/import-r08.py" "$archive" --root "$base_dir" --sha256 "$expected" --report "$evidence/import.json" --stage
+            git -C "$base_dir" diff --cached --binary --full-index > "$evidence/r08-import.patch"
+            sha=$(sha256sum "$archive" | cut -d' ' -f1)
+            printf '%s\n' "$sha" > "$evidence/archive-sha256.txt"
+            if [ "$PUBLISH_IMPORT_BRANCH" = "true" ] && ! git -C "$base_dir" diff --cached --quiet; then
+              git -C "$base_dir" -c user.name='Mira CI' -c user.email='mira-ci@users.noreply.github.com' commit -m "assets: import original R08 resources"
+              branch="import/r08-${sha:0:12}-${base:0:8}"
+              # Requires a repository-scoped write-capable checkout credential.
+              # No force, no direct main update, no execution of imported scripts.
+              git -C "$base_dir" push origin "HEAD:refs/heads/$branch"
+              printf '%s\n' "$branch" > "$evidence/published-branch.txt"
+            fi
+      - store_artifacts:
+          path: circle-evidence
+workflows:
+  manual-core-tests:
+    when: << pipeline.parameters.run_core_tests >>
+    jobs:
+      - core-tests
+  manual-r08-import:
+    when: << pipeline.parameters.import_r08 >>
+    jobs:
+      - r08-import

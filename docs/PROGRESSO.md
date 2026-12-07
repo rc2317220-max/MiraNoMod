@@ -35,3 +35,7 @@ Próximo item concreto: F00 — localizar e completar arquivos R08 faltantes, co
 - Confirmado no fonte do pin que server_chat existe e oferece replies privadas; geração das assinaturas e build não verificados. PCM nativo confirmado na fonte; TTS não implementado.
 - Testes adicionados (10 diálogo, 1 cérebro), não executados: terminal indisponível. Nenhum gate F00/F01/F02/F03 concluído.
 - Próximo item concreto: completar importação R08, autenticar SDK, rodar baseline e testes da migração, verificar corpo e UI de despertar; depois validar chat real e contexto.
+
+## Infraestrutura de transporte e testes
+- Adicionados importador R08 conservador e configuração CircleCI opt-in. Não iniciados: não há conexão CircleCI nesta sessão, nem origem HTTPS externa confirmada para o ZIP. Materialização da Biblioteca retornou caminho, mas terminal não executa; hash e bytes não inspecionados. Não atualizar gate BASE-01 antes de importação e prova.
+- F03: referências de voz PT-BR e caminho PCM documentados; nenhuma voz instalada ou sintetizada.

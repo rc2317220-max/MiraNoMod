@@ -13,7 +13,7 @@ fn identifier(c: char) -> bool {
         || matches!(c, '\u{0300}'..='\u{036f}' | '\u{200c}' | '\u{200d}')
 }
 fn link_join(c: char) -> bool {
-    matches!(c, '.' | '-' | '+' | '%' | '/' | '\\' | ':' | '#')
+    matches!(c, '.' | '-' | '+' | '%' | '/' | '\\' | '#')
 }
 fn boundary(text: &str, start: usize, end: usize) -> bool {
     let mut left = text[..start].chars().rev();
@@ -82,6 +82,7 @@ mod tests {
     #[test] fn punctuation_without_space() {
         assert_eq!(parse("@Mira,me siga!"), Some(Intent::Follow));
         assert_eq!(parse("@Mira: fica aqui."), Some(Intent::Stay));
+        assert_eq!(parse("@Mira:fica aqui"), Some(Intent::Stay));
         assert_eq!(parse("Oi, @Mira!"), Some(Intent::Greeting));
     }
     #[test] fn mention_alone() {

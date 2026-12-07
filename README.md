@@ -39,3 +39,6 @@ cargo sunrise-mod build
 - [Fontes](docs/FONTES.md), [Preview 8](docs/PREVIEW8.md), [pins](config/versions.env), [repositório](docs/REPOSITORIO.md).
 
 A revisão documental V3.0 permanece normativa. A migração de comunicação posterior altera código; compilação/teste do candidato ainda pendentes.
+
+- [CircleCI — transporte e testes manuais](docs/CIRCLECI.md)
+- [Voz offline — decisão técnica F03](docs/VOICE.md)

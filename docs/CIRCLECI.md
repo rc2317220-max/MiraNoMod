@@ -1,0 +1,16 @@
+# CircleCI — transporte R08 e validação do núcleo
+
+O CircleCI não lê a Biblioteca do ChatGPT nem possui acesso a caminhos /mnt/data. Artifacts são saídas de jobs, e workspaces ligam jobs da mesma pipeline; não substituem uma origem de arquivos acessível. O HMI-Port já demonstra um padrão de CI aproveitável, mas não concede automaticamente credenciais a este repositório.
+
+## Entrada e execução manual
+- Opção 1: em uma branch de entrada (não main), enviar o ZIP original `MiraNoMod-arquivos-pendentes.zip` para `imports/MiraNoMod-arquivos-pendentes.zip`. O job usa checkout para ler o ZIP.
+- Opção 2: em Project Settings do CircleCI, fornecer `MIRA_R08_BUNDLE_URL` (HTTPS acessível ao runner) e `MIRA_R08_BUNDLE_SHA256` (hash de origem). Não enviar credenciais no chat nem commitar URLs assinadas/segredos.
+- Conectar MiraNoMod no CircleCI e acionar manualmente pipeline com `import_r08=true`. Para publicar branch de importação, `publish_import_branch=true` e credencial de escrita restrita a este repositório, previamente configurada no checkout. Sem escrita, deixar false: relatório e patch binário ficam em artifacts.
+- `run_core_tests=true` executa testes Rust do cérebro e do parser; não compila a engine. Todos parâmetros false por padrão: nenhum job automático.
+- A importação parte de uma worktree separada de origin/main; não carrega o commit do ZIP bruto para main. O importador aceita apenas caminhos e extensões de assets, arte e ferramentas próprias; não executa scripts do arquivo, nem sobrescreve arquivos existentes. Confere 17 grupos / 4498 faces, atlas e presença dos editáveis; conflito runtime é bloqueador. Revisar relatório e branch antes de merge.
+- O pacote foi localizado na Biblioteca (3.025.588 bytes na listagem/materialização); seu SHA256 e conteúdo não foram rechecados neste ambiente por indisponibilidade do terminal. Nenhum transporte, pipeline ou importação foi executado. Não declarar R08 importada.
+
+## Evidências esperadas
+`circle-evidence/import.json`, `archive-sha256.txt`, `base-commit.txt`, `r08-import.patch`, opcional `published-branch.txt`; para núcleo, `core-tests.log` com pin Rust, commit e resultados.
+
+Referências: https://circleci.com/docs/guides/optimize/artifacts/ ; https://circleci.com/docs/guides/orchestrate/workspaces/ ; https://circleci.com/docs/guides/orchestrate/pipeline-variables/ . Infraestrutura HMI: https://github.com/rc2317220-max/HMI-Port/blob/main/.circleci/config.yml .
