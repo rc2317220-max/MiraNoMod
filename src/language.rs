@@ -185,14 +185,14 @@ pub fn advice(d:Design,oak:Option<u32>,cobble:Option<u32>)->Option<String>{
     let (Some(o),Some(c))=(oak,cobble)else{return Some("Não posso recomendar um material sem confirmar ambos os estoques.".into());};
     let (a,b)=(n.saturating_sub(o),n.saturating_sub(c));
     let conclusion=if a<b{"Carvalho exige menos blocos adicionais."}else if b<a{"Pedregulho exige menos blocos adicionais."}else{"Ambos exigem a mesma quantidade adicional; mantenho o material atual até termos mais informações."};
-    Some(format!("A geometria exige {n} blocos em qualquer material. Pela mão secundária, faltam {a} tábuas de carvalho ou {b} pedregulhos. {conclusion} Não confirmei custos de coleta, resistência ou disponibilidade externa; não alterei o projeto."))
+    Some(format!("A geometria exige {n} blocos em qualquer material. Pelo estoque físico confirmado, faltam {a} tábuas de carvalho ou {b} pedregulhos. {conclusion} Não confirmei custos de coleta, resistência ou disponibilidade externa; não alterei o projeto."))
 }
 /// Pure quantities from actual blueprint, never a claim of completed work.
 pub fn estimate(d:Design,stock:Option<u32>)->Option<String>{
     let b=Blueprint::generate(d,1,[0;3])?;
     let count=b.blocks.len() as u32;
     let phases=[Phase::Foundation,Phase::Walls,Phase::Roof].map(|p|b.blocks.values().filter(|t|t.phase==p).count());
-    let supply=match stock{Some(s)=>format!("Tenho {s} blocos compatíveis na mão secundária. Faltam {} para partir do zero.",count.saturating_sub(s)),None=>"Não confirmei o estoque físico.".into()};
+    let supply=match stock{Some(s)=>format!("Tenho {s} blocos desse material no estoque físico confirmado. Faltam {} para partir do zero.",count.saturating_sub(s)),None=>"Não confirmei o estoque físico.".into()};
     let logs=if d.material==Material::Oak{format!(" Se todas as tábuas forem feitas de troncos de carvalho, são {} troncos para o projeto inteiro, sem outras receitas.",count.div_ceil(4))}else{String::new()};
     Some(format!("Projeto {} por {}: {count} blocos de {} (piso/base {}, paredes {}, teto {}). {supply}{logs} O terreno, o acesso e a colocação física ainda precisam ser validados; não comecei a construir.",d.width,d.depth,d.material.label(),phases[0],phases[1],phases[2]))
 }

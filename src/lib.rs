@@ -175,7 +175,7 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
         },
         D::Build(design)=>{
             agent.with_context(host,p,e,|c|c.remember(design));
-            return project_summary(host,e,design);
+            return project_summary(agent,host,e,design);
         },
         D::Language(request)=>{
             use language::{Outcome as O,Query as Q};
@@ -185,24 +185,24 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
                 handle_dialogue(agent,host,p,intent,None)
             };
             return match outcome{
-                O::Ready(d)=>project_summary(host,e,d),
+                O::Ready(d)=>project_summary(agent,host,e,d),
                 O::Compare(a,b)=>{
                     let counts=|d|construction::Blueprint::generate(d,1,[0;3]).map(|p|p.blocks.len()).unwrap_or(0);
                     let (x,y)=(counts(a),counts(b));
                     format!("Mira: O projeto atual usa {x} blocos de {}; a alternativa {} por {} usa {y} de {}. Diferença: {:+} blocos. Não alterei o projeto atual.",a.material.label(),b.width,b.depth,b.material.label(),y as i64-x as i64)
                 },
                 O::Advice(d)=>{
-                    let a=handover::stock(host,e,construction::Material::Oak);
-                    let b=handover::stock(host,e,construction::Material::Cobble);
+                    let a=agent.pack.total_stock(host,e,construction::Material::Oak);
+                    let b=agent.pack.total_stock(host,e,construction::Material::Cobble);
                     format!("Mira: {}",language::advice(d,a,b).unwrap_or_else(||"Não consegui comparar os materiais.".into()))
                 },
                 O::Fit(d,hypothetical)=>{
-                    let stock=hypothetical.or_else(||handover::stock(host,e,d.material));
+                    let stock=hypothetical.or_else(||agent.pack.total_stock(host,e,d.material));
                     let Some(budget)=stock else{return "Mira: Não consegui confirmar a quantidade disponível.".into();};
                     let Some(next)=language::fit(d,budget) else{return format!("Mira: Com {budget} blocos não consigo manter essa forma. O mínimo é {}. Posso sugerir outra estrutura, mas não alterei o projeto.",language::min_cost(d.shape));};
                     if agent.with_context(host,p,e,|c|c.remember(next)).is_none(){return "Mira: O contexto mudou; não alterei o projeto.".into();}
-                    let qualifier=if hypothetical.is_some(){"orçamento hipotético"}else{"estoque confirmado na mão secundária"};
-                    format!("Mira: Ajustei apenas o rascunho para o {qualifier} de {budget} blocos. {}",project_summary(host,e,next).trim_start_matches("Mira: "))
+                    let qualifier=if hypothetical.is_some(){"orçamento hipotético"}else{"estoque físico confirmado"};
+                    format!("Mira: Ajustei apenas o rascunho para o {qualifier} de {budget} blocos. {}",project_summary(agent,host,e,next).trim_start_matches("Mira: "))
                 },
                 O::NeedMaterial=>"Mira: De qual material? Posso planejar com tábuas de carvalho ou pedregulho.".into(),
                 O::NeedSize(shape)|O::InvalidSize(shape)=>format!("Mira: Preciso de dimensões válidas para esse projeto. {} Diga, por exemplo, @Mira, sete por cinco (ou 7 por 3 para muro).",match shape{construction::Shape::Shelter=>"Cada lado entre 5 e 12 blocos.",construction::Shape::Wall=>"Comprimento entre 1 e 12, altura entre 1 e 4.",construction::Shape::Platform=>"Cada lado entre 1 e 12."}),
@@ -261,8 +261,8 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
         Decision::Adapt(_)=>"Mira: Preciso cuidar da minha segurança primeiro.".into(),
     }
 }
-fn project_summary(host:&mut dyn ServerHost,e:EntityRef,d:construction::Design)->String{
-    let stock=handover::stock(host,e,d.material);
+fn project_summary(agent:&MiraMod,host:&mut dyn ServerHost,e:EntityRef,d:construction::Design)->String{
+    let stock=agent.pack.total_stock(host,e,d.material);
     language::estimate(d,stock).map(|x|format!("Mira: {x}")).unwrap_or_else(||"Mira: Não consegui calcular esse projeto.".into())
 }
 fn tune_mob(host:&mut dyn ServerHost,e:EntityRef) {

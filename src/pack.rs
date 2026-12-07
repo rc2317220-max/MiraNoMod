@@ -72,6 +72,15 @@ mod native {
         fn key(&self)->Option<Key>{self.key.lock().unwrap_or_else(|e|e.into_inner()).clone()}
         pub fn pending_for(&self,e:EntityRef)->bool{self.pending.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|p|p.body==e)}
         pub fn reset(&self){self.pending.lock().unwrap_or_else(|e|e.into_inner()).take();}
+        pub fn total_stock(&self,host:&mut dyn ServerHost,e:EntityRef,kind:Material)->Option<u32>{
+            if self.pending_for(e){return None;}
+            let key=self.key()?;
+            if !super::super::body::registered(host,e){return None;}
+            let stored=read(&key,host,e)?;
+            let mut total=handover::stock(host,e,kind)?;
+            for (r,n) in stored.values(){if material(host,r)?==kind{total=total.checked_add(*n)?;}}
+            Some(total)
+        }
         pub fn request(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,request:PackRequest,now:u64)->String{
             if !authorized(host,p,e){return "Mira: Só posso usar a mochila experimental perto do anfitrião, em sobrevivência e em segurança.".into();}
             let Some(key)=self.key()else{return "Mira: Inventário persistente indisponível.".into();};
@@ -157,6 +166,7 @@ impl Inventory{
     pub fn register(&self,_:&mut dyn Registrar){}
     pub fn pending_for(&self,_:EntityRef)->bool{false}
     pub fn reset(&self){}
+    pub fn total_stock(&self,host:&mut dyn ServerHost,e:EntityRef,kind:crate::construction::Material)->Option<u32>{crate::handover::stock(host,e,kind)}
     pub fn request(&self,_:&mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:PackRequest,_:u64)->String{
         "Mira: Inventário persistente indisponível neste SDK legado.".into()
     }
