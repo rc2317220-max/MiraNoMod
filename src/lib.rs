@@ -31,6 +31,7 @@ mod storage;
 mod storage_contract;
 mod routine;
 mod animation;
+mod metabolism;
 use brain::{Mode,Intent,Threat,Request,Decision};
 use mod_api::*;
 use std::{collections::HashMap, sync::Mutex, ops::ControlFlow, time::{Duration, Instant}};
@@ -50,6 +51,7 @@ struct Runtime {
     last_seen:Option<(u128,u64,[f64;3])>,
     travel:perception::Travel,
     routine:routine::Routine,
+    energy_position:Option<[f64;3]>,
     identity:Option<identity::Identity>,
     commitment:Option<brain::Commitment>,
     plan_level:Option<LevelRef>,
@@ -271,7 +273,8 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
                         }).unwrap_or_else(||"Não consegui verificar meu ambiente.".into());
                         let activity=agent.runtime.lock().unwrap_or_else(|e|e.into_inner()).get(&e)
                             .and_then(|r|r.routine.activity()).map(|a|format!(" Estou {}.",a.label())).unwrap_or_default();
-                        format!("Mira: Estou com {h:.1}/{m:.1} de vida. {physical} Meu objetivo de movimento é {state}.{activity}")
+                        let nutrition=agent.pack.energy(host,e).map(|v|format!(" Energia: {}/20.",v.bars())).unwrap_or_else(||" Energia indisponível.".into());
+                        format!("Mira: Estou com {h:.1}/{m:.1} de vida. {physical}{nutrition} Meu objetivo de movimento é {state}.{activity}")
                     },
                 _=>format!("Mira: Não consegui consultar minha vida. Meu objetivo de movimento é {state}."),
             };
@@ -507,7 +510,7 @@ impl MiraMod {
         if rt.plan_level!=Some(level)||rt.last_sample.is_some_and(|t|tick<t){
             let first_sample=rt.plan_level.is_none()&&rt.last_sample.is_none();
             rt.plan_level=Some(level);rt.commitment=None;rt.last_execution=None;rt.last_danger=None;
-            rt.last_threat=None;rt.pressure=brain::Pressure::default();rt.contact=None;rt.last_seen=None;rt.travel.clear();rt.routine.clear();
+            rt.last_threat=None;rt.pressure=brain::Pressure::default();rt.contact=None;rt.last_seen=None;rt.travel.clear();rt.routine.clear();rt.energy_position=None;
             if !first_sample{rt.pending=None;}rt.next_plan=tick;rt.alerts.clear();rt.last_defense=None;
         }
         rt.last_sample=Some(tick);
@@ -566,6 +569,27 @@ impl MiraMod {
         let danger=sensors.danger(o.health_fraction(),recent.is_some());
         let safe=danger==survival::Danger::None;
         let mode=mode(host,e);
+        if tick%20==0{
+            let moving={
+                let mut g=self.runtime.lock().unwrap_or_else(|e|e.into_inner());
+                let Some(r)=g.get_mut(&e)else{return;};
+                let moving=r.energy_position.is_some_and(|before|dist(before,pos)>0.25);
+                r.energy_position=Some(pos);moving
+            };
+            self.pack.exert(host,e,moving,recent.is_some()||sensors.danger(1.,false)!=survival::Danger::None);
+            // Food and recovery never mutate the backpack during a physical job
+            // or receipt; emergencies still retain first priority.
+            let physically_safe=sensors.danger(1.,recent.is_some())==survival::Danger::None;
+            if physically_safe&&!self.has_work(e){
+                if let Some(p)=player{
+                    if self.pack.auto_meal(host,p,e,self.clock_ms()).is_some(){
+                        let _=mob.stop(host);
+                    }
+                }
+                if tick%100==0&&!self.pack.pending_for(e){let _=self.pack.recover(host,e);}
+            }
+        }
+        let energy=self.pack.energy(host,e);
         // Reassess every five ticks; expensive navigation is throttled. A new hit
         // or changed live danger bypasses the throttle.
         let c=brain::choose_stable(mode,&o,prior,now,20);
@@ -608,7 +632,8 @@ impl MiraMod {
                     let Some(r)=g.get_mut(&e)else{return;};std::mem::take(&mut r.routine)
                 };
                 if let Some(cell)=perception::cell(pos){
-                    let action=routine.decide(now,cell,o.health_fraction(),||perception::routine_candidates(host,level,e));
+                    let hp=if energy.is_some_and(|v|v.rest_needed()){0.5}else{o.health_fraction()};
+                    let action=routine.decide(now,cell,hp,||perception::routine_candidates(host,level,e));
                     // An actual view, sampled at most every eight seconds of game time.
                     // Survey stores only first-hit observations, never authorizes harvesting.
                     if matches!(action,routine::Action::Observe(_))&&routine.scan_due(now){

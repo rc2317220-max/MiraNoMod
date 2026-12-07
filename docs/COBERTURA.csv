@@ -56,3 +56,4 @@ Logística R14,"Inspeção e transferência de baú simples/barril",Candidato in
 Despertar R15,"Primeiro spawn pelo chat e chamada do corpo existente",Candidato integrado não compilado,"@mira apareca, journal, sem payload, sem teleporte ou recuperação"
 Vida R16,"Exploração, observação, retorno e descanso autônomos",Candidato integrado não compilado,"Referência de sessão, 14 blocos, A* e memória de visitas, sem trabalho destrutivo automático"
 Animação R16,"Emergência, respiração, marcha, natação e reação visual",Candidato integrado não compilado,"Curvas por frame com estado do SDK e grupos R08, sem ataque/uso de item específico"
+Metabolismo R17,"Energia persistente e alimentação com débito real",Candidato integrado não compilado,"Pão e filé assado, attachment e journal, atividade observada, regeneração com heal nativo; sem efeitos de poções"

@@ -126,4 +126,3 @@ pub fn first_wake(host: &mut dyn ServerHost, p: PlayerRef) -> &'static str {
     let _ = level.request_save(host);
     "Sistema Mira: despertar solicitado. Verifique a presença do corpo antes de conversar."
 }
-

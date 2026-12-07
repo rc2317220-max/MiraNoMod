@@ -23,10 +23,10 @@ mod native {
     type Contents=StackList<ItemResource>;
     type Key=AttachmentKey<Contents>;
     #[derive(Default)]
-    pub struct Inventory{key:Mutex<Option<Key>>,pending:Mutex<Option<Receipt>>}
+    pub struct Inventory{key:Mutex<Option<Key>>,energy:Mutex<Option<AttachmentKey<crate::metabolism::Energy>>>,pending:Mutex<Option<Receipt>>}
     struct Receipt{player:PlayerRef,body:EntityRef,uuid:u128,level:LevelRef,tick:i64,deadline:u64,
         after:Contents,resource:ItemResource,expected:Destination,line:String}
-    enum Destination{Hand(u32),MainHand(u32),PlayerSlot{slot:usize,count:u32},StorageOnly,Container{anchor:crate::storage::Anchor,after:Vec<Option<ItemStack>>}}
+    enum Destination{Hand(u32),MainHand(u32),PlayerSlot{slot:usize,count:u32},StorageOnly,Container{anchor:crate::storage::Anchor,after:Vec<Option<ItemStack>>},Meal(crate::metabolism::Energy)}
     /// Owned by the active physical job, not the dialogue receipt queue.
     /// This prevents the next phase from starting merely because a string was returned.
     pub struct PreparationReceipt(Receipt);
@@ -112,6 +112,88 @@ mod native {
         pub fn register(&self,r:&mut dyn Registrar){
             let key=r.register_attachment_type(AttachmentDescriptor::new("mira:inventory_v1",StackList::new).serialize(ITEM_STACKS)).ok();
             *self.key.lock().unwrap_or_else(|e|e.into_inner())=key;
+            let energy=r.register_attachment_type(AttachmentDescriptor::new("mira:energy_v1",crate::metabolism::Energy::default).serialize(AttachmentCodec::new(
+                |e:&crate::metabolism::Energy,_|Ok(Some([("units".into(),Tag::Int(e.units() as i32))].into())),
+                |tag,_|match tag.get(&"units".into()){
+                    Some(Tag::Int(n))=>u32::try_from(*n).ok().and_then(crate::metabolism::Energy::new).ok_or(AttachmentError::Decode),
+                    _=>Err(AttachmentError::Decode),
+                }
+            ))).ok();
+            *self.energy.lock().unwrap_or_else(|e|e.into_inner())=energy;
+        }
+        fn energy_key(&self)->Option<AttachmentKey<crate::metabolism::Energy>>{
+            self.energy.lock().unwrap_or_else(|e|e.into_inner()).clone()
+        }
+        pub fn energy(&self,host:&mut dyn ServerHost,e:EntityRef)->Option<crate::metabolism::Energy>{
+            self.energy_key()?.get_existing(host,Holder::Entity(e.id()),|v|v.copied()).ok().map(|v|v.unwrap_or_default())
+        }
+        fn change_energy(&self,host:&mut dyn ServerHost,e:EntityRef,before:crate::metabolism::Energy,after:crate::metabolism::Energy)->bool{
+            let Some(key)=self.energy_key()else{return false;};
+            let Some(uuid)=e.uuid(host)else{return false;};
+            if before==after{return true;}
+            host.transaction(|host,_|->Result<(),()>{
+                if e.uuid(host)!=Some(uuid)||self.energy(host,e)!=Some(before){return Err(());}
+                key.set(host,Holder::Entity(e.id()),after).map_err(|_|())?;
+                if self.energy(host,e)!=Some(after){return Err(());}Ok(())
+            }).is_ok()&&self.energy(host,e)==Some(after)
+        }
+        /// Spend only bounded loaded-tick effort. No catch-up while unloaded.
+        pub fn exert(&self,host:&mut dyn ServerHost,e:EntityRef,moving:bool,stress:bool){
+            if self.pending_for(e){return;}
+            if let Some(before)=self.energy(host,e){let _=self.change_energy(host,e,before,before.drain(20,moving,stress));}
+        }
+        /// A custom mob meal: remove one real ordinary food and store energy in
+        /// the same native journal. Vanilla mobs have no player FoodData and
+        /// their start_using_item does not finish autonomously.
+        pub fn auto_meal(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,now:u64)->Option<crate::metabolism::Meal>{
+            if self.pending.lock().unwrap_or_else(|e|e.into_inner()).is_some()
+                ||host.server_max_players().is_some()||!p.is_singleplayer_owner(host)||host.player(p.uuid())!=Some(p)
+                ||!crate::body::registered(host,e)||crate::owner(host,e)!=Some(p.uuid()){return None;}
+            let level=e.level(host).filter(|l|l.in_place(host))?;if p.entity().level(host)!=Some(level){return None;}
+            let tick=level.game_time(host)?;let uuid=e.uuid(host)?;
+            let l=host.living(e)?;
+            if l.alive(host)!=Some(true)||l.item_use_remaining(host)!=Some(0){return None;}
+            let key=self.key()?;let energy_key=self.energy_key()?;
+            let before=read(&key,host,e)?;let energy=self.energy(host,e)?;
+            let mut candidates:Vec<_>=before.values().filter_map(|(resource,_)|{
+                let s=resource.to_stack(1)?;
+                let meal=crate::metabolism::Meal::from_id(s.item().id(host)?)?;
+                if !Self::default_components(host,resource){return None;}
+                let next=energy.eat(meal)?;Some((meal,resource.clone(),next))
+            }).collect();
+            candidates.sort_by_key(|(meal,_,_)|std::cmp::Reverse(meal.units()));
+            let (meal,resource,next)=candidates.into_iter().next()?;
+            let (after,moves)=withdraw(&before,&resource,1)?;
+            let slots=AttachedItems::new(&key,Holder::Entity(e.id()),SLOTS,64,|_|true);
+            if host.transaction(|host,tx|->Result<(),()>{
+                if e.uuid(host)!=Some(uuid)||e.level(host)!=Some(level)
+                    ||read(&key,host,e).as_ref()!=Some(&before)||self.energy(host,e)!=Some(energy){return Err(());}
+                if !crate::perception::observe(host,e,l).is_some_and(|(_,s)|s.danger(1.,false)==crate::survival::Danger::None){return Err(());}
+                for &(i,n) in &moves{if slots.extract_at(host,tx,i,&resource,n).map_err(|_|())?!=n{return Err(());}}
+                energy_key.set(host,Holder::Entity(e.id()),next).map_err(|_|())?;
+                if read(&key,host,e).as_ref()!=Some(&after)||self.energy(host,e)!=Some(next){return Err(());}Ok(())
+            }).is_err(){return None;}
+            *self.pending.lock().unwrap_or_else(|e|e.into_inner())=Some(Receipt{
+                player:p,body:e,uuid,level,tick,deadline:now.saturating_add(5000),after,resource,
+                expected:Destination::Meal(next),line:String::new(),
+            });
+            Some(meal)
+        }
+        /// Direct healing is NOT journaled by the engine. Debit energy first,
+        /// then use the native heal hook exactly once; no fake HP assignment.
+        /// Refund only if the hook explicitly refuses and unchanged HP is verified.
+        pub fn recover(&self,host:&mut dyn ServerHost,e:EntityRef)->bool{
+            if self.pending_for(e)||!crate::body::registered(host,e){return false;}
+            let Some(l)=host.living(e)else{return false;};
+            let (Some(h),Some(max))=(l.health(host),l.max_health(host))else{return false;};
+            if !h.is_finite()||!max.is_finite()||h<=0.||max-h<1.||l.alive(host)!=Some(true){return false;}
+            let Some(before)=self.energy(host,e)else{return false;};
+            let Some(after)=before.recovery()else{return false;};
+            if !self.change_energy(host,e,before,after){return false;}
+            let accepted=l.heal(host,1.);
+            let observed=l.health(host);
+            if !accepted&&observed==Some(h){let _=self.change_energy(host,e,after,before);}
+            observed.is_some_and(|next|next.is_finite()&&next>h)
         }
         fn key(&self)->Option<Key>{self.key.lock().unwrap_or_else(|e|e.into_inner()).clone()}
         pub fn pending_for(&self,e:EntityRef)->bool{self.pending.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|p|p.body==e)}
@@ -256,7 +338,7 @@ mod native {
                     let Some((after,changes))=withdraw(&before,&res,n)else{return "Mira: Não tenho essa quantidade compatível na mochila.".into();};
                     (false,res,n,total,after,changes,format!("Mira: Retirei {n} blocos; agora tenho {total} na mão."))
                 }
-                PackRequest::Status|PackRequest::Deliver(_,_)|PackRequest::ReceiveLogs(_)|PackRequest::ReceiveMaterial(_,_)|PackRequest::CraftPlanks(_)|PackRequest::CraftOther(_,_)|PackRequest::DeliverCrafted(_,_)|PackRequest::Equip(_)|PackRequest::StowTool|PackRequest::PrepareMining|PackRequest::PrepareKit=>unreachable!(),
+                PackRequest::Status|PackRequest::Deliver(_,_)|PackRequest::ReceiveLogs(_)|PackRequest::ReceiveMaterial(_,_)|PackRequest::ReceiveFood(_,_)|PackRequest::CraftPlanks(_)|PackRequest::CraftOther(_,_)|PackRequest::DeliverCrafted(_,_)|PackRequest::Equip(_)|PackRequest::StowTool|PackRequest::PrepareMining|PackRequest::PrepareKit=>unreachable!(),
             };
             let result=host.transaction(|host,tx|->Result<(),()>{
                 if !authorized(host,p,e)||e.uuid(host)!=Some(uuid)||e.level(host)!=Some(level)
@@ -785,7 +867,7 @@ mod native {
             };
             let Some(r)=pending else{return;};
             let confirmed=self.confirm_receipt(host,&r,level,tick);
-            if host.player(r.player.uuid())==Some(r.player){
+            if host.player(r.player.uuid())==Some(r.player)&&(!confirmed||!r.line.is_empty()){
                 super::super::reply(host,r.player,if confirmed{&r.line}else{"Mira: Não consegui confirmar a transferência. Confira os itens; não repetirei automaticamente."});
             }
         }
@@ -797,6 +879,7 @@ mod native {
                     Destination::Hand(n)=>exact_place(host,&hand(r.body),&r.resource,*n),
                     Destination::MainHand(n)=>exact_place(host,&main_hand(r.body),&r.resource,*n),
                     Destination::StorageOnly=>true,
+                    Destination::Meal(energy)=>self.energy(host,r.body)==Some(*energy),
                     Destination::Container{anchor,after}=>anchor.snapshot(host).is_some_and(|s|crate::storage::same(&s,after)),
                     Destination::PlayerSlot{slot,count}=>host.player(r.player.uuid())==Some(r.player)
                         &&r.player.entity().level(host)==Some(level)
@@ -817,6 +900,10 @@ impl Inventory{
     pub fn reset(&self){}
     pub fn total_stock(&self,host:&mut dyn ServerHost,e:EntityRef,kind:crate::construction::Material)->Option<u32>{crate::handover::stock(host,e,kind)}
     pub fn plain_logs(&self,_:&mut dyn ServerHost,_:EntityRef)->Option<u32>{None}
+    pub fn energy(&self,_:&mut dyn ServerHost,_:EntityRef)->Option<crate::metabolism::Energy>{None}
+    pub fn exert(&self,_:&mut dyn ServerHost,_:EntityRef,_:bool,_:bool){}
+    pub fn auto_meal(&self,_:&mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:u64)->Option<crate::metabolism::Meal>{None}
+    pub fn recover(&self,_:&mut dyn ServerHost,_:EntityRef)->bool{false}
     pub fn storage_request(&self,_:&mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:crate::storage_contract::Request,_:Option<&crate::storage::Anchor>,_:u64)->String{"Mira: Recipientes indisponíveis neste SDK legado.".into()}
     pub fn request(&self,_:&mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:PackRequest,_:Option<&StockOffer>,_:u64)->String{
         "Mira: Inventário persistente indisponível neste SDK legado.".into()

@@ -22,7 +22,7 @@ impl Transfer {
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PackRequest { Status, Store, Take(Material,u32), Deliver(Material,u32), ReceiveLogs(u32), ReceiveMaterial(Material,u32), CraftPlanks(u32), CraftOther(CraftProduct,u32), DeliverCrafted(CraftProduct,u32), Equip(CraftProduct), StowTool, PrepareMining, PrepareKit }
+pub enum PackRequest { Status, Store, Take(Material,u32), Deliver(Material,u32), ReceiveLogs(u32), ReceiveMaterial(Material,u32), ReceiveFood(crate::storage_contract::Kind,u32), CraftPlanks(u32), CraftOther(CraftProduct,u32), DeliverCrafted(CraftProduct,u32), Equip(CraftProduct), StowTool, PrepareMining, PrepareKit }
 
 impl PackRequest {
     /// Explicit offers bind to the selected real source stack at chat receipt.
@@ -30,6 +30,7 @@ impl PackRequest {
         match self {
             Self::ReceiveLogs(n)=>Some(("minecraft:oak_log",n)),
             Self::ReceiveMaterial(kind,n)=>Some((kind_id(kind),n)),
+            Self::ReceiveFood(kind,n) if matches!(kind,crate::storage_contract::Kind::Bread|crate::storage_contract::Kind::CookedBeef)=>Some((kind.id(),n)),
             _=>None
         }
     }
@@ -93,6 +94,11 @@ pub fn parse_pack(s:&str)->Option<PackRequest>{
         return product.station().then_some(PackRequest::Equip(product));
     }
     if let Some(rest)=s.strip_prefix("receba ").and_then(|s|s.strip_suffix(" da minha mão na mochila")){
+        for (i,_) in rest.match_indices(' '){
+            let food=match &rest[i+1..]{"pão"|"pães"=>crate::storage_contract::Kind::Bread,"filé assado"|"filés assados"|"carne assada"=>crate::storage_contract::Kind::CookedBeef,_=>continue};
+            let n=crate::language::number(&rest[..i])?;
+            return (1..=64).contains(&n).then_some(PackRequest::ReceiveFood(food,n));
+        }
         for (i,_) in rest.match_indices(' '){
             let kind=match &rest[i+1..]{
                 "tábua de carvalho"|"tábuas de carvalho"=>Material::Oak,
@@ -318,3 +324,5 @@ mod survey_tests{
     #[test]fn invalid_pose_refused(){assert!(rays([0.;3],f64::NAN,0.).is_none());assert!(rays([0.,f64::INFINITY,0.],0.,0.).is_none());}
     #[test]fn exact_observation(){assert!(Search::Wood.matches("minecraft:oak_log"));assert!(!Search::Wood.matches("minecraft:oak_planks"));assert!(!Search::Stone.matches("minecraft:diamond_ore"));assert!(Search::parse("não procure madeira").is_none());}
 }
+
+#[cfg(test)]mod food_tests{use super::*;#[test]fn receive_food_exact(){assert_eq!(parse_pack("receba 2 pães da minha mão na mochila").and_then(PackRequest::receive_spec),Some(("minecraft:bread",2)));assert!(parse_pack("receba 2 pães do baú na mochila").is_none());}}

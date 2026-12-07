@@ -23,7 +23,7 @@ pub fn sample(i:Input)->Pose{
     let emerge=0.05+0.95*smooth(age/24.);
     let stroke=(age*0.34).sin()*live;
     let mut limb=[-step,step,step,-step];
-    if i.swimming{limb=[-55.+stroke*38.,-55.-stroke*38.,stroke*18.,-stroke*18.];}
+    if i.swimming{limb=[-55.*live+stroke*38.,-55.*live-stroke*38.,stroke*18.,-stroke*18.];}
     let settle=(1.-smooth(age/24.))*live;
     let hair=std::array::from_fn(|j|{
         ((age*0.14-j as f32*0.43).sin()*1.5+step*0.075+swim*stroke*4.)*live
