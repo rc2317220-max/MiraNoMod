@@ -3,9 +3,10 @@ mod brain;
 mod visual;
 mod dialogue;
 mod identity;
+mod body;
 use brain::{Mode,Intent,Observation,Threat,Request,Decision};
 use mod_api::*;
-use std::{collections::HashMap, sync::Mutex, ops::ControlFlow, time::{Duration, Instant}};
+use std::{collections::HashMap, sync::{Mutex,RwLock}, ops::ControlFlow, time::{Duration, Instant}};
 
 const KIND:&str="mira:mira";
 const TOKEN:&str="mira:token";
@@ -23,6 +24,7 @@ struct Runtime {
 struct MiraMod {
     runtime:Mutex<HashMap<EntityRef,Runtime>>,
     dialogue_rate:Mutex<HashMap<u128,Instant>>,
+    identity:RwLock<Option<body::Key>>,
 }
 
 fn is_mira(host:&dyn Host,e:EntityRef)->bool {
@@ -87,11 +89,12 @@ fn safe_ground(host:&dyn Host,level:LevelRef,pos:[i32;3])->bool{
 }
 /// Initial dialogue supports only already-integrated modes on a nearby, owned
 /// body. Unknown/ambiguous requests cannot execute physical skills.
-fn handle_dialogue(host:&mut dyn ServerHost,p:PlayerRef,intent:dialogue::Intent)->String{
+fn handle_dialogue(host:&mut dyn ServerHost,p:PlayerRef,intent:dialogue::Intent,key:&body::Key)->String{
     use dialogue::Intent as D;
     let Some(e)=nearby_owned(host,p,6.) else {
         return "Sistema Mira: nenhum corpo vinculado disponível por perto.".into();
     };
+    if body::registered_owner(host,key,e)!=Some(p.uuid()){return "Sistema Mira: identidade não confirmada.".into();}
     let Some(l)=host.living(e) else{return "Sistema Mira: corpo indisponível.".into();};
     match intent{
         D::Attention=>return "Mira: Estou aqui. De que você precisa?".into(),
@@ -154,6 +157,8 @@ impl MiraMod {
         true
     }
     fn tick_mira(&self,host:&mut dyn ServerHost,level:LevelRef,e:EntityRef,tick:i64){
+        let Some(key)=self.identity.read().unwrap_or_else(|e|e.into_inner()).clone() else{return;};
+        let Some(owner_id)=body::registered_owner(host,&key,e) else{return;};
         let Some(l)=host.living(e)else{return;};let Some(mob)=host.mob(e)else{return;};
         if l.alive(host)!=Some(true){return;}
         let Some(pos)=e.position(host)else{return;};
@@ -174,7 +179,7 @@ impl MiraMod {
             .filter(|&a|a.level(host)==Some(level)&&a.position(host).is_some_and(|p|dist(pos,p)<=16.));
         let hits=rt.hits;
         drop(guard); // no mutex across mutation, engine may re-enter hooks
-        let player=owner(host,e).and_then(|uuid|host.player(uuid))
+        let player=host.player(owner_id)
             .filter(|p|p.entity().level(host)==Some(level));
         let owner_pos=player.and_then(|p|p.entity().position(host));
         let owner_visible=player.is_some_and(|p|owner_pos.is_some_and(|p0|dist(pos,p0)<=24.)
@@ -214,6 +219,11 @@ impl MiraMod {
 }
 #[mod_api::sunrise_mod]
 impl Hooks for MiraMod {
+    fn register(&self,registrar:&mut dyn Registrar){
+        let key=body::register(registrar);
+        *self.identity.write().unwrap_or_else(|e|e.into_inner())=key;
+    }
+    fn screen_init_post(&self,host:&dyn ClientHost,event:&mut ScreenInitPostEvent<'_>){body::screen(host,event);}
     fn entity_join_level(&self,host:&mut dyn ServerHost,event:&mut EntityJoinLevelEvent<'_>)->Flow{
         if event.kind==KIND{
             if let Some(e)=host.entity(event.entity){tune_mob(host,e);self.runtime.lock().unwrap_or_else(|e|e.into_inner()).entry(e).or_default();}
@@ -291,7 +301,8 @@ impl Hooks for MiraMod {
         let Some(p)=host.player(event.player) else{return Flow::Continue;};
         if event.player_id<=0 || p.entity().id()!=event.player_id as u32 {return Flow::Continue;}
         if !self.admit_dialogue(p.uuid()){return Flow::Continue;}
-        let line=handle_dialogue(host,p,intent);
+        let key=self.identity.read().unwrap_or_else(|e|e.into_inner()).clone();
+        let line=match key {Some(key)=>handle_dialogue(host,p,intent,&key),None=>"Sistema Mira: identidade indisponível.".into()};
         // Engine delivers replies to the sender alone; do not cancel/rewrite
         // their ordinary Minecraft chat or bypass its spam limit.
         event.replies.push(Text::literal(&line));

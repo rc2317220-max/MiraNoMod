@@ -1,5 +1,5 @@
 {
-  "template": "minecraft:zombie",
+  "template": "minecraft:wandering_trader",
   "allowed_in_peaceful": true,
   "attributes": {
     "minecraft:max_health": 20,
