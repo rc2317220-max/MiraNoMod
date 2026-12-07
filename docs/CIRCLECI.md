@@ -14,3 +14,7 @@ O CircleCI não lê a Biblioteca do ChatGPT nem possui acesso a caminhos /mnt/da
 `circle-evidence/import.json`, `archive-sha256.txt`, `base-commit.txt`, `r08-import.patch`, opcional `published-branch.txt`; para núcleo, `core-tests.log` com pin Rust, commit e resultados.
 
 Referências: https://circleci.com/docs/guides/optimize/artifacts/ ; https://circleci.com/docs/guides/orchestrate/workspaces/ ; https://circleci.com/docs/guides/orchestrate/pipeline-variables/ . Infraestrutura HMI: https://github.com/rc2317220-max/HMI-Port/blob/main/.circleci/config.yml .
+
+
+## Verificação local 2026-12-07
+ZIP original localizado e validado em Python: 3025588 bytes, SHA-256 `f8b2e3faf5ce4703f5afb239a0a92d6eb673654277524ef88765dff9ab511eb5`. 17 OBJ / 4498 faces, atlas 512x512; não houve publicação dos binários. CI agora exige esse hash também no arquivo de entrada da branch. `import/r08-input` ainda precisa receber o ZIP. A execução do CircleCI continua não comprovada.

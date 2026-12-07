@@ -39,3 +39,10 @@ Próximo item concreto: F00 — localizar e completar arquivos R08 faltantes, co
 ## Infraestrutura de transporte e testes
 - Adicionados importador R08 conservador e configuração CircleCI opt-in. Não iniciados: não há conexão CircleCI nesta sessão, nem origem HTTPS externa confirmada para o ZIP. Materialização da Biblioteca retornou caminho, mas terminal não executa; hash e bytes não inspecionados. Não atualizar gate BASE-01 antes de importação e prova.
 - F03: referências de voz PT-BR e caminho PCM documentados; nenhuma voz instalada ou sintetizada.
+
+## Continuação F00/F01 — 2026-12-07
+- Validação local efetiva: 20 testes brain.rs e 10 dialogue.rs da revisão cd522189 aprovados; 11 testes novos de identity.rs aprovados. Total 41/41 testes puros, não teste in-game.
+- Rust 1.99.1, revisão 58cf8f9c35b355199727627d07ae34a4e2846d67. SDK local antigo: metadata check da revisão cd522189 aprovado; codec de persistência incompatível com API do pin Preview 8. Não declarar autenticação ABI nem build ARM64.
+- ZIP R08 íntegro localmente: 17 OBJ, 4498 faces, índices válidos, atlas 512x512; importação GitHub ainda pendente. Hash fixado no CI.
+- Núcleo de identidade persistente: UUID proprietário/corpo, schema, leitura inválida bloqueia criação, registro existente ou vínculo legado impede duplicação. Ainda não conectado à persistência no main.
+- Próximo gate: adaptar despertar ao AttachmentDescriptor/AttachmentKey do pin, validar com SDK correto e executar testes de persistência e spawn em mundo descartável. Manter F00/F01 abertos.

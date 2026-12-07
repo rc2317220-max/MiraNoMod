@@ -48,7 +48,7 @@ jobs:
             archive="$(mktemp)"
             if [ -f imports/MiraNoMod-arquivos-pendentes.zip ]; then
               cp imports/MiraNoMod-arquivos-pendentes.zip "$archive"
-              expected=""
+              expected="f8b2e3faf5ce4703f5afb239a0a92d6eb673654277524ef88765dff9ab511eb5"
             elif [ -n "${MIRA_R08_BUNDLE_URL:-}" ] && [ -n "${MIRA_R08_BUNDLE_SHA256:-}" ]; then
               curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 --max-filesize 33554432 --output "$archive" "$MIRA_R08_BUNDLE_URL"
               expected="$MIRA_R08_BUNDLE_SHA256"

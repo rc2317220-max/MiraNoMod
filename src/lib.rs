@@ -2,6 +2,7 @@
 mod brain;
 mod visual;
 mod dialogue;
+mod identity;
 use brain::{Mode,Intent,Observation,Threat,Request,Decision};
 use mod_api::*;
 use std::{collections::HashMap, sync::Mutex, ops::ControlFlow, time::{Duration, Instant}};
