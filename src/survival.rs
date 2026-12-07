@@ -38,8 +38,12 @@ fn distance(a: Point, b: Point) -> f64 {
 pub struct Site { pub at: Point, pub loaded: bool, pub clear: bool, pub supported: bool, pub visible: bool }
 
 pub fn ranked(origin: Point, attacker: Option<Point>, sites: &[Site]) -> Vec<Point> {
+    ranked_limit(origin,attacker,sites,3)
+}
+pub fn ranked_limit(origin:Point,attacker:Option<Point>,sites:&[Site],limit:usize)->Vec<Point>{
     if !finite(origin) || attacker.is_some_and(|a| !finite(a)) { return Vec::new(); }
-    let mut best: Vec<(f64,Point)> = Vec::with_capacity(4);
+    let limit=limit.min(24);
+    let mut best: Vec<(f64,Point)> = Vec::with_capacity(limit+1);
     // Hard cap guards any future callers, not only the current fixed-size scan.
     for site in sites.iter().take(72) {
         if !(site.loaded && site.clear && site.supported && site.visible && finite(site.at)) { continue; }
@@ -50,7 +54,7 @@ pub fn ranked(origin: Point, attacker: Option<Point>, sites: &[Site]) -> Vec<Poi
         let score=4.0*gain-d-2.0*(site.at[1]-origin[1]).abs();
         if best.iter().any(|(_,at)|*at==site.at){continue;}
         let i=best.partition_point(|(old,_)|*old>=score);
-        if i<3{best.insert(i,(score,site.at));best.truncate(3);}
+        if i<limit{best.insert(i,(score,site.at));best.truncate(limit);}
     }
     best.into_iter().map(|(_,at)|at).collect()
 }

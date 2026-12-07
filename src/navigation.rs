@@ -59,13 +59,16 @@ impl Navigator{
     pub fn plan_height(&mut self,at:[f64;3],goal:Cell,now:u64,height:bool,edge:impl FnMut(Cell,Cell)->bool)->Option<Step>{
         self.plan_to_any(at,&[goal],now,height,edge)
     }
-    pub fn plan_to_any(&mut self,at:[f64;3],goals:&[Cell],now:u64,height:bool,mut edge:impl FnMut(Cell,Cell)->bool)->Option<Step>{
+    pub fn plan_to_any(&mut self,at:[f64;3],goals:&[Cell],now:u64,height:bool,edge:impl FnMut(Cell,Cell)->bool)->Option<Step>{
+        self.plan_weighted(at,goals,now,height,edge,|_|0)
+    }
+    pub fn plan_weighted(&mut self,at:[f64;3],goals:&[Cell],now:u64,height:bool,mut edge:impl FnMut(Cell,Cell)->bool,mut risk:impl FnMut(Cell)->u32)->Option<Step>{
         let start=cell(at)?;
         if self.last_time.is_some_and(|t|now<t){self.active=None;return None;}
         self.last_time=Some(now);self.blocked.retain(|_,t|now<*t);
         if !self.can_retry(){return None;}
         if let Some(mut a)=self.active.take(){
-            if a.cell!=start&&goals.iter().take(24).any(|g|*g==a.goal)&&near_height(start,a.cell,height)&&edge(start,a.cell){
+            if a.cell!=start&&goals.iter().take(24).any(|g|*g==a.goal)&&near_height(start,a.cell,height)&&risk(a.cell)!=u32::MAX&&edge(start,a.cell){
                 let d=gap(at,center(a.cell));
                 if d+0.08<a.best{a.best=d;a.last_progress=now;}
                 if now.saturating_sub(a.last_progress)<1_200{
@@ -75,7 +78,11 @@ impl Navigator{
             }
         }
         if !self.can_retry(){return None;}
-        let (c,goal)=next_any(start,goals,height,edge,|p|if self.blocked.contains_key(&p){u32::MAX}else if self.visited.contains(&p){4}else{0})?;
+        let (c,goal)=next_any(start,goals,height,edge,|p|{
+            if self.blocked.contains_key(&p){return u32::MAX;}
+            let extra=risk(p);if extra==u32::MAX{return extra;}
+            extra.saturating_add(if self.visited.contains(&p){4}else{0})
+        })?;
         self.active=Some(Active{cell:c,goal,best:gap(at,center(c)),last_progress:now,accepted:false});
         Some(Step{cell:c,issue:true})
     }
@@ -137,4 +144,15 @@ impl Navigator{
     }
  }
  #[test]fn time_rewind_refused(){let mut n=Navigator::default();assert!(n.plan([0.5,0.,0.5],[3,0,0],100,flat).is_some());assert!(n.plan([0.5,0.,0.5],[3,0,0],99,flat).is_none());}
+}
+
+#[cfg(test)]mod weighted_tests{
+ use super::*;
+ #[test]fn risk_revalidates_accepted_step(){
+    let mut n=Navigator::default();let open=|_:Cell,p:Cell|p[1]==0;
+    let a=n.plan_weighted([0.5,0.,0.5],&[[2,0,0]],0,false,open,|_|0).unwrap();
+    n.accepted(a.cell);
+    let b=n.plan_weighted([0.5,0.,0.5],&[[2,0,0]],1,false,open,|p|if p==a.cell{u32::MAX}else{0}).unwrap();
+    assert_ne!(a.cell,b.cell);
+ }
 }

@@ -105,7 +105,7 @@ mod native{
         for dy in [0,1,-1]{for dx in -2..=2{for dz in -2..=2{
             let (Some(x),Some(y),Some(z))=(t.at[0].checked_add(dx),feet[1].checked_add(dy),t.at[2].checked_add(dz))else{continue;};
             let at=[x,y,z];
-            if at==feet||!crate::perception::walk_cell(host,level,eye,at,Some(t.at)){continue;}
+            if at==feet||at[1]>t.at[1]||!crate::perception::walk_cell(host,level,eye,at,Some(t.at)){continue;}
             let [x,_,z]=center(at);let from=[x,f64::from(at[1])+height,z];
             if ray(host,e,level,from,t.at).is_some_and(|d|d<=2.9){choices.push((super::super::dist(pos,from),at));}
         }}}
@@ -229,7 +229,7 @@ mod native{
                 let Some(goals)=approaches(host,self.body,self.level,t)else{return self.replace_target(host,mob,t,"Esgotei as alternativas de aproximação segura.");};
                 let level=self.level;
                 self.nav.visit(pos);
-                let Some(step)=self.nav.plan_to_any(pos,&goals,now,true,|a,b|crate::perception::walk_edge(host,level,eye,a,b,Some(t.at)))else{return self.replace_target(host,mob,t,"Esgotei os caminhos seguros para os alvos observados.");};
+                let Some(step)=self.nav.plan_to_any(pos,&goals,now,true,|a,b|b[1]<=t.at[1]&&crate::perception::walk_edge(host,level,eye,a,b,Some(t.at)))else{return self.replace_target(host,mob,t,"Esgotei os caminhos seguros para os alvos observados.");};
                 if step.issue{
                     let [x,y,z]=step.cell;let at=[f64::from(x)+0.5,f64::from(y),f64::from(z)+0.5];
                     if mob.move_to_path(host,vec![PathNode::new(at)],0.9).is_ok(){self.nav.accepted(step.cell);}

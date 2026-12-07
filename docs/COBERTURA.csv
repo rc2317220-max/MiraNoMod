@@ -50,3 +50,5 @@ Preparação R10,"Ferramenta e materiais do projeto",Candidato integrado não co
 Continuidade R10,"Pausa, revalidação e alternativas de mineração",Candidato integrado não compilado,"Oito alvos alternativos não emitidos, sem retry de efeito incerto; prazo original; teste no jogo pendente"
 Aquisição R11,"Subobjetivo de suprimentos da construção",Candidato integrado não compilado,"Autorização explícita, proteção do projeto, estoque útil, limite de 128 quebras e lotes de 16; sem exploração distante nem prova runtime"
 Navegação R12,"A* multiobjetivo e passos observados de desnível",Candidato integrado não compilado,"Até 24 candidatos, 120 arestas por busca; escaneamento de olhar limitado; runtime e calibração pendentes"
+Pressão R13,"Janela de dano real, identidade de agressor e perigo oculto",Candidato integrado não compilado,"200 ticks de golpes, 60 ticks de dano, UUID e última posição vista até 40 ticks apenas para fuga; não inclui PvP"
+Deslocamento R13,"Seguimento e fuga por rota observada",Candidato integrado não compilado,"A* ponderado e revalidação, orçamento limitado, sem natação avançada ou teleporte"

@@ -35,6 +35,7 @@ pub struct Threat {
     pub pvp_confirmed: bool,
     pub allies_in_danger: bool,
     pub recent_hits: u8,
+    pub severe_pressure: bool,
 }
 impl Default for Observation {
     fn default() -> Self {
@@ -56,7 +57,7 @@ pub fn decide_request(req: Request, trusted: bool, obs: &Observation) -> Decisio
         return Decision::Refuse("Não vou atacar sem motivo nem tomar itens alheios.");
     }
     if obs.in_lava || obs.burning || obs.falling || obs.air.is_some_and(|v|v<=40)
-        || obs.health_fraction() <= 0.25 || (obs.threat.observed_attack && obs.threat.visible) {
+        || obs.health_fraction() <= 0.25 || obs.threat.observed_attack {
         return Decision::Adapt(choose(Mode::Autonomous,obs));
     }
     match req {
@@ -73,7 +74,8 @@ pub fn choose(mode: Mode, o: &Observation) -> Intent {
     if o.health_fraction() <= 0.25 {
         return if o.medicine { Intent::Heal } else { Intent::Retreat };
     }
-    if o.threat.observed_attack && o.threat.visible {
+    if o.threat.observed_attack {
+        if !o.threat.visible || o.threat.severe_pressure { return Intent::Retreat; }
         if o.threat.player && !o.threat.pvp_confirmed { return Intent::Retreat; }
         if o.threat.allies_in_danger || o.health_fraction() < 0.6 || o.threat.recent_hits >= 3 {
             return Intent::Retreat;
@@ -193,21 +195,52 @@ pub fn plan(initial:Facts,goal:Goal,skills:&[Skill],enabled:&[SkillId],budget:us
 /// Registro limitado de agressões. Memória de ameaça expira; texto isolado não
 /// conta como dano. É um núcleo puro, não substitui o hook autoritativo.
 #[derive(Debug,Default,Clone)]
-pub struct SocialMemory { hits:HashMap<u128,(u64,u8)> }
+pub struct SocialMemory { hits:HashMap<u128,std::collections::VecDeque<u64>> }
 impl SocialMemory {
     pub fn record_hit(&mut self,id:u128,tick:u64) {
         self.prune(tick);
         if self.hits.len()>=64 && !self.hits.contains_key(&id) {
-            if let Some(old)=self.hits.iter().min_by_key(|(k,(t,_))|(*t,**k)).map(|(k,_)|*k) {self.hits.remove(&old);}
+            if let Some(old)=self.hits.iter().min_by_key(|(k,v)|(v.back().copied().unwrap_or(0),**k)).map(|(k,_)|*k) {self.hits.remove(&old);}
         }
-        let v=self.hits.entry(id).or_insert((tick,0));
-        v.0=tick;v.1=v.1.saturating_add(1);
+        let v=self.hits.entry(id).or_default();
+        if v.len()==255{v.pop_front();}
+        v.push_back(tick);
     }
     pub fn recent(&self,id:u128,tick:u64)->u8 {
-        self.hits.get(&id).filter(|(t,_)|tick.saturating_sub(*t)<=200).map_or(0,|(_,n)|*n)
+        self.hits.get(&id).map_or(0,|v|v.iter().filter(|&&t|tick.checked_sub(t).is_some_and(|age|age<=200)).count() as u8)
     }
     pub fn forgive(&mut self,id:u128){self.hits.remove(&id);}
-    pub fn prune(&mut self,tick:u64){self.hits.retain(|_,(t,_)|tick.saturating_sub(*t)<=200);}
+    pub fn prune(&mut self,tick:u64){
+        self.hits.retain(|_,v|{v.retain(|&t|tick.checked_sub(t).is_some_and(|age|age<=200));!v.is_empty()});
+    }
+}
+
+/// Pressure includes all confirmed damaging sources, even if the last
+/// attacker changed. One bucket per game tick; no permanent hit accumulation.
+#[derive(Debug,Default)]
+pub struct Pressure { samples:std::collections::VecDeque<(u64,u8,f32)> }
+impl Pressure {
+    pub fn record(&mut self,tick:u64,count:u8,damage:f32){
+        if count==0||!damage.is_finite()||damage<=0.{return;}
+        self.prune(tick);
+        if let Some((t,n,d))=self.samples.back_mut(){if *t==tick{
+            *n=n.saturating_add(count);*d=(*d+damage).min(f32::MAX);return;
+        }}
+        self.samples.push_back((tick,count,damage));
+    }
+    pub fn prune(&mut self,tick:u64){
+        self.samples.retain(|(t,_,_)|tick.checked_sub(*t).is_some_and(|age|age<=200));
+    }
+    pub fn assessment(&self,tick:u64,max_health:f32)->(u8,bool){
+        let (mut hits,mut damage)=(0u8,0f32);
+        for &(t,n,d) in &self.samples{
+            if let Some(age)=tick.checked_sub(t).filter(|age|*age<=200){
+                hits=hits.saturating_add(n);
+                if age<=60{damage=(damage+d).min(f32::MAX);}
+            }
+        }
+        (hits,max_health.is_finite()&&max_health>0.&&damage/max_health>=0.35)
+    }
 }
 #[cfg(test)]
 mod tests {
@@ -249,4 +282,14 @@ mod tests {
  #[test]fn clock_rewind_resets(){let c=choose_stable(Mode::Stay,&threat(),None,100,20);assert_eq!(choose_stable(Mode::Stay,&Observation::default(),Some(c),99,20).intent,Intent::Idle);}
  #[test]fn hidden_owner_no_motion(){let c=choose_stable(Mode::Follow,&Observation{owner_visible:true,distance_to_owner:6.,..Default::default()},None,0,20);assert_eq!(executable(Mode::Follow,&Observation::default(),c),Intent::Idle);}
  #[test]fn oscillation_escalates_but_does_not_chase(){let o=threat();let c=choose_stable(Mode::Autonomous,&o,None,0,20);let severe=Observation{threat:Threat{recent_hits:3,..o.threat},..o};let n=choose_stable(Mode::Autonomous,&severe,Some(c),1,20);assert_eq!(n.intent,Intent::Retreat);let n=choose_stable(Mode::Autonomous,&o,Some(n),2,20);assert_eq!(n.intent,Intent::Retreat);assert_eq!(executable(Mode::Autonomous,&o,n),Intent::Retreat);}
+}
+
+#[cfg(test)]mod pressure_tests{
+ use super::*;
+ #[test]fn sliding_window_not_last_hit(){let mut m=SocialMemory::default();m.record_hit(5,0);m.record_hit(5,150);m.record_hit(5,220);assert_eq!(m.recent(5,220),2);}
+ #[test]fn future_hits_are_not_evidence(){let mut m=SocialMemory::default();m.record_hit(5,100);assert_eq!(m.recent(5,99),0);m.prune(99);assert_eq!(m.recent(5,101),0);}
+ #[test]fn recent_damage_overrides_high_hp(){let o=Observation{threat:Threat{observed_attack:true,visible:true,severe_pressure:true,..Default::default()},..Default::default()};assert_eq!(choose(Mode::Autonomous,&o),Intent::Retreat);}
+ #[test]fn hidden_attacker_does_not_resume_follow(){let o=Observation{owner_visible:true,distance_to_owner:8.,threat:Threat{observed_attack:true,..Default::default()},..Default::default()};assert_eq!(choose(Mode::Follow,&o),Intent::Retreat);}
+ #[test]fn pressure_is_bounded_and_ages_independently(){let mut p=Pressure::default();for tick in 0..1000{p.record(tick,1,0.1);}assert!(p.samples.len()<=201);assert_eq!(p.assessment(1000,20.).0,200);assert!(!p.assessment(1000,20.).1);p.record(1000,1,8.);assert!(p.assessment(1000,20.).1);assert!(!p.assessment(1061,20.).1);assert_eq!(p.assessment(1201,20.),(0,false));}
+ #[test]fn simultaneous_damage_and_rewind(){let mut p=Pressure::default();p.record(20,1,4.);p.record(20,2,4.);assert_eq!(p.assessment(20,20.),(3,true));p.prune(19);assert_eq!(p.assessment(21,20.),(0,false));}
 }

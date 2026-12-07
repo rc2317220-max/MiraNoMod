@@ -183,3 +183,10 @@ Próximo item concreto: F00 — localizar e completar arquivos R08 faltantes, co
 - Mineração pode iniciar sem alvo frontal; examina a direção real e solicita até quatro mudanças de olhar com intervalo de 500 ms. Só seleciona blocos a partir dos raios reais após a espera, sem varrer blocos ocultos. A busca termina se não observar fonte adequada. Construção usa esse mesmo executor na aquisição autorizada; não amplia orçamento ou área protegida.
 - Coleta aceita posições próximas da pilha em vez de exigir sua célula exata. Verificação viva de perigo antes do trabalho; confirmação da coleta e finalização de tarefa não sobrescrevem o movimento defensivo quando inseguro. Transição de aquisição para construção interrompe o deslocamento residual se seguro.
 - Três testes puros novos de busca multiobjetivo, preservação de rota e orçamento compartilhado. Revisão de fonte apenas; nenhuma compilação ou execução de testes nesta rodada, nenhuma alteração em CircleCI/manifesto.
+
+## R13 — pressão real, identidade e deslocamento defensivo
+- Janela móvel de golpes (200 ticks) e dano recente (60 ticks), agregada entre fontes; dano >=35% do HP máximo em 60 ticks provoca retirada mesmo com HP atual alto. Valores provisórios; não equivalem a calibração in-game. Memória social pura deixa de acumular golpes antigos indefinidamente.
+- Identidade UUID vinculada somente no tick de evento de dano; IDs de rede reutilizados não autorizam contra-ataque. Ameaça oculta impede retomar seguimento/trabalho; último ponto visto vale até 40 ticks exclusivamente para retirada, nunca para ataque. Sem PvP confirmado.
+- Seguimento e fuga usam candidatos observados, A* com orçamento compartilhado, penalidades e revalidação do próximo passo, persistência de progresso, bloqueio temporário de tentativas. Não existe recuperação de natação, lava profunda ou obstáculos sem rota observável; o mob não é teleportado.
+- Mineração evita caminhos que sobem acima do bloco alvo e invalidam a própria autorização de quebra.
+- Testes de regressão escritos; não compilados nem executados. Codespace usado para ler o estado e consultar a árvore do SDK fixado; validação in-game pendente.

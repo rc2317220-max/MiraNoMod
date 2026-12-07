@@ -2,6 +2,7 @@
 /// velocity, air, fire or health writes. The actual engine owns pathfinding.
 use mod_api::*;
 use crate::brain::Observation;
+use crate::navigation::{self,Cell};
 use crate::survival::{self, Danger, Sensors, Site};
 
 pub fn observe(host:&dyn Host,e:EntityRef,l:LivingRef)->Option<(Observation,Sensors)>{
@@ -53,28 +54,83 @@ fn inspect_site(host:&dyn Host,level:LevelRef,eye:[f64;3],b:[i32;3])->Option<Sit
     let at=[f64::from(b[0])+0.5,f64::from(b[1]),f64::from(b[2])+0.5];
     Some(Site{at,loaded:true,clear:true,supported:true,visible:true})
 }
-pub fn flee(host:&mut dyn ServerHost,level:LevelRef,e:EntityRef,mob:MobRef,attacker:Option<[f64;3]>,danger:Danger)->bool{
-    // Fall rescue and item-based healing need actual executors. Don't walk
-    // toward a cliff or manufacture immunity when they are unavailable.
-    if matches!(danger,Danger::Fall|Danger::None) || (danger==Danger::CriticalHealth && attacker.is_none()){
-        let _=mob.stop(host);return false;
+/// A single verified waypoint is submitted to the engine. Retains progress and
+/// rejects changed or stalled routes instead of repeatedly issuing the endpoint.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+enum TravelKind{Follow,Retreat(Danger)}
+#[derive(Default,Debug)]
+pub struct Travel{kind:Option<TravelKind>,nav:navigation::Navigator,retry_after:u64}
+impl Travel{
+    pub fn clear(&mut self){*self=Self::default();}
+    fn route(&mut self,host:&mut dyn ServerHost,level:LevelRef,eye:[f64;3],pos:[f64;3],mob:MobRef,
+        kind:TravelKind,goals:&[Cell],now:u64,speed:f64,risk:impl FnMut(Cell)->u32)->bool{
+        if self.kind!=Some(kind){self.clear();self.kind=Some(kind);}
+        if now<self.retry_after{let _=mob.stop(host);return false;}
+        if !self.nav.can_retry(){self.nav=navigation::Navigator::default();}
+        self.nav.visit(pos);
+        let Some(step)=self.nav.plan_weighted(pos,goals,now,true,|a,b|walk_edge(host,level,eye,a,b,None),risk)else{
+            self.nav=navigation::Navigator::default();self.retry_after=now.saturating_add(750);
+            let _=mob.stop(host);return false;
+        };
+        if !step.issue{return true;}
+        let at=point(step.cell);
+        #[cfg(not(mira_legacy_sdk_check))]
+        let accepted=mob.move_to_path(host,vec![PathNode::new(at)],speed).is_ok();
+        #[cfg(mira_legacy_sdk_check)]
+        let accepted=mob.move_to(host,at,speed);
+        if accepted{self.nav.accepted(step.cell);true}
+        else{self.nav.rejected(step.cell,now);let _=mob.stop(host);false}
     }
-    let Some(pos)=e.position(host).filter(|p|p.iter().all(|x|x.is_finite())) else{let _=mob.stop(host);return false;};
-    let Some(eye)=e.eye_position(host).filter(|p|p.iter().all(|x|x.is_finite())) else{let _=mob.stop(host);return false;};
-    let [x,y,z]=pos.map(|x|x.floor() as i32);
-    let mut sites=Vec::with_capacity(72);
-    for radius in [2_i32,4,6]{
-        for [dx,dz] in [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]]{
-            for dy in [0,1,-1]{
-                let (Some(a),Some(b),Some(c))=(x.checked_add(dx*radius),y.checked_add(dy),z.checked_add(dz*radius)) else{continue;};
-                if let Some(site)=inspect_site(host,level,eye,[a,b,c]){sites.push(site);}
-            }
-        }
+}
+fn point(c:Cell)->[f64;3]{[f64::from(c[0])+0.5,f64::from(c[1]),f64::from(c[2])+0.5]}
+fn cell(at:[f64;3])->Option<Cell>{
+    let at=at.map(f64::floor);at.iter().all(|v|v.is_finite()&&*v>=f64::from(i32::MIN)&&*v<=f64::from(i32::MAX)).then(||at.map(|v|v as i32))
+}
+fn distance(a:[f64;3],b:[f64;3])->f64{(a[0]-b[0]).hypot(a[1]-b[1]).hypot(a[2]-b[2])}
+fn candidates(origin:Cell)->impl Iterator<Item=Cell>{
+    [1_i32,3,5].into_iter().flat_map(move |radius|
+        [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]].into_iter().flat_map(move |[dx,dz]|
+            [0,1,-1].into_iter().filter_map(move |dy|Some([
+                origin[0].checked_add(dx*radius)?,origin[1].checked_add(dy)?,origin[2].checked_add(dz)?
+            ]))))
+}
+fn retreat_risk(origin:[f64;3],attacker:Option<[f64;3]>,at:Cell)->u32{
+    let Some(a)=attacker else{return 0;};
+    let gain=distance(point(at),a)-distance(origin,a);
+    if !gain.is_finite()||gain< -0.25{u32::MAX}else if gain<0.5{20}else{0}
+}
+pub fn flee(host:&mut dyn ServerHost,level:LevelRef,e:EntityRef,mob:MobRef,attacker:Option<[f64;3]>,danger:Danger,travel:&mut Travel,now:u64)->bool{
+    // Without a location there is no directional evidence. Do not chase a
+    // hidden attacker, manufacture air or walk blindly during a fall.
+    if matches!(danger,Danger::Fall|Danger::None) || (matches!(danger,Danger::Attacker|Danger::CriticalHealth)&&attacker.is_none()){
+        travel.clear();let _=mob.stop(host);return false;
     }
-    let avoid=if danger==Danger::Attacker || danger==Danger::CriticalHealth{attacker}else{None};
-    for at in survival::ranked(pos,avoid,&sites){
-        if mob.move_to(host,at,1.15){return true;}
-    }
-    // Native Float goal remains active; no claim of swimming to surface.
-    let _=mob.stop(host);false
+    let Some(pos)=e.position(host).filter(|p|cell(*p).is_some())else{travel.clear();let _=mob.stop(host);return false;};
+    let Some(eye)=e.eye_position(host).filter(|p|p.iter().all(|x|x.is_finite()))else{travel.clear();let _=mob.stop(host);return false;};
+    let origin=cell(pos).unwrap();
+    let avoid=if matches!(danger,Danger::Attacker|Danger::CriticalHealth){attacker}else{None};
+    let sites:Vec<_>=candidates(origin).filter_map(|b|inspect_site(host,level,eye,b)).collect();
+    let goals:Vec<_>=survival::ranked_limit(pos,avoid,&sites,24).into_iter().filter_map(cell).collect();
+    travel.route(host,level,eye,pos,mob,TravelKind::Retreat(danger),&goals,now,1.15,|p|retreat_risk(pos,avoid,p))
+}
+pub fn follow(host:&mut dyn ServerHost,level:LevelRef,e:EntityRef,mob:MobRef,target:[f64;3],travel:&mut Travel,now:u64)->bool{
+    let Some(pos)=e.position(host).filter(|p|cell(*p).is_some())else{travel.clear();let _=mob.stop(host);return false;};
+    let Some(eye)=e.eye_position(host).filter(|p|p.iter().all(|x|x.is_finite()))else{travel.clear();let _=mob.stop(host);return false;};
+    if !target.iter().all(|x|x.is_finite())||distance(pos,target)<=3.{travel.clear();let _=mob.stop(host);return false;}
+    let origin=cell(pos).unwrap();let start_distance=distance(pos,target);
+    let mut goals:Vec<_>=candidates(origin).filter_map(|c|{
+        let at=point(c);let d=distance(at,target);
+        if d<1.75||d+0.5>=start_distance||!walk_cell(host,level,eye,c,None){return None;}
+        Some((d+0.25*distance(pos,at),c))
+    }).collect();
+    goals.sort_by(|a,b|a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let goals:Vec<_>=goals.into_iter().take(24).map(|(_,p)|p).collect();
+    travel.route(host,level,eye,pos,mob,TravelKind::Follow,&goals,now,1.0,|p|{
+        let d=distance(point(p),target);if d<1.25{u32::MAX}else if d>start_distance+1.{15}else{0}
+    })
+}
+#[cfg(test)]mod tests{
+ use super::*;
+ #[test]fn bounded_candidates(){assert_eq!(candidates([0;3]).count(),72);assert!(candidates([i32::MAX,0,0]).count()<72);}
+ #[test]fn retreat_does_not_approach_attacker(){assert_eq!(retreat_risk([0.5,0.,0.5],Some([4.5,0.,0.5]),[1,0,0]),u32::MAX);assert_eq!(retreat_risk([0.5,0.,0.5],Some([4.5,0.,0.5]),[-1,0,0]),0);}
 }

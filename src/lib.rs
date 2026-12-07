@@ -40,8 +40,11 @@ const FOLLOW:&str="mira:follow";
 struct Runtime {
     next_plan:i64,
     last_threat:Option<(u32,i64)>,
-    pending:Option<(u32,u8)>,
-    hits:u8,
+    pending:Option<(u32,u8,f32)>,
+    pressure:brain::Pressure,
+    contact:Option<(u32,u128)>,
+    last_seen:Option<(u128,u64,[f64;3])>,
+    travel:perception::Travel,
     identity:Option<identity::Identity>,
     commitment:Option<brain::Commitment>,
     plan_level:Option<LevelRef>,
@@ -477,32 +480,48 @@ impl MiraMod {
         if !level.in_place(host){return;}
         let Some(l)=host.living(e)else{self.cancel_work(host,e);return;};let Some(mob)=host.mob(e)else{self.cancel_work(host,e);return;};
         if l.alive(host)!=Some(true){self.cancel_work(host,e);return;}
-        let Some(pos)=e.position(host)else{return;};
+        let Some(pos)=e.position(host).filter(|p|p.iter().all(|x|x.is_finite()))else{let _=mob.stop(host);return;};
+        let Ok(now)=u64::try_from(tick) else{let _=mob.stop(host);return;};
         let Some((mut o,sensors))=perception::observe(host,e,l) else{self.cancel_work(host,e);let _=mob.stop(host);return;};
         let mut guard=self.runtime.lock().unwrap_or_else(|e|e.into_inner());
         let rt=guard.entry(e).or_default();
         if rt.plan_level!=Some(level)||rt.last_sample.is_some_and(|t|tick<t){
             rt.plan_level=Some(level);rt.commitment=None;rt.last_execution=None;rt.last_danger=None;
-            rt.last_threat=None;rt.hits=0;rt.next_plan=tick;rt.alerts.clear();rt.last_defense=None;
+            rt.last_threat=None;rt.pressure=brain::Pressure::default();rt.contact=None;rt.last_seen=None;rt.travel.clear();
+            rt.pending=None;rt.next_plan=tick;rt.alerts.clear();rt.last_defense=None;
         }
         rt.last_sample=Some(tick);
         // Only the authoritative post-damage event records an attacker.
-        if let Some((id,n))=rt.pending.take(){
-            if rt.last_threat.is_some_and(|(a,t)|a==id&&tick.saturating_sub(t)<=200){
-                rt.hits=rt.hits.saturating_add(n);
-            }else{rt.hits=n;}
+        let pending=rt.pending.take();
+        rt.pressure.prune(now);
+        if let Some((id,n,damage))=pending{
+            rt.pressure.record(now,n,damage);
+            if rt.contact.is_some_and(|(old,_)|old!=id){rt.contact=None;rt.last_seen=None;}
             rt.last_threat=Some((id,tick));
         }
         let next_plan=rt.next_plan;
         let prior=rt.commitment;
         let last_execution=rt.last_execution;
         let last_danger=rt.last_danger;
-        let recent=rt.last_threat.filter(|(_,t)|tick.saturating_sub(*t)<=200);
-        let hits=rt.hits;
+        let recent=rt.last_threat.filter(|(_,t)|tick>=*t&&tick.saturating_sub(*t)<=200);
+        let (hits,severe_pressure)=rt.pressure.assessment(now,o.max_health);
+        let mut contact=rt.contact;
+        let mut last_seen=rt.last_seen;
         let admitted=rt.identity;
         drop(guard); // no host call while holding the runtime mutex
-        let attacker=recent.and_then(|(id,_)|l.last_attacker(host).filter(|a|a.id()==id))
-            .filter(|&a|a.level(host)==Some(level)&&a.position(host).is_some_and(|p|dist(pos,p)<=16.));
+        let resolved=recent.and_then(|(id,_)|l.last_attacker(host).filter(|a|a.id()==id))
+            .filter(|&a|a.level(host)==Some(level)&&host.living(a).and_then(|l|l.alive(host))==Some(true))
+            .and_then(|a|a.uuid(host).map(|uuid|(a,uuid)));
+        // Bind a stable identity only in the tick consuming an authoritative hit.
+        // A reused network ID cannot become a new target without fresh evidence.
+        if pending.is_some(){
+            let next=resolved.map(|(a,uuid)|(a.id(),uuid));
+            if next!=contact{last_seen=None;}
+            contact=next;
+        }
+        if recent.is_none(){contact=None;last_seen=None;}
+        let attacker=resolved.filter(|(a,uuid)|contact==Some((a.id(),*uuid)))
+            .map(|(a,_)|a).filter(|&a|a.position(host).is_some_and(|p|dist(pos,p)<=16.));
         let Some(id)=admitted else{self.cancel_work(host,e);let _=mob.stop(host);return;};
         if e.uuid(host)!=Some(id.body)||owner(host,e)!=Some(id.owner){self.cancel_work(host,e);let _=mob.stop(host);return;}
         let player=host.player(id.owner)
@@ -512,27 +531,33 @@ impl MiraMod {
         let owner_visible=player.is_some_and(|p|owner_pos.is_some_and(|p0|dist(pos,p0)<=24.)
             &&l.has_line_of_sight(host,p.entity())==Some(true));
         let threat=Threat{
-            observed_attack:attacker.is_some(),
+            observed_attack:recent.is_some(),
             visible:attacker.is_some_and(|a|l.has_line_of_sight(host,a)==Some(true)),
             player:attacker.is_some_and(|a|is_player(host,a)),
             // Deliberately fail closed until verified PvP/attack executor.
-            pvp_confirmed:false,allies_in_danger:false,recent_hits:hits
+            pvp_confirmed:false,allies_in_danger:false,recent_hits:hits,severe_pressure
         };
+        let visible_attacker=attacker.filter(|_|threat.visible).and_then(|a|a.position(host))
+            .filter(|p|p.iter().all(|x|x.is_finite()));
+        if let (Some((_,uuid)),Some(at))=(contact,visible_attacker){last_seen=Some((uuid,now,at));}
+        let retreat_from=visible_attacker.or_else(||last_seen.filter(|(uuid,t,_)|
+            contact.is_some_and(|(_,u)|u==*uuid)&&now.checked_sub(*t).is_some_and(|age|age<=40)).map(|(_,_,at)|at));
         o.owner_visible=owner_visible; o.distance_to_owner=owner_pos.map_or(0.,|p|dist(pos,p));o.threat=threat;
         let danger=sensors.danger(o.health_fraction(),recent.is_some());
         let safe=danger==survival::Danger::None;
         let mode=mode(host,e);
-        let Ok(now)=u64::try_from(tick) else{let _=mob.stop(host);return;};
-        // Provisional 20 game ticks. Reassess every 5 ticks; only expensive
-        // navigation is throttled, and a changed live danger bypasses it.
+        // Reassess every tick; expensive navigation is throttled. A new hit
+        // or changed live danger bypasses the throttle.
         let c=brain::choose_stable(mode,&o,prior,now,20);
         let execution=brain::executable(mode,&o,c);
         let settling=!brain::permits_work(c);
-        let changed=prior!=Some(c)||last_execution!=Some(execution)||last_danger!=Some(danger);
+        let changed=pending.is_some()||prior!=Some(c)||last_execution!=Some(execution)||last_danger!=Some(danger);
         let (alert,should_plan)={
             let mut guard=self.runtime.lock().unwrap_or_else(|e|e.into_inner());
             let Some(rt)=guard.get_mut(&e)else{return;};
             rt.commitment=Some(c);rt.last_execution=Some(execution);rt.last_danger=Some(danger);
+            rt.contact=contact;rt.last_seen=last_seen;
+            if changed{rt.travel.clear();}
             let alert=player.and_then(|_|rt.alerts.observe(danger,tick));
             let plan=tick>=next_plan||changed;
             if plan{rt.next_plan=tick.saturating_add(10);}
@@ -542,15 +567,24 @@ impl MiraMod {
         // Active mining has its own per-tick executor; do not overwrite its path.
         if safe&&(self.mining_active(e)||self.building_active(e)){
             if settling{let _=mob.stop(host);}
+            if let Some(r)=self.runtime.lock().unwrap_or_else(|e|e.into_inner()).get_mut(&e){r.travel.clear();}
             return;
         }
         if !should_plan{return;}
-        if self.advance_work(host,e,mob,safe,settling){return;}
+        if self.advance_work(host,e,mob,safe,settling){
+            if let Some(r)=self.runtime.lock().unwrap_or_else(|e|e.into_inner()).get_mut(&e){r.travel.clear();}
+            return;
+        }
+        let mut travel={
+            let mut g=self.runtime.lock().unwrap_or_else(|e|e.into_inner());
+            let Some(r)=g.get_mut(&e)else{return;};std::mem::take(&mut r.travel)
+        };
+        let route_now=self.clock_ms();
         match execution {
             Intent::Follow=>{
                 if let Some(target)=owner_pos{
                     let _=mob.look_at(host,[target[0],target[1]+1.5,target[2]]);
-                    let _=mob.move_to(host,target,1.0);
+                    let _=perception::follow(host,level,e,mob,target,&mut travel,route_now);
                 }
             }
             #[cfg(not(mira_legacy_sdk_check))]
@@ -576,23 +610,21 @@ impl MiraMod {
                         action
                     };
                     if action!=defense::Action::Retreat{
-                        let _=mob.stop(host);
+                        travel.clear();let _=mob.stop(host);
                         if let Some(p)=a.eye_position(host){let _=mob.look_at(host,p);}
                         handled=action==defense::Action::Hold||matches!(mob.do_hurt_target(host,a),Ok(true));
                     }
                 }
                 if !handled{
-                    let visible=attacker.filter(|_|threat.visible).and_then(|a|a.position(host));
-                    let _=perception::flee(host,level,e,mob,visible,sensors.danger(o.health_fraction(),visible.is_some()));
+                    let _=perception::flee(host,level,e,mob,retreat_from,danger,&mut travel,route_now);
                 }
             }
             Intent::Retreat|Intent::Defend|Intent::SeekAir=>{
-                let visible_attacker=attacker.filter(|_|threat.visible).and_then(|a|a.position(host));
-                let danger=sensors.danger(o.health_fraction(),visible_attacker.is_some());
-                let _=perception::flee(host,level,e,mob,visible_attacker,danger);
+                let _=perception::flee(host,level,e,mob,retreat_from,danger,&mut travel,route_now);
             }
-            _=>{let _=mob.stop(host);}
+            _=>{travel.clear();let _=mob.stop(host);}
         }
+        if let Some(r)=self.runtime.lock().unwrap_or_else(|e|e.into_inner()).get_mut(&e){r.travel=travel;}
     }
 }
 #[mod_api::sunrise_mod]
@@ -649,7 +681,8 @@ impl Hooks for MiraMod {
         Flow::Continue
     }
     fn living_damage_post(&self,_host:&mut dyn HitHost,event:&mut LivingDamagePostEvent<'_>){
-        if event.kind!=KIND||event.source.causing<=0||event.container.health_damage()<=0. {return;}
+        let damage=event.container.health_damage();
+        if event.kind!=KIND||event.source.causing<=0||!damage.is_finite()||damage<=0. {return;}
         let id=event.entity as u32;let cause=event.source.causing as u32;
         if id==cause{return;}
         let mut rt=self.runtime.lock().unwrap_or_else(|e|e.into_inner());
@@ -657,7 +690,8 @@ impl Hooks for MiraMod {
         let mut matching=rt.iter_mut().filter(|(e,_)|e.id()==id);
         let Some((_,r))=matching.next()else{return;};
         if matching.next().is_some(){return;}
-        r.pending=Some((cause,r.pending.filter(|(a,_)|*a==cause).map_or(1,|(_,n)|n.saturating_add(1))));
+        let (n,total)=r.pending.map_or((0u8,0f32),|(_,n,d)|(n,d));
+        r.pending=Some((cause,n.saturating_add(1),(total+damage).min(f32::MAX)));
     }
     fn mob_despawn(&self,_host:&dyn Host,event:&mut MobDespawnEvent<'_>){
         if event.kind==KIND{*event.result=Despawn::Deny;}
