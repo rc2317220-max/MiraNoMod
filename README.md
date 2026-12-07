@@ -68,3 +68,6 @@ A árvore Rust inclui a coleta candidata de pilhas oferecidas pelo anfitrião, t
 - Rascunhos contextuais, quantidades por extenso, adaptação ao orçamento e consultas compostas de leitura. Exemplos: "@Mira, quero construir uma casa"; "@Mira, de madeira"; "@Mira, sete por cinco"; "@Mira, adapte o projeto para 96 blocos". Planejamento, não construção física.
 - 249 testes locais aprovados (248 núcleo + 1 síntese experimental host). Voz PCM candidata Linux opt-in; não habilitada no Android. Logs: evidence/r07; WAVs no ZIP integral local.
 - Revisão 0.1.0-alpha.7. Não é SMOD instalável. [Detalhes R07](docs/R07_LINGUAGEM_VOZ.md).
+
+## R07 — importação de recursos gráficos
+- Publicados os 17 OBJ e o atlas R08 de 512×512, sem alteração de bytes; 17 descritores de modelo reconciliados com a árvore local. Os 41 arquivos runtime de assets têm manifesto Git em evidence/r07/asset-hashes.json. A arte editável Blender/GLB permanece no ZIP integral, não é necessária para carregar os OBJ. Nenhuma validação de renderização dentro do jogo ou compilação ARM64 foi realizada. SDK alvo e ações físicas continuam pendentes.

@@ -1,1 +1,1 @@
-{"loader":"neoforge:obj","model":"mira:models/entity/part_10_1.obj","flip_v":false,"shade_quads":false,"textures":{"skin":"mira:block/mira_atlas","particle":"mira:block/mira_atlas"}}
+{"loader": "neoforge:obj", "model": "mira:models/entity/part_10_1.obj", "flip_v": false, "shade_quads": false, "textures": {"skin": "mira:block/mira_atlas", "particle": "mira:block/mira_atlas"}}
