@@ -4,14 +4,15 @@ use mod_api::*;
 use crate::materials::{PackRequest,CraftProduct};
 /// Immutable offer captured at authenticated chat receipt, never inferred from a
 /// different held stack after the queued request runs.
-pub struct LogOffer{slot:usize,stack:ItemStack,body_uuid:u128}
-pub fn capture_logs(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,n:u32)->Option<LogOffer>{
+pub struct StockOffer{slot:usize,stack:ItemStack,body_uuid:u128}
+pub fn capture_stock(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,request:PackRequest)->Option<StockOffer>{
+    let (id,n)=request.receive_spec()?;
     if !(1..=64).contains(&n)||!crate::handover::eligible(host,p,e)||!p.is_singleplayer_owner(host)||host.server_max_players().is_some(){return None;}
     let slot=p.selected_slot(host).filter(|&s|s<9)?;
     let place=ItemPlace::PlayerSlot{player:p.uuid(),slot:slot as i32};
     let stack=crate::handover::read_place(host,&place)??;
-    if stack.item().id(host)!=Some("minecraft:oak_log")||stack.count()<n||stack.count()>64{return None;}
-    Some(LogOffer{slot,stack,body_uuid:e.uuid(host)?})
+    if stack.item().id(host)!=Some(id)||stack.count()<n||stack.count()>64{return None;}
+    Some(StockOffer{slot,stack,body_uuid:e.uuid(host)?})
 }
 #[cfg(not(mira_legacy_sdk_check))]
 mod native {
@@ -99,7 +100,7 @@ mod native {
             for (r,n) in stored.values(){if material(host,r)==Some(kind){total=total.checked_add(*n)?;}else if material(host,r).is_none()&&!is_log(host,r)&&!item_is(host,r,CraftProduct::Sticks.output_id())&&!item_is(host,r,CraftProduct::Table.output_id()){return None;}}
             Some(total)
         }
-        pub fn request(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,request:PackRequest,offer:Option<&LogOffer>,now:u64)->String{
+        pub fn request(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,request:PackRequest,offer:Option<&StockOffer>,now:u64)->String{
             if !authorized(host,p,e){return "Mira: Só posso usar a mochila experimental perto do anfitrião, em sobrevivência e em segurança.".into();}
             let Some(key)=self.key()else{return "Mira: Inventário persistente indisponível.".into();};
             if self.pending.lock().unwrap_or_else(|e|e.into_inner()).is_some(){return "Mira: Estou verificando uma transferência da mochila.".into();}
@@ -115,9 +116,9 @@ mod native {
             let place=hand(e);
             let Some(held)=handover::read_place(host,&place)else{return "Mira: Não consegui verificar minha mão.".into();};
             let slots=AttachedItems::new(&key,Holder::Entity(e.id()),SLOTS,64,|_|true);
-            if let PackRequest::ReceiveLogs(n)=request{
-                let Some(offer)=offer else{return "Mira: Não consegui confirmar a oferta inicial de troncos.".into();};
-                return self.receive_logs(host,p,e,&key,before,n,offer,now);
+            if let Some((id,n))=request.receive_spec(){
+                let Some(offer)=offer else{return "Mira: Não consegui confirmar a oferta inicial de materiais.".into();};
+                return self.receive_stock(host,p,e,&key,before,id,n,offer,now);
             }
             if let PackRequest::CraftPlanks(n)=request{return self.craft(host,p,e,&key,before,CraftProduct::Planks,n,now);}
             if let PackRequest::CraftOther(product,n)=request{return self.craft(host,p,e,&key,before,product,n,now);}
@@ -149,7 +150,7 @@ mod native {
                     let Some((after,changes))=withdraw(&before,&res,n)else{return "Mira: Não tenho essa quantidade compatível na mochila.".into();};
                     (false,res,n,total,after,changes,format!("Mira: Retirei {n} blocos; agora tenho {total} na mão."))
                 }
-                PackRequest::Status|PackRequest::Deliver(_,_)|PackRequest::ReceiveLogs(_)|PackRequest::CraftPlanks(_)|PackRequest::CraftOther(_,_)|PackRequest::DeliverCrafted(_,_)=>unreachable!(),
+                PackRequest::Status|PackRequest::Deliver(_,_)|PackRequest::ReceiveLogs(_)|PackRequest::ReceiveMaterial(_,_)|PackRequest::CraftPlanks(_)|PackRequest::CraftOther(_,_)|PackRequest::DeliverCrafted(_,_)=>unreachable!(),
             };
             let result=host.transaction(|host,tx|->Result<(),()>{
                 if !authorized(host,p,e)||e.uuid(host)!=Some(uuid)||e.level(host)!=Some(level)
@@ -168,7 +169,7 @@ mod native {
             *self.pending.lock().unwrap_or_else(|e|e.into_inner())=Some(Receipt{player:p,body:e,uuid,level,tick,deadline:now.saturating_add(5000),after,resource:res,expected:Destination::Hand(hand_after),line});
             "Mira: Vou conferir a transferência da mochila no próximo tick.".into()
         }
-        fn receive_logs(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,key:&Key,before:Contents,n:u32,offer:&LogOffer,now:u64)->String{
+        fn receive_stock(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,key:&Key,before:Contents,id:&str,n:u32,offer:&StockOffer,now:u64)->String{
             if !(1..=64).contains(&n){return "Mira: Quantidade inválida.".into();}
             let Some(level)=e.level(host).filter(|l|l.in_place(host))else{return "Mira: Mundo indisponível.".into();};
             let Some(tick)=level.game_time(host)else{return "Mira: Tempo indisponível.".into();};
@@ -181,7 +182,7 @@ mod native {
             }
             let stack=offer.stack.clone();
             let resource=ItemResource::of(&stack);
-            if !is_log(host,&resource)||stack.count()<n||stack.count()>64{return "Mira: Preciso da quantidade solicitada de troncos de carvalho.".into();}
+            if !item_is(host,&resource,id)||stack.count()<n||stack.count()>64{return "Mira: Preciso da quantidade solicitada do material oferecido.".into();}
             let slots=AttachedItems::new(key,Holder::Entity(e.id()),SLOTS,64,|_|true);
             let Some((after,changes))=deposit(host,&slots,&before,&resource,n)else{return "Mira: Não tenho espaço suficiente.".into();};
             let left=stack.count()-n;
@@ -193,12 +194,12 @@ mod native {
                 for &(i,c) in &changes{if slots.insert_at(host,tx,i,&resource,c).map_err(|_|())?!=c{return Err(());}}
                 if read(key,host,e).as_ref()!=Some(&after)||!exact_place(host,&place,&resource,left){return Err(());}Ok(())
             });
-            if result.is_err(){return "Mira: A entrega dos troncos foi recusada; não repetirei.".into();}
+            if result.is_err(){return "Mira: A entrega dos materiais foi recusada; não repetirei.".into();}
             *self.pending.lock().unwrap_or_else(|e|e.into_inner())=Some(Receipt{
                 player:p,body:e,uuid,level,tick,deadline:now.saturating_add(5000),after,resource,
-                expected:Destination::PlayerSlot{slot,count:left},line:format!("Mira: Recebi {n} troncos de carvalho.")
+                expected:Destination::PlayerSlot{slot,count:left},line:format!("Mira: Recebi {n} unidades na mochila.")
             });
-            "Mira: Estou conferindo os troncos recebidos.".into()
+            "Mira: Estou conferindo os materiais recebidos.".into()
         }
         /// Bounded 2x2 crafting against the live engine recipe matcher.
         /// No player menu, advancement hook or simulated output.
@@ -315,7 +316,7 @@ impl Inventory{
     pub fn pending_for(&self,_:EntityRef)->bool{false}
     pub fn reset(&self){}
     pub fn total_stock(&self,host:&mut dyn ServerHost,e:EntityRef,kind:crate::construction::Material)->Option<u32>{crate::handover::stock(host,e,kind)}
-    pub fn request(&self,_:&mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:PackRequest,_:Option<&LogOffer>,_:u64)->String{
+    pub fn request(&self,_:&mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:PackRequest,_:Option<&StockOffer>,_:u64)->String{
         "Mira: Inventário persistente indisponível neste SDK legado.".into()
     }
     pub fn reconcile(&self,_:&mut dyn ServerHost,_:LevelRef,_:i64,_:u64){}

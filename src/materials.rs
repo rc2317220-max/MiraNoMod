@@ -22,7 +22,18 @@ impl Transfer {
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PackRequest { Status, Store, Take(Material,u32), Deliver(Material,u32), ReceiveLogs(u32), CraftPlanks(u32), CraftOther(CraftProduct,u32), DeliverCrafted(CraftProduct,u32) }
+pub enum PackRequest { Status, Store, Take(Material,u32), Deliver(Material,u32), ReceiveLogs(u32), ReceiveMaterial(Material,u32), CraftPlanks(u32), CraftOther(CraftProduct,u32), DeliverCrafted(CraftProduct,u32) }
+
+impl PackRequest {
+    /// Explicit offers bind to the selected real source stack at chat receipt.
+    pub fn receive_spec(self)->Option<(&'static str,u32)>{
+        match self {
+            Self::ReceiveLogs(n)=>Some(("minecraft:oak_log",n)),
+            Self::ReceiveMaterial(kind,n)=>Some((kind_id(kind),n)),
+            _=>None
+        }
+    }
+}
 
 /// Small, explicit 2x2 recipe catalogue. The live engine matcher remains
 /// authoritative; this specification only defines admitted recipes and quantities.
@@ -51,6 +62,17 @@ pub fn parse_pack(s:&str)->Option<PackRequest>{
         "o que você tem na mochila"|"como está seu inventário"|"mostre seu inventário"=>return Some(PackRequest::Status),
         "guarde os materiais na mochila"|"guarde os materiais da sua mão"=>return Some(PackRequest::Store),
         _=>{}
+    }
+    if let Some(rest)=s.strip_prefix("receba ").and_then(|s|s.strip_suffix(" da minha mão na mochila")){
+        for (i,_) in rest.match_indices(' '){
+            let kind=match &rest[i+1..]{
+                "tábua de carvalho"|"tábuas de carvalho"=>Material::Oak,
+                "pedregulho"|"pedregulhos"=>Material::Cobble,
+                _=>continue
+            };
+            let n=crate::language::number(&rest[..i])?;
+            return (1..=64).contains(&n).then_some(PackRequest::ReceiveMaterial(kind,n));
+        }
     }
     if let Some(n)=s.strip_prefix("receba ").and_then(|s|s.strip_suffix(" troncos de carvalho da minha mão").or_else(||s.strip_suffix(" tronco de carvalho da minha mão"))).and_then(crate::language::number){
         return (1..=64).contains(&n).then_some(PackRequest::ReceiveLogs(n));
@@ -151,6 +173,13 @@ mod tests {
         assert_eq!(parse_pack("receba dez troncos de carvalho da minha mão"),Some(PackRequest::ReceiveLogs(10)));
         assert_eq!(parse_pack("fabrique sessenta e quatro tábuas de carvalho"),Some(PackRequest::CraftPlanks(64)));
         for s in ["fabrique 0 tábuas de carvalho","fabrique 5 tábuas de carvalho","fabrique 68 tábuas de carvalho","receba 65 troncos de carvalho da minha mão","receba 2 troncos de carvalho do baú","não fabrique 4 tábuas de carvalho"]{assert_eq!(parse_pack(s),None);}
+    }
+    #[test]fn direct_stock_offers_require_explicit_destination(){
+        assert_eq!(parse_pack("receba sessenta e quatro tábuas de carvalho da minha mão na mochila"),Some(PackRequest::ReceiveMaterial(Material::Oak,64)));
+        assert_eq!(parse_pack("receba quinze pedregulhos da minha mão na mochila").and_then(PackRequest::receive_spec),Some(("minecraft:cobblestone",15)));
+        assert_eq!(PackRequest::ReceiveLogs(8).receive_spec(),Some(("minecraft:oak_log",8)));
+        assert_eq!(PackRequest::Status.receive_spec(),None);
+        for s in ["receba 15 pedregulhos da minha mão","receba 15 pedregulhos do baú na mochila","receba 65 pedregulhos da minha mão na mochila","não receba 15 pedregulhos da minha mão na mochila"]{assert_eq!(parse_pack(s),None);}
     }
     #[test]fn recipe_grid_and_counts(){
         assert_eq!(CraftProduct::Sticks.mask(),[true,false,true,false]);
