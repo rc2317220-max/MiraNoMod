@@ -132,3 +132,7 @@ Próximo item concreto: F00 — localizar e completar arquivos R08 faltantes, co
 ## R08 — etapa 8: abastecimento direto da mochila (candidato)
 - Ofertas de tábuas/pedregulho com destino explícito à mochila agora usam o mesmo snapshot imutável dos troncos, sem depender da mão secundária ou de um segundo pedido. `@Mira, receba sessenta e quatro tábuas de carvalho da minha mão na mochila`. Captura no chat, validação de UUID, slot selecionado, item/componentes, quantidade e estado real antes da transação; recibo posterior. O pedido antigo sem destino mantém a transferência à mão secundária.
 - Um teste de parser e especificação escrito, não executado. Sem SDK autenticado, compilação ou teste em mundo. Não promover release.
+
+## R08 — etapa 9: ferramentas e receitas de múltiplos ingredientes (candidato)
+- Seis receitas 3×3: picareta, machado e pá de madeira/pedra. Usa bancada real visível pelo corpo, carregada e a até três blocos, revalidada antes de escrever. Consome material principal e gravetos de variantes compatíveis, valida a receita e as sobras da engine e confirma inventário em tick posterior. Entrega existente aceita produtos novos. Ferramentas permanecem na mochila até entrega; equipar ainda pendente.
+- Teste de padrões, quantidades e parser escrito. Sem rustc ou SDK autenticado neste ambiente, portanto nenhuma execução ou aprovação de compilação. Não representa menu vanilla ou mineração.

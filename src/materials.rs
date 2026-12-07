@@ -38,22 +38,43 @@ impl PackRequest {
 /// Small, explicit 2x2 recipe catalogue. The live engine matcher remains
 /// authoritative; this specification only defines admitted recipes and quantities.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub enum CraftProduct { Planks, Sticks, Table }
+pub enum CraftProduct { Planks, Sticks, Table, WoodPick, StonePick, WoodAxe, StoneAxe, WoodShovel, StoneShovel }
 impl CraftProduct {
-    pub fn input_id(self)->&'static str { match self {Self::Planks=>"minecraft:oak_log",_=>"minecraft:oak_planks"} }
-    pub fn output_id(self)->&'static str { match self {Self::Planks=>"minecraft:oak_planks",Self::Sticks=>"minecraft:stick",Self::Table=>"minecraft:crafting_table"} }
-    pub fn recipe(self)->&'static str { match self {Self::Planks=>"oak_planks",Self::Sticks=>"stick",Self::Table=>"crafting_table"} }
-    pub fn label(self)->&'static str { match self {Self::Planks=>"tábuas de carvalho",Self::Sticks=>"gravetos",Self::Table=>"bancadas de trabalho"} }
-    pub fn mask(self)->[bool;4] { match self {Self::Planks=>[true,false,false,false],Self::Sticks=>[true,false,true,false],Self::Table=>[true,true,true,true]} }
-    pub fn yield_count(self)->u32 { match self {Self::Table=>1,_=>4} }
-    pub fn input_count(self,n:u32)->Option<u32>{
+    pub fn input_id(self)->&'static str { match self {Self::Planks=>"minecraft:oak_log",Self::StonePick|Self::StoneAxe|Self::StoneShovel=>"minecraft:cobblestone",_=>"minecraft:oak_planks"} }
+    pub fn output_id(self)->&'static str { match self {Self::Planks=>"minecraft:oak_planks",Self::Sticks=>"minecraft:stick",Self::Table=>"minecraft:crafting_table",Self::WoodPick=>"minecraft:wooden_pickaxe",Self::StonePick=>"minecraft:stone_pickaxe",Self::WoodAxe=>"minecraft:wooden_axe",Self::StoneAxe=>"minecraft:stone_axe",Self::WoodShovel=>"minecraft:wooden_shovel",Self::StoneShovel=>"minecraft:stone_shovel"} }
+    pub fn recipe(self)->&'static str { match self {Self::Planks=>"oak_planks",Self::Sticks=>"stick",Self::Table=>"crafting_table",Self::WoodPick=>"wooden_pickaxe",Self::StonePick=>"stone_pickaxe",Self::WoodAxe=>"wooden_axe",Self::StoneAxe=>"stone_axe",Self::WoodShovel=>"wooden_shovel",Self::StoneShovel=>"stone_shovel"} }
+    pub fn label(self)->&'static str { match self {Self::Planks=>"tábuas de carvalho",Self::Sticks=>"gravetos",Self::Table=>"bancadas de trabalho",Self::WoodPick=>"picaretas de madeira",Self::StonePick=>"picaretas de pedra",Self::WoodAxe=>"machados de madeira",Self::StoneAxe=>"machados de pedra",Self::WoodShovel=>"pás de madeira",Self::StoneShovel=>"pás de pedra"} }
+    pub fn mask(self)->[bool;4] { match self {Self::Planks=>[true,false,false,false],Self::Sticks=>[true,false,true,false],Self::Table=>[true,true,true,true],_=>[false;4]} }
+    pub fn yield_count(self)->u32 { match self {Self::Planks|Self::Sticks=>4,_=>1} }
+    pub fn station(self)->bool{!matches!(self,Self::Planks|Self::Sticks|Self::Table)}
+    /// Row-major grid roles: 0 empty, 1 primary ingredient, 2 stick.
+    pub fn pattern(self)->Vec<u8>{
+        match self{
+            Self::WoodPick|Self::StonePick=>vec![1,1,1,0,2,0,0,2,0],
+            Self::WoodAxe|Self::StoneAxe=>vec![1,1,0,1,2,0,0,2,0],
+            Self::WoodShovel|Self::StoneShovel=>vec![0,1,0,0,2,0,0,2,0],
+            _=>self.mask().into_iter().map(u8::from).collect(),
+        }
+    }
+    pub fn ingredients(self,n:u32)->Option<(u32,u32)>{
         let y=self.yield_count();
         if n==0||n>64||n%y!=0{return None;}
-        (n/y).checked_mul(self.mask().iter().filter(|&&x|x).count() as u32)
+        let batches=n/y;let pattern=self.pattern();
+        Some((batches.checked_mul(pattern.iter().filter(|&&x|x==1).count() as u32)?,
+            batches.checked_mul(pattern.iter().filter(|&&x|x==2).count() as u32)?))
+    }
+    pub fn input_count(self,n:u32)->Option<u32>{
+        self.ingredients(n).map(|(primary,_)|primary)
     }
     fn from_name(s:&str)->Option<Self>{match s{
         "graveto"|"gravetos"=>Some(Self::Sticks),
         "bancada de trabalho"|"bancadas de trabalho"|"mesa de trabalho"|"mesas de trabalho"=>Some(Self::Table),
+        "picareta de madeira"|"picaretas de madeira"=>Some(Self::WoodPick),
+        "picareta de pedra"|"picaretas de pedra"=>Some(Self::StonePick),
+        "machado de madeira"|"machados de madeira"=>Some(Self::WoodAxe),
+        "machado de pedra"|"machados de pedra"=>Some(Self::StoneAxe),
+        "pá de madeira"|"pás de madeira"=>Some(Self::WoodShovel),
+        "pá de pedra"|"pás de pedra"=>Some(Self::StoneShovel),
         _=>None
     }}
 }
@@ -180,6 +201,16 @@ mod tests {
         assert_eq!(PackRequest::ReceiveLogs(8).receive_spec(),Some(("minecraft:oak_log",8)));
         assert_eq!(PackRequest::Status.receive_spec(),None);
         for s in ["receba 15 pedregulhos da minha mão","receba 15 pedregulhos do baú na mochila","receba 65 pedregulhos da minha mão na mochila","não receba 15 pedregulhos da minha mão na mochila"]{assert_eq!(parse_pack(s),None);}
+    }
+    #[test]fn tool_ingredients_and_station(){
+        for p in [CraftProduct::WoodPick,CraftProduct::StonePick,CraftProduct::WoodAxe,CraftProduct::StoneAxe]{
+            assert!(p.station());assert_eq!(p.ingredients(3),Some((9,6)));assert_eq!(p.pattern().len(),9);
+        }
+        assert_eq!(CraftProduct::StoneShovel.ingredients(2),Some((2,4)));
+        assert_eq!(CraftProduct::WoodPick.ingredients(0),None);
+        assert_eq!(CraftProduct::StonePick.ingredients(65),None);
+        assert_eq!(parse_pack("fabrique uma picareta de pedra"),Some(PackRequest::CraftOther(CraftProduct::StonePick,1)));
+        assert_eq!(parse_pack("me entregue um machado de madeira da mochila"),Some(PackRequest::DeliverCrafted(CraftProduct::WoodAxe,1)));
     }
     #[test]fn recipe_grid_and_counts(){
         assert_eq!(CraftProduct::Sticks.mask(),[true,false,true,false]);

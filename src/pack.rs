@@ -97,7 +97,7 @@ mod native {
             if !super::super::body::registered(host,e){return None;}
             let stored=read(&key,host,e)?;
             let mut total=handover::stock(host,e,kind)?;
-            for (r,n) in stored.values(){if material(host,r)==Some(kind){total=total.checked_add(*n)?;}else if material(host,r).is_none()&&!is_log(host,r)&&!item_is(host,r,CraftProduct::Sticks.output_id())&&!item_is(host,r,CraftProduct::Table.output_id()){return None;}}
+            for (r,n) in stored.values(){if material(host,r)==Some(kind){total=total.checked_add(*n)?;}else if material(host,r).is_none()&&!is_log(host,r)&&!item_is(host,r,CraftProduct::Sticks.output_id())&&!item_is(host,r,CraftProduct::Table.output_id())&&!r.to_stack(1).and_then(|s|s.item().id(host)).is_some_and(crate::handover_contract::tool){return None;}}
             Some(total)
         }
         pub fn request(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,request:PackRequest,offer:Option<&StockOffer>,now:u64)->String{
@@ -204,20 +204,32 @@ mod native {
         /// Bounded 2x2 crafting against the live engine recipe matcher.
         /// No player menu, advancement hook or simulated output.
         fn craft(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,key:&Key,before:Contents,product:CraftProduct,n:u32,now:u64)->String{
-            let Some(inputs)=product.input_count(n)else{return format!("Mira: Quantidade inválida para {}; cada lote rende {}.",product.label(),product.yield_count());};
+            let Some((inputs,sticks))=product.ingredients(n)else{return format!("Mira: Quantidade inválida para {}; cada lote rende {}.",product.label(),product.yield_count());};
             let Some(level)=e.level(host).filter(|l|l.in_place(host))else{return "Mira: Mundo indisponível.".into();};
             let Some(tick)=level.game_time(host)else{return "Mira: Tempo indisponível.".into();};
             let Some(uuid)=e.uuid(host)else{return "Mira: Identidade indisponível.".into();};
-            let Some((resource,after_input,extractions))=before.values().filter(|(r,_)|item_is(host,r,product.input_id()))
+            let station=if product.station(){
+                let Some(at)=crate::survey::crafting_station(host,e,level)else{return "Mira: Preciso ver uma bancada de trabalho a até três blocos dos meus olhos.".into();};
+                Some(at)
+            }else{None};
+            let Some((resource,after_primary,extractions))=before.values().filter(|(r,_)|item_is(host,r,product.input_id()))
                 .find_map(|(r,_)|withdraw(&before,r,inputs).map(|(after,changes)|(r.clone(),after,changes)))
                 else{return format!("Mira: Preciso de {inputs} unidades compatíveis do ingrediente na mochila.");};
             let Some(input)=resource.to_stack(1)else{return "Mira: Não consegui ler o ingrediente.".into();};
+            let (after_input,secondary,secondary_extractions,stick_stack)=if sticks>0{
+                let Some((r,after,changes))=after_primary.values().filter(|(r,_)|item_is(host,r,"minecraft:stick"))
+                    .find_map(|(r,_)|withdraw(&after_primary,r,sticks).map(|(a,c)|(r.clone(),a,c)))
+                    else{return format!("Mira: Preciso de {sticks} gravetos compatíveis na mochila.");};
+                let Some(stack)=r.to_stack(1)else{return "Mira: Não consegui ler os gravetos.".into();};
+                (after,Some(r),changes,Some(stack))
+            }else{(after_primary.clone(),None,Vec::new(),None)};
             let Ok(kind)=Identifier::parse("minecraft:crafting")else{return "Mira: Receita indisponível.".into();};
-            let grid=RecipeInput::Crafting{width:2,height:2,slots:product.mask().into_iter().map(|used|used.then(||input.clone())).collect()};
+            let side=if product.station(){3}else{2};
+            let grid=RecipeInput::Crafting{width:side,height:side,slots:product.pattern().into_iter().map(|role|match role{1=>Some(input.clone()),2=>stick_stack.clone(),_=>None}).collect()};
             let Ok(Some(matched))=level.recipe_for(host,&kind,&grid)else{return "Mira: A receita não está disponível neste mundo.".into();};
             if matched.recipe.namespace()!="minecraft"||matched.recipe.path()!=product.recipe()
                 ||matched.output.item().id(host)!=Some(product.output_id())||matched.output.count()!=product.yield_count()
-                ||matched.remainders.len()!=4||matched.remainders.iter().any(Option::is_some){
+                ||matched.remainders.len()!=(side*side) as usize||matched.remainders.iter().any(Option::is_some){
                 return "Mira: A receita foi modificada ou possui sobras; esta fabricação ainda não é suportada.".into();
             }
             let out=ItemResource::of(&matched.output);
@@ -226,9 +238,14 @@ mod native {
             let result=host.transaction(|host,tx|->Result<(),()>{
                 if !authorized(host,p,e)||e.uuid(host)!=Some(uuid)||e.level(host)!=Some(level)
                     ||read(key,host,e).as_ref()!=Some(&before){return Err(());}
+                if let Some(at)=station{if crate::survey::crafting_station(host,e,level)!=Some(at){return Err(());}}
                 // A changed recipe, output component or remainder aborts everything.
                 if level.recipe_for(host,&kind,&grid).ok().flatten().as_ref()!=Some(&matched){return Err(());}
                 for &(i,c) in &extractions{if slots.extract_at(host,tx,i,&resource,c).map_err(|_|())?!=c{return Err(());}}
+                if read(key,host,e).as_ref()!=Some(&after_primary){return Err(());}
+                if let Some(r)=&secondary{
+                    for &(i,c) in &secondary_extractions{if slots.extract_at(host,tx,i,r,c).map_err(|_|())?!=c{return Err(());}}
+                }
                 if read(key,host,e).as_ref()!=Some(&after_input){return Err(());}
                 for &(i,c) in &insertions{if slots.insert_at(host,tx,i,&out,c).map_err(|_|())?!=c{return Err(());}}
                 if read(key,host,e).as_ref()!=Some(&after){return Err(());}Ok(())
@@ -236,7 +253,7 @@ mod native {
             if result.is_err(){return "Mira: A fabricação foi recusada; não repetirei automaticamente.".into();}
             *self.pending.lock().unwrap_or_else(|e|e.into_inner())=Some(Receipt{
                 player:p,body:e,uuid,level,tick,deadline:now.saturating_add(5000),after,resource:out,
-                expected:Destination::StorageOnly,line:format!("Mira: Fabriquei {n} {} usando {inputs} unidades do ingrediente.",product.label())
+                expected:Destination::StorageOnly,line:format!("Mira: Fabriquei {n} {} usando {inputs} unidades do ingrediente principal e {sticks} gravetos.",product.label())
             });
             "Mira: Estou conferindo o resultado da fabricação.".into()
         }

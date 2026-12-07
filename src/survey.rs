@@ -76,3 +76,18 @@ pub fn observe(host:&mut dyn ServerHost,e:EntityRef,goal:Search)->String{
 pub fn observe(_host:&mut dyn ServerHost,_e:EntityRef,_goal:Search)->String{
     "Mira: Sensor visual indisponível nesta checagem de SDK antigo.".into()
 }
+
+// A real, visible station within reach of the body; never infer from stored items.
+#[cfg(not(mira_legacy_sdk_check))]
+pub fn crafting_station(host:&dyn Host,e:EntityRef,level:LevelRef)->Option<[i32;3]>{
+    if e.level(host)!=Some(level)||!level.in_place(host){return None;}
+    let eye=e.eye_position(host)?;let [_,pitch]=e.rotation(host)?;let yaw=e.head_yaw(host)?;
+    let rays=materials::rays(eye,f64::from(yaw),f64::from(pitch))?;
+    rays.into_iter().filter_map(|end|{
+        let Ok(ClipOutcome::Hit(hit))=level.clip(host,eye,end,ClipBlock::Outline,ClipFluid::Any,CollisionContext::Entity(e))else{return None;};
+        if hit.miss||hit.inside||hit.world_border||super::dist(eye,hit.location)>3.0
+            ||level.entity_ticking(host,hit.block)!=Some(true)
+            ||level.block(host,hit.block).and_then(|b|b.id(host))!=Some("minecraft:crafting_table"){return None;}
+        Some(hit.block)
+    }).next()
+}
