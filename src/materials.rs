@@ -22,7 +22,7 @@ impl Transfer {
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PackRequest { Status, Store, Take(Material,u32), Deliver(Material,u32), ReceiveLogs(u32), ReceiveMaterial(Material,u32), CraftPlanks(u32), CraftOther(CraftProduct,u32), DeliverCrafted(CraftProduct,u32) }
+pub enum PackRequest { Status, Store, Take(Material,u32), Deliver(Material,u32), ReceiveLogs(u32), ReceiveMaterial(Material,u32), CraftPlanks(u32), CraftOther(CraftProduct,u32), DeliverCrafted(CraftProduct,u32), Equip(CraftProduct), StowTool }
 
 impl PackRequest {
     /// Explicit offers bind to the selected real source stack at chat receipt.
@@ -82,7 +82,13 @@ pub fn parse_pack(s:&str)->Option<PackRequest>{
     match s{
         "o que você tem na mochila"|"como está seu inventário"|"mostre seu inventário"=>return Some(PackRequest::Status),
         "guarde os materiais na mochila"|"guarde os materiais da sua mão"=>return Some(PackRequest::Store),
+        "guarde sua ferramenta na mochila"|"guarde a ferramenta na mochila"=>return Some(PackRequest::StowTool),
         _=>{}
+    }
+    if let Some(rest)=s.strip_prefix("equipe ").and_then(|s|s.strip_suffix(" da mochila")){
+        let name=rest.strip_prefix("uma ").or_else(||rest.strip_prefix("um ")).or_else(||rest.strip_prefix("a ")).or_else(||rest.strip_prefix("o ")).unwrap_or(rest);
+        let product=CraftProduct::from_name(name)?;
+        return product.station().then_some(PackRequest::Equip(product));
     }
     if let Some(rest)=s.strip_prefix("receba ").and_then(|s|s.strip_suffix(" da minha mão na mochila")){
         for (i,_) in rest.match_indices(' '){
@@ -201,6 +207,11 @@ mod tests {
         assert_eq!(PackRequest::ReceiveLogs(8).receive_spec(),Some(("minecraft:oak_log",8)));
         assert_eq!(PackRequest::Status.receive_spec(),None);
         for s in ["receba 15 pedregulhos da minha mão","receba 15 pedregulhos do baú na mochila","receba 65 pedregulhos da minha mão na mochila","não receba 15 pedregulhos da minha mão na mochila"]{assert_eq!(parse_pack(s),None);}
+    }
+    #[test]fn equipment_requests_require_real_tool_and_source(){
+        assert_eq!(parse_pack("equipe uma picareta de pedra da mochila"),Some(PackRequest::Equip(CraftProduct::StonePick)));
+        assert_eq!(parse_pack("guarde sua ferramenta na mochila"),Some(PackRequest::StowTool));
+        for s in ["equipe uma bancada de trabalho da mochila","equipe uma picareta de pedra","não equipe uma picareta de pedra da mochila","equipe duas picaretas de pedra da mochila"]{assert_eq!(parse_pack(s),None);}
     }
     #[test]fn tool_ingredients_and_station(){
         for p in [CraftProduct::WoodPick,CraftProduct::StonePick,CraftProduct::WoodAxe,CraftProduct::StoneAxe]{

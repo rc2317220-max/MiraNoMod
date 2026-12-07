@@ -26,7 +26,8 @@ mod native {
     pub struct Inventory{key:Mutex<Option<Key>>,pending:Mutex<Option<Receipt>>}
     struct Receipt{player:PlayerRef,body:EntityRef,uuid:u128,level:LevelRef,tick:i64,deadline:u64,
         after:Contents,resource:ItemResource,expected:Destination,line:String}
-    enum Destination{Hand(u32),PlayerSlot{slot:usize,count:u32},StorageOnly}
+    enum Destination{Hand(u32),MainHand(u32),PlayerSlot{slot:usize,count:u32},StorageOnly}
+    fn main_hand(e:EntityRef)->ItemPlace{ItemPlace::Equipment{entity:e.id(),slot:EquipmentSlot::MainHand}}
     fn hand(e:EntityRef)->ItemPlace{ItemPlace::Equipment{entity:e.id(),slot:EquipmentSlot::OffHand}}
     fn read(key:&Key,host:&mut dyn ServerHost,e:EntityRef)->Option<Contents>{
         let list=key.get_existing(host,Holder::Entity(e.id()),|v|v.cloned()).ok()?.unwrap_or_default();
@@ -116,6 +117,10 @@ mod native {
             let place=hand(e);
             let Some(held)=handover::read_place(host,&place)else{return "Mira: Não consegui verificar minha mão.".into();};
             let slots=AttachedItems::new(&key,Holder::Entity(e.id()),SLOTS,64,|_|true);
+            if let PackRequest::Equip(product)=request{
+                return self.equip(host,p,e,&key,before,Some(product),now);
+            }
+            if request==PackRequest::StowTool{return self.equip(host,p,e,&key,before,None,now);}
             if let Some((id,n))=request.receive_spec(){
                 let Some(offer)=offer else{return "Mira: Não consegui confirmar a oferta inicial de materiais.".into();};
                 return self.receive_stock(host,p,e,&key,before,id,n,offer,now);
@@ -150,7 +155,7 @@ mod native {
                     let Some((after,changes))=withdraw(&before,&res,n)else{return "Mira: Não tenho essa quantidade compatível na mochila.".into();};
                     (false,res,n,total,after,changes,format!("Mira: Retirei {n} blocos; agora tenho {total} na mão."))
                 }
-                PackRequest::Status|PackRequest::Deliver(_,_)|PackRequest::ReceiveLogs(_)|PackRequest::ReceiveMaterial(_,_)|PackRequest::CraftPlanks(_)|PackRequest::CraftOther(_,_)|PackRequest::DeliverCrafted(_,_)=>unreachable!(),
+                PackRequest::Status|PackRequest::Deliver(_,_)|PackRequest::ReceiveLogs(_)|PackRequest::ReceiveMaterial(_,_)|PackRequest::CraftPlanks(_)|PackRequest::CraftOther(_,_)|PackRequest::DeliverCrafted(_,_)|PackRequest::Equip(_)|PackRequest::StowTool=>unreachable!(),
             };
             let result=host.transaction(|host,tx|->Result<(),()>{
                 if !authorized(host,p,e)||e.uuid(host)!=Some(uuid)||e.level(host)!=Some(level)
@@ -257,6 +262,50 @@ mod native {
             });
             "Mira: Estou conferindo o resultado da fabricação.".into()
         }
+        /// Move a physical tool between the backpack and the actual main hand.
+        /// Occupied hands require an explicit stow first, never replace by ID.
+        fn equip(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,key:&Key,before:Contents,product:Option<CraftProduct>,now:u64)->String{
+            let Some(level)=e.level(host).filter(|l|l.in_place(host))else{return "Mira: Mundo indisponível.".into();};
+            let Some(tick)=level.game_time(host)else{return "Mira: Tempo indisponível.".into();};
+            let Some(uuid)=e.uuid(host)else{return "Mira: Identidade indisponível.".into();};
+            let place=main_hand(e);
+            let Some(held)=handover::read_place(host,&place)else{return "Mira: Não consegui verificar minha mão principal.".into();};
+            let slots=AttachedItems::new(key,Holder::Entity(e.id()),SLOTS,64,|_|true);
+            let (resource,after,changes,store,line)=if let Some(product)=product{
+                if !product.station()||held.is_some(){return "Mira: Preciso guardar o item da minha mão principal antes de equipar outra ferramenta.".into();}
+                let mut matches=before.values().filter(|(r,n)|*n==1&&item_is(host,r,product.output_id()));
+                let Some((resource,_))=matches.next()else{return "Mira: Não tenho essa ferramenta na mochila.".into();};
+                if matches.any(|(r,_)|r!=resource){return "Mira: Tenho ferramentas com componentes diferentes; não vou escolher uma variante sem confirmação.".into();}
+                let Some((after,changes))=withdraw(&before,resource,1)else{return "Mira: Ferramenta indisponível.".into();};
+                (resource.clone(),after,changes,false,format!("Mira: Equipei uma ferramenta: {}.",product.label()))
+            }else{
+                let Some(stack)=held.as_ref()else{return "Mira: Minha mão principal está vazia.".into();};
+                if stack.count()!=1||!stack.item().id(host).is_some_and(crate::handover_contract::tool){return "Mira: Não reconheço esse item como ferramenta suportada.".into();}
+                let resource=ItemResource::of(stack);
+                let Some((after,changes))=deposit(host,&slots,&before,&resource,1)else{return "Mira: Não há espaço na mochila.".into();};
+                (resource,after,changes,true,"Mira: Guardei minha ferramenta na mochila.".into())
+            };
+            let count=if store{0}else{1};
+            let result=host.transaction(|host,tx|->Result<(),()>{
+                if !authorized(host,p,e)||e.uuid(host)!=Some(uuid)||e.level(host)!=Some(level)
+                    ||read(key,host,e).as_ref()!=Some(&before)
+                    ||!handover::read_place(host,&place).is_some_and(|v|handover::same(&held,&v)){return Err(());}
+                if store{
+                    if place.extract(host,tx,&resource,1).map_err(|_|())?!=1{return Err(());}
+                    for &(i,n) in &changes{if slots.insert_at(host,tx,i,&resource,n).map_err(|_|())?!=n{return Err(());}}
+                }else{
+                    for &(i,n) in &changes{if slots.extract_at(host,tx,i,&resource,n).map_err(|_|())?!=n{return Err(());}}
+                    if place.insert(host,tx,&resource,1).map_err(|_|())?!=1{return Err(());}
+                }
+                if read(key,host,e).as_ref()!=Some(&after)||!exact_place(host,&place,&resource,count){return Err(());}Ok(())
+            });
+            if result.is_err(){return "Mira: Não consegui mover a ferramenta; não repetirei a operação.".into();}
+            *self.pending.lock().unwrap_or_else(|e|e.into_inner())=Some(Receipt{
+                player:p,body:e,uuid,level,tick,deadline:now.saturating_add(5000),after,resource,
+                expected:Destination::MainHand(count),line
+            });
+            "Mira: Estou conferindo minha ferramenta.".into()
+        }
         /// An explicit handover from storage to the owner, with no intermediate
         /// item entity, no partial delivery and no substitution of components.
         fn deliver(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,key:&Key,before:Contents,item_id:&str,label:&str,n:u32,now:u64)->String{
@@ -311,6 +360,7 @@ mod native {
                 &&self.key().is_some_and(|k|read(&k,host,r.body).as_ref()==Some(&r.after))
                 &&match r.expected{
                     Destination::Hand(n)=>exact_place(host,&hand(r.body),&r.resource,n),
+                    Destination::MainHand(n)=>exact_place(host,&main_hand(r.body),&r.resource,n),
                     Destination::StorageOnly=>true,
                     Destination::PlayerSlot{slot,count}=>host.player(r.player.uuid())==Some(r.player)
                         &&r.player.entity().level(host)==Some(level)

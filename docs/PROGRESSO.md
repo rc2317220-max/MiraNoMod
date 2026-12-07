@@ -136,3 +136,7 @@ Próximo item concreto: F00 — localizar e completar arquivos R08 faltantes, co
 ## R08 — etapa 9: ferramentas e receitas de múltiplos ingredientes (candidato)
 - Seis receitas 3×3: picareta, machado e pá de madeira/pedra. Usa bancada real visível pelo corpo, carregada e a até três blocos, revalidada antes de escrever. Consome material principal e gravetos de variantes compatíveis, valida a receita e as sobras da engine e confirma inventário em tick posterior. Entrega existente aceita produtos novos. Ferramentas permanecem na mochila até entrega; equipar ainda pendente.
 - Teste de padrões, quantidades e parser escrito. Sem rustc ou SDK autenticado neste ambiente, portanto nenhuma execução ou aprovação de compilação. Não representa menu vanilla ou mineração.
+
+## R08 — etapa 10: equipamento físico da mochila (candidato)
+- `@Mira, equipe uma picareta de pedra da mochila` move uma ferramenta física à mão principal; `@Mira, guarde sua ferramenta na mochila` devolve ao attachment. Componentes e durabilidade são preservados; mão ocupada, variantes divergentes, identidade alterada, falta de espaço ou perigo impedem a operação. Recibo no tick posterior verifica a mão principal e a mochila.
+- Teste de parser escrito, não executado. Sem compilação/validação no jogo. O render de equipamentos e a mineração ainda precisam de integração.
