@@ -239,6 +239,7 @@ mod native{
             }
             let _=mob.stop(host);let _=mob.look_at(host,center(t.at));
             let ready=self.dig.tick(1,tick,fraction,true);
+            crate::visual::cue(host,self.body,crate::animation::Gesture::Mine);
             let stage=((self.dig.progress()*10.).floor() as i32).min(9);
             if self.last_stage!=stage{
                 if let Some(id)=self.breaker(){if self.level.set_break_progress(host,id,t.at,stage){self.crack=Some(t.at);self.last_stage=stage;}}

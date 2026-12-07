@@ -132,6 +132,32 @@ pub fn follow(host:&mut dyn ServerHost,level:LevelRef,e:EntityRef,mob:MobRef,tar
 
 /// Only currently visible, loaded, supported destinations. A selected
 /// destination remains a proposal until every actual step is checked.
+/// Early warning uses only visible living mobs whose native target is Mira.
+pub fn imminent(host:&dyn Host,level:LevelRef,e:EntityRef,l:LivingRef)->Option<[f64;3]>{
+    #[cfg(not(mira_legacy_sdk_check))]
+    {
+        let pos=e.position(host)?;if !pos.iter().all(|v|v.is_finite()){return None;}
+        let mut best:Option<(f64,[f64;3])>=None;let mut budget=48;
+        let result=level.visit_entities_in(host,pos.map(|v|v-8.),pos.map(|v|v+8.),&mut |candidate|{
+            if budget==0{return std::ops::ControlFlow::Break(());}budget-=1;
+            if candidate==e{return std::ops::ControlFlow::Continue(());}
+            let hostile=candidate.kind(host).and_then(|k|k.id(host)).is_some_and(|id|
+                crate::defense::hostile_kind(id.as_ref())||id.as_ref()=="minecraft:creeper");
+            if !hostile{return std::ops::ControlFlow::Continue(());}
+            if host.mob(candidate).and_then(|m|m.target(host)).map(|t|t.entity())!=Some(e)
+                ||host.living(candidate).and_then(|t|t.alive(host))!=Some(true)
+                ||l.has_line_of_sight(host,candidate)!=Some(true){return std::ops::ControlFlow::Continue(());}
+            if let Some(at)=candidate.position(host){
+                let d=distance(pos,at);
+                if d.is_finite()&&d<=8.&&best.is_none_or(|(old,_)|d<old){best=Some((d,at));}
+            }
+            std::ops::ControlFlow::Continue(())
+        });
+        if result.is_err(){return None;}best.map(|(_,p)|p)
+    }
+    #[cfg(mira_legacy_sdk_check)]
+    {let _=(host,level,e,l);None}
+}
 pub fn routine_candidates(host:&dyn Host,level:LevelRef,e:EntityRef)->Vec<Cell>{
     let Some(origin)=e.position(host).and_then(cell)else{return Vec::new();};
     let Some(eye)=e.eye_position(host)else{return Vec::new();};

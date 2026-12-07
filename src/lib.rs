@@ -547,14 +547,16 @@ impl MiraMod {
             .map(|(a,_)|a).filter(|&a|a.position(host).is_some_and(|p|dist(pos,p)<=16.));
         let Some(id)=admitted else{self.cancel_work(host,e);let _=mob.stop(host);return;};
         if e.uuid(host)!=Some(id.body)||owner(host,e)!=Some(id.owner){self.cancel_work(host,e);let _=mob.stop(host);return;}
+        visual::expire(host,e,tick);
         let player=host.player(id.owner)
             .filter(|p|p.entity().level(host)==Some(level)&&p.is_spectator(host)==Some(false)
                 &&host.living(p.entity()).and_then(|l|l.alive(host))==Some(true));
         let owner_pos=player.and_then(|p|p.entity().position(host));
         let owner_visible=player.is_some_and(|p|owner_pos.is_some_and(|p0|dist(pos,p0)<=24.)
             &&l.has_line_of_sight(host,p.entity())==Some(true));
+        let approaching=perception::imminent(host,level,e,l);
         let threat=Threat{
-            observed_attack:recent.is_some(),
+            observed_attack:recent.is_some(),anticipated:approaching.is_some(),
             visible:attacker.is_some_and(|a|l.has_line_of_sight(host,a)==Some(true)),
             player:attacker.is_some_and(|a|is_player(host,a)),
             // Deliberately fail closed until verified PvP/attack executor.
@@ -564,9 +566,9 @@ impl MiraMod {
             .filter(|p|p.iter().all(|x|x.is_finite()));
         if let (Some((_,uuid)),Some(at))=(contact,visible_attacker){last_seen=Some((uuid,now,at));}
         let retreat_from=visible_attacker.or_else(||last_seen.filter(|(uuid,t,_)|
-            contact.is_some_and(|(_,u)|u==*uuid)&&now.checked_sub(*t).is_some_and(|age|age<=40)).map(|(_,_,at)|at));
+            contact.is_some_and(|(_,u)|u==*uuid)&&now.checked_sub(*t).is_some_and(|age|age<=40)).map(|(_,_,at)|at)).or(approaching);
         o.owner_visible=owner_visible; o.distance_to_owner=owner_pos.map_or(0.,|p|dist(pos,p));o.threat=threat;
-        let danger=sensors.danger(o.health_fraction(),recent.is_some());
+        let danger=sensors.danger(o.health_fraction(),recent.is_some()||approaching.is_some());
         let safe=danger==survival::Danger::None;
         let mode=mode(host,e);
         if tick%20==0{
@@ -576,10 +578,10 @@ impl MiraMod {
                 let moving=r.energy_position.is_some_and(|before|dist(before,pos)>0.25);
                 r.energy_position=Some(pos);moving
             };
-            self.pack.exert(host,e,moving,recent.is_some()||sensors.danger(1.,false)!=survival::Danger::None);
+            self.pack.exert(host,e,moving,recent.is_some()||approaching.is_some()||sensors.danger(1.,false)!=survival::Danger::None);
             // Food and recovery never mutate the backpack during a physical job
             // or receipt; emergencies still retain first priority.
-            let physically_safe=sensors.danger(1.,recent.is_some())==survival::Danger::None;
+            let physically_safe=sensors.danger(1.,recent.is_some()||approaching.is_some())==survival::Danger::None;
             if physically_safe&&!self.has_work(e){
                 if let Some(p)=player{
                     if self.pack.auto_meal(host,p,e,self.clock_ms()).is_some(){
@@ -687,6 +689,7 @@ impl MiraMod {
                         travel.clear();let _=mob.stop(host);
                         if let Some(p)=a.eye_position(host){let _=mob.look_at(host,p);}
                         handled=action==defense::Action::Hold||matches!(mob.do_hurt_target(host,a),Ok(true));
+                        if handled&&action==defense::Action::Strike{visual::cue(host,e,animation::Gesture::Attack);}
                     }
                 }
                 if !handled{
@@ -705,6 +708,7 @@ impl MiraMod {
 impl Hooks for MiraMod {
     fn register(&self,r:&mut dyn Registrar,_cx:&RegistrationContext){
         self.pack.register(r);
+        visual::register_cues(r);
         #[cfg(all(target_os="linux",mira_host_voice))]
         self.voice_client.register(r);
     }
@@ -715,6 +719,7 @@ impl Hooks for MiraMod {
         let _=host;
     }
     fn client_level_unload(&self,_host:&mut dyn ClientHost,_event:&mut ClientLevelUnloadEvent<'_>){
+        visual::reset_frames();
         #[cfg(all(target_os="linux",mira_host_voice))]
         self.voice_client.reset();
     }

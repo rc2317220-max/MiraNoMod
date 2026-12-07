@@ -23,7 +23,7 @@ mod native {
     type Contents=StackList<ItemResource>;
     type Key=AttachmentKey<Contents>;
     #[derive(Default)]
-    pub struct Inventory{key:Mutex<Option<Key>>,energy:Mutex<Option<AttachmentKey<crate::metabolism::Energy>>>,pending:Mutex<Option<Receipt>>}
+    pub struct Inventory{key:Mutex<Option<Key>>,energy:Mutex<Option<AttachmentKey<crate::metabolism::Energy>>>,meal_blocked:Mutex<Option<u128>>,pending:Mutex<Option<Receipt>>}
     struct Receipt{player:PlayerRef,body:EntityRef,uuid:u128,level:LevelRef,tick:i64,deadline:u64,
         after:Contents,resource:ItemResource,expected:Destination,line:String}
     enum Destination{Hand(u32),MainHand(u32),PlayerSlot{slot:usize,count:u32},StorageOnly,Container{anchor:crate::storage::Anchor,after:Vec<Option<ItemStack>>},Meal(crate::metabolism::Energy)}
@@ -151,6 +151,7 @@ mod native {
                 ||!crate::body::registered(host,e)||crate::owner(host,e)!=Some(p.uuid()){return None;}
             let level=e.level(host).filter(|l|l.in_place(host))?;if p.entity().level(host)!=Some(level){return None;}
             let tick=level.game_time(host)?;let uuid=e.uuid(host)?;
+            if *self.meal_blocked.lock().unwrap_or_else(|e|e.into_inner())==Some(uuid){return None;}
             let l=host.living(e)?;
             if l.alive(host)!=Some(true)||l.item_use_remaining(host)!=Some(0){return None;}
             let key=self.key()?;let energy_key=self.energy_key()?;
@@ -197,7 +198,7 @@ mod native {
         }
         fn key(&self)->Option<Key>{self.key.lock().unwrap_or_else(|e|e.into_inner()).clone()}
         pub fn pending_for(&self,e:EntityRef)->bool{self.pending.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|p|p.body==e)}
-        pub fn reset(&self){self.pending.lock().unwrap_or_else(|e|e.into_inner()).take();}
+        pub fn reset(&self){self.pending.lock().unwrap_or_else(|e|e.into_inner()).take();self.meal_blocked.lock().unwrap_or_else(|e|e.into_inner()).take();}
         pub fn total_stock(&self,host:&mut dyn ServerHost,e:EntityRef,kind:Material)->Option<u32>{
             // The same component filter as the physical placement executor.
             self.plain_stock(host,e,kind)
@@ -286,6 +287,11 @@ mod native {
             let Some(key)=self.key()else{return "Mira: Inventário persistente indisponível.".into();};
             if self.pending.lock().unwrap_or_else(|e|e.into_inner()).is_some(){return "Mira: Estou verificando uma transferência da mochila.".into();}
             let Some(before)=read(&key,host,e)else{return "Mira: Não consegui ler a mochila; não vou sobrescrevê-la.".into();};
+            if request==PackRequest::ResumeMeals{
+                if self.energy(host,e).is_none(){return "Mira: Minha energia ainda não pôde ser lida.".into();}
+                self.meal_blocked.lock().unwrap_or_else(|e|e.into_inner()).take();
+                return "Mira: Voltei a permitir refeições futuras com o estoque atual; não repetirei a operação antiga.".into();
+            }
             if request==PackRequest::Status{
                 let(mut oak,mut cobble,mut logs,mut sticks,mut tables,mut other)=(0u32,0u32,0u32,0u32,0u32,0u32);
                 for (r,n) in before.values(){match material(host,r){Some(Material::Oak)=>oak+=*n,Some(Material::Cobble)=>cobble+=*n,None if is_log(host,r)=>logs+=*n,None if item_is(host,r,CraftProduct::Sticks.output_id())=>sticks+=*n,None if item_is(host,r,CraftProduct::Table.output_id())=>tables+=*n,None=>other+=*n}}
@@ -338,7 +344,7 @@ mod native {
                     let Some((after,changes))=withdraw(&before,&res,n)else{return "Mira: Não tenho essa quantidade compatível na mochila.".into();};
                     (false,res,n,total,after,changes,format!("Mira: Retirei {n} blocos; agora tenho {total} na mão."))
                 }
-                PackRequest::Status|PackRequest::Deliver(_,_)|PackRequest::ReceiveLogs(_)|PackRequest::ReceiveMaterial(_,_)|PackRequest::ReceiveFood(_,_)|PackRequest::CraftPlanks(_)|PackRequest::CraftOther(_,_)|PackRequest::DeliverCrafted(_,_)|PackRequest::Equip(_)|PackRequest::StowTool|PackRequest::PrepareMining|PackRequest::PrepareKit=>unreachable!(),
+                PackRequest::Status|PackRequest::ResumeMeals|PackRequest::Deliver(_,_)|PackRequest::ReceiveLogs(_)|PackRequest::ReceiveMaterial(_,_)|PackRequest::ReceiveFood(_,_)|PackRequest::CraftPlanks(_)|PackRequest::CraftOther(_,_)|PackRequest::DeliverCrafted(_,_)|PackRequest::Equip(_)|PackRequest::StowTool|PackRequest::PrepareMining|PackRequest::PrepareKit=>unreachable!(),
             };
             let result=host.transaction(|host,tx|->Result<(),()>{
                 if !authorized(host,p,e)||e.uuid(host)!=Some(uuid)||e.level(host)!=Some(level)
@@ -867,6 +873,10 @@ mod native {
             };
             let Some(r)=pending else{return;};
             let confirmed=self.confirm_receipt(host,&r,level,tick);
+            if matches!(&r.expected,Destination::Meal(_)){
+                if confirmed{crate::visual::cue(host,r.body,crate::animation::Gesture::Eat);}
+                else{*self.meal_blocked.lock().unwrap_or_else(|e|e.into_inner())=Some(r.uuid);}
+            }
             if host.player(r.player.uuid())==Some(r.player)&&(!confirmed||!r.line.is_empty()){
                 super::super::reply(host,r.player,if confirmed{&r.line}else{"Mira: Não consegui confirmar a transferência. Confira os itens; não repetirei automaticamente."});
             }

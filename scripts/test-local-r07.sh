@@ -9,7 +9,7 @@ mkdir -p "$out"
 "$compiler" -Vv > "$out/toolchain.txt"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-for name in brain identity survival_tests handover_contract pending dialogue_tests resources spatial navigation voice; do
+for name in brain identity survival_tests handover_contract pending dialogue_tests resources spatial navigation routine metabolism animation voice; do
     "$compiler" --edition=2024 --test "src/$name.rs" -o "$tmp/$name" > "$out/$name.log" 2>&1
     "$tmp/$name" >> "$out/$name.log" 2>&1
     grep 'test result:' "$out/$name.log"

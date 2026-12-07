@@ -8,7 +8,7 @@ Companheira artificial autônoma para Minecraft, em Rust, destinada a Starling/S
 - Inteligência simbólica própria, 100% offline, sem LLM nem API externa.
 - Conversa exclusivamente por chat com menção literal `@Mira`, resposta em texto e voz feminina PT-BR.
 - Nenhum comando do mod. Autonomia, memória persistente, sobrevivência, inventário, navegação, combate, farms e habilidades vanilla.
-- Único item novo: Token, para reativação/reconstrução. Primeiro despertar gratuito pela interface. Sem comunicador ou totem de memória.
+- Único item novo: Token, para reativação/reconstrução. Primeiro despertar gratuito pelo chat: `@mira, apareca`. Sem comunicador ou totem de memória.
 
 ## Legado R01 e migração
 - `src/brain.rs`: decisões, sobrevivência, propriedade, GOAP limitado e memória.
@@ -16,7 +16,7 @@ Companheira artificial autônoma para Minecraft, em Rust, destinada a Starling/S
 - `src/dialogue.rs`: primeiro filtro literal e gramática restrita, ainda sem contexto ou tarefas compostas.
 - `src/visual.rs`: renderizador R08 com animação procedural inicial.
 - `assets/` e `data/`: declarações e recursos parciais.
-- Registro de comandos e criação por Token removidos do código nesta migração; receita shaped V3.0 adicionada. Recuperação indisponível. Primeiro despertar gratuito por interface é candidato F01, ainda sem validação no mundo. Vínculos anteriores não são apagados.
+- Registro de comandos e criação por Token removidos do código nesta migração; receita shaped V3.0 adicionada. Recuperação indisponível. Primeiro despertar gratuito pelo chat é candidato F01, ainda sem validação no mundo. Vínculos anteriores não são apagados.
 - Não há reativação, TTS ou cobertura integral de habilidades comprovada. Não utilizar em mundo importante.
 
 ## Evidências e reprodução
@@ -81,3 +81,7 @@ A árvore Rust inclui a coleta candidata de pilhas oferecidas pelo anfitrião, t
 ## R10–R11 — cadeia de trabalho experimental
 - Mineração de carvalho/pedra observados pode preparar ferramenta própria, usar alternativas antes de uma quebra e pausar em perigo. Construção marcada pode fabricar tábuas com troncos comuns já possuídos. @Mira, execute o projeto marcado e extraia os materiais que faltarem autoriza também aquisição local limitada fora do projeto (128 quebras, lotes de até 16); a confirmação simples não autoriza extração. Material útil, equipamento, estoque e mundo são verificados antes de avançar.
 - A origem natural dos blocos fora da área protegida não é comprovada. Nenhuma dessas alterações foi compilada ou testada no jogo; não é uma release instalável. Consulte docs/PROGRESSO.md.
+
+## R15–R18 — vida autônoma (candidatos)
+- `@mira, apareca`: cria o primeiro corpo em posição segura, ou chama o corpo registrado próximo sem teleportar. `@Mira, faça o que quiser`: exploração local, observação, descanso, memória, retorno à referência e retirada diante de perigo. `@Mira, receba 2 pães da minha mão na mochila`: oferta real, alimentação própria quando necessário. `@Mira, como você está?`: vida e energia.
+- Render dos grupos existentes com movimentos contínuos; gestos vinculados a eventos de despertar, mineração, colocação, defesa e refeição confirmada. Sem validação in-game.

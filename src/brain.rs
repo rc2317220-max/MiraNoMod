@@ -30,6 +30,7 @@ pub struct Observation {
 #[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
 pub struct Threat {
     pub observed_attack: bool,
+    pub anticipated: bool,
     pub visible: bool,
     pub player: bool,
     pub pvp_confirmed: bool,
@@ -57,7 +58,7 @@ pub fn decide_request(req: Request, trusted: bool, obs: &Observation) -> Decisio
         return Decision::Refuse("Não vou atacar sem motivo nem tomar itens alheios.");
     }
     if obs.in_lava || obs.burning || obs.falling || obs.air.is_some_and(|v|v<=40)
-        || obs.health_fraction() <= 0.25 || obs.threat.observed_attack {
+        || obs.health_fraction() <= 0.25 || obs.threat.observed_attack || obs.threat.anticipated {
         return Decision::Adapt(choose(Mode::Autonomous,obs));
     }
     match req {
@@ -74,6 +75,7 @@ pub fn choose(mode: Mode, o: &Observation) -> Intent {
     if o.health_fraction() <= 0.25 {
         return if o.medicine { Intent::Heal } else { Intent::Retreat };
     }
+    if o.threat.anticipated&&!o.threat.observed_attack{return Intent::Retreat;}
     if o.threat.observed_attack {
         if !o.threat.visible || o.threat.severe_pressure { return Intent::Retreat; }
         if o.threat.player && !o.threat.pvp_confirmed { return Intent::Retreat; }
@@ -293,3 +295,5 @@ mod tests {
  #[test]fn pressure_is_bounded_and_ages_independently(){let mut p=Pressure::default();for tick in 0..1000{p.record(tick,1,0.1);}assert!(p.samples.len()<=201);assert_eq!(p.assessment(1000,20.).0,200);assert!(!p.assessment(1000,20.).1);p.record(1000,1,8.);assert!(p.assessment(1000,20.).1);assert!(!p.assessment(1061,20.).1);assert_eq!(p.assessment(1201,20.),(0,false));}
  #[test]fn simultaneous_damage_and_rewind(){let mut p=Pressure::default();p.record(20,1,4.);p.record(20,2,4.);assert_eq!(p.assessment(20,20.),(3,true));p.prune(19);assert_eq!(p.assessment(21,20.),(0,false));}
 }
+
+#[cfg(test)]mod proactive_tests{use super::*;#[test]fn observed_intent_not_attack_permission(){let o=Observation{threat:Threat{anticipated:true,visible:true,..Default::default()},..Default::default()};assert_eq!(choose(Mode::Autonomous,&o),Intent::Retreat);assert_eq!(decide_request(Request::Stay,true,&o),Decision::Adapt(Intent::Retreat));}}

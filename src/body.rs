@@ -106,7 +106,7 @@ pub fn first_wake(host: &mut dyn ServerHost, p: PlayerRef) -> &'static str {
     if journal.reserve(owner).is_err(){return "Sistema Mira: não foi possível reservar a identidade.";}
     // Engine writes participate in its journal; disk reservation deliberately survives abort.
     // A successful transaction is not proof that the deferred join was admitted.
-    let result = host.transaction(|host, _| -> Result<(), ()> {
+    let result = host.transaction(|host, _| -> Result<EntityRef, ()> {
         if !matches!(journal.state(), Ok(State::Reserved(id)) if id==owner) { return Err(()); }
         let e = level.spawn_mob(host, KIND, pos, SpawnReason::Triggered).ok_or(())?;
         let uuid = e.uuid(host).ok_or(())?;
@@ -119,10 +119,14 @@ pub fn first_wake(host: &mut dyn ServerHost, p: PlayerRef) -> &'static str {
         // Legacy guard also protects the existing player's state during migration.
         if !p.entity().add_tag(host, "mira:bonded") { return Err(()); }
         journal.record(Identity { owner, body: uuid }).map_err(|_| ())?;
-        Ok(())
+        Ok(e)
     });
-    if result.is_err() { return "Sistema Mira: despertar não confirmado; reserva mantida para reconciliação."; }
+    let Ok(e)=result else{return "Sistema Mira: despertar não confirmado; reserva mantida para reconciliação.";};
+    if e.level(host)!=Some(level)||host.living(e).and_then(|l|l.alive(host))!=Some(true)||!registered(host,e){
+        return "Sistema Mira: ingresso do corpo não confirmado; identidade preservada.";
+    }
+    crate::visual::cue(host,e,crate::animation::Gesture::Wake);
     // Request save; the API does not promise durable atomicity across files.
     let _ = level.request_save(host);
-    "Sistema Mira: despertar solicitado. Verifique a presença do corpo antes de conversar."
+    "Mira: Estou aqui. Vou conhecer os arredores."
 }

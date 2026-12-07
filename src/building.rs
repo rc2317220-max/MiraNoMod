@@ -232,7 +232,7 @@ mod native{
                     let _=mob.stop(host);let _=mob.look_at(host,center(a.target));
                     if !self.project.begin(&self.blueprint,&self.snapshot,actor,a){return self.finish("O plano mudou antes da colocação.");}
                     match pack.place_build(host,self.player,self.body,self.level,a,s){
-                        Ok(receipt)=>self.receipt=Some((a,receipt)),
+                        Ok(receipt)=>{self.receipt=Some((a,receipt));crate::visual::cue(host,self.body,crate::animation::Gesture::Place);},
                         Err(line)=>return self.finish(&line),
                     }
                 }
