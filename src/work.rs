@@ -1,0 +1,103 @@
+//! R05: bounded resource jobs. Decisions are pure; only receipts can finish a job.
+use crate::construction::Material;
+use std::collections::{BTreeMap,VecDeque};
+pub type Cell=[i32;3];
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum Request { Collect(Material), Status, Cancel }
+pub fn parse(s:&str)->Option<Request>{
+    Some(match s {
+        "pegue as tábuas que joguei no chão"|"recolha as tábuas que joguei no chão"=>Request::Collect(Material::Oak),
+        "pegue o pedregulho que joguei no chão"|"recolha o pedregulho que joguei no chão"=>Request::Collect(Material::Cobble),
+        "como está a tarefa"|"como vai a tarefa"=>Request::Status,
+        "pare a tarefa"|"cancele a tarefa"=>Request::Cancel,
+        _=>return None,
+    })
+}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum State{Approach,Issued,Complete,Stopped,Uncertain}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum Decision{Navigate,Collect,Stop,Wait,Done}
+#[derive(Clone,Copy,Debug)]
+pub struct Facts{pub now:u64,pub authorized:bool,pub safe:bool,pub target_same:bool,pub in_reach:bool,pub route:bool,pub distance:f64}
+#[derive(Debug)]
+pub struct Job{pub state:State, deadline:u64, best:f64, last_progress:u64}
+impl Job{
+    pub fn new(now:u64)->Self{Self{state:State::Approach,deadline:now.saturating_add(15_000),best:f64::INFINITY,last_progress:now}}
+    pub fn expired(&self,now:u64)->bool{now>=self.deadline}
+    pub fn receipt_timeout(&self,now:u64)->bool{self.state==State::Issued&&now>=self.deadline.saturating_add(5_000)}
+    pub fn step(&mut self,f:Facts)->Decision{
+        match self.state{State::Complete=>return Decision::Done,State::Issued|State::Uncertain=>return Decision::Wait,State::Stopped=>return Decision::Stop,State::Approach=>{}}
+        if !f.authorized||!f.safe||!f.target_same||f.now>=self.deadline||!f.distance.is_finite()||f.distance<0.||f.distance>8.{self.state=State::Stopped;return Decision::Stop;}
+        if f.in_reach {self.state=State::Issued;return Decision::Collect;}
+        if f.distance+0.10<self.best{self.best=f.distance;self.last_progress=f.now;}
+        if !f.route||f.now.saturating_sub(self.last_progress)>=3_000{self.state=State::Stopped;return Decision::Stop;}
+        Decision::Navigate
+    }
+    pub fn receipt(&mut self,committed:bool,source_empty:bool,destination_exact:bool){
+        if self.state!=State::Issued{return;}
+        self.state=if committed&&source_empty&&destination_exact{State::Complete}else{State::Uncertain};
+    }
+}
+/// BFS over observed, flat, four-connected safe cells. No unknown is traversed.
+/// Return only a next waypoint, not a permission to modify blocks.
+pub fn next_step(start:Cell,goal:Cell,mut safe:impl FnMut(Cell)->bool)->Option<Cell>{
+    if start[1]!=goal[1]||start==goal||u64::from(start[0].abs_diff(goal[0]))+u64::from(start[2].abs_diff(goal[2]))>12{return None;}
+    let mut q=VecDeque::from([start]);
+    let mut visited=BTreeMap::from([(start,None)]);
+    let mut budget=80;
+    while let Some(p)=q.pop_front(){
+        for [dx,dz] in [[1,0],[-1,0],[0,1],[0,-1]]{
+            let (Some(x),Some(z))=(p[0].checked_add(dx),p[2].checked_add(dz))else{continue;};let n=[x,p[1],z];
+            if visited.contains_key(&n)||x.abs_diff(start[0])>6||z.abs_diff(start[2])>6{continue;}
+            if budget==0{return None;}budget-=1;
+            let allowed=safe(n);
+            if !allowed{visited.insert(n,None);continue;}
+            let first=if p==start{n}else{visited[&p]?};
+            if n==goal{return Some(first);}
+            visited.insert(n,Some(first));q.push_back(n);
+        }
+    }
+    None
+}
+/// Native destroy-progress accumulation. Missing tick, changed block/tool, or danger resets.
+/// A ready decision is not a break: the future native executor still needs an atomic handoff.
+#[derive(Default,Debug)]
+pub struct Dig{key:Option<u128>,last:Option<u64>,progress:f64,issued:bool}
+impl Dig{
+    pub fn tick(&mut self,key:u128,tick:u64,fraction:f32,safe:bool)->bool{
+        if self.issued{return false;}
+        if key==0||!safe||!fraction.is_finite()||fraction<=0.{*self=Self::default();return false;}
+        if self.key!=Some(key)||self.last.is_none_or(|t|t.checked_add(1)!=Some(tick)){self.progress=0.;}
+        self.key=Some(key);self.last=Some(tick);self.progress=(self.progress+f64::from(fraction.min(1.))).min(1.);
+        if self.progress>=1.{self.issued=true;true}else{false}
+    }
+}
+#[cfg(test)]mod tests{
+ use super::*;
+ fn f(now:u64,d:f64)->Facts{Facts{now,authorized:true,safe:true,target_same:true,in_reach:d<=1.,route:true,distance:d}}
+ #[test]fn natural_requests(){assert_eq!(parse("pegue as tábuas que joguei no chão"),Some(Request::Collect(Material::Oak)));assert_eq!(parse("pegue as tábuas do baú"),None);assert_eq!(parse("não pegue as tábuas que joguei no chão"),None);}
+ #[test]fn approach_then_receipt(){let mut j=Job::new(0);assert_eq!(j.step(f(0,5.)),Decision::Navigate);assert_eq!(j.step(f(500,2.)),Decision::Navigate);assert_eq!(j.step(f(1000,0.8)),Decision::Collect);assert_eq!(j.step(f(1100,0.8)),Decision::Wait);j.receipt(true,true,true);assert_eq!(j.step(f(1200,0.8)),Decision::Done);}
+ #[test]fn uncertain_never_retries(){let mut j=Job::new(0);j.step(f(0,0.));j.receipt(true,false,true);assert_eq!(j.state,State::Uncertain);assert_eq!(j.step(f(20,0.)),Decision::Wait);}
+ #[test]fn receipt_timeout_does_not_enable_retry(){let mut j=Job::new(0);assert_eq!(j.step(f(0,0.)),Decision::Collect);assert!(!j.receipt_timeout(19999));assert!(j.receipt_timeout(20000));assert_eq!(j.step(f(20000,0.)),Decision::Wait);}
+ #[test]fn no_early_receipt(){let mut j=Job::new(0);j.receipt(true,true,true);assert_eq!(j.state,State::Approach);}
+ #[test]fn expire_without_body(){let j=Job::new(1000);assert!(!j.expired(15999));assert!(j.expired(16000));}
+ #[test]fn expire(){let mut j=Job::new(0);assert_eq!(j.step(f(15000,0.)),Decision::Stop);}
+ #[test]fn danger(){let mut j=Job::new(0);assert_eq!(j.step(Facts{safe:false,..f(0,0.)}),Decision::Stop);}
+ #[test]fn unauthorized(){let mut j=Job::new(0);assert_eq!(j.step(Facts{authorized:false,..f(0,0.)}),Decision::Stop);}
+ #[test]fn changed_target(){let mut j=Job::new(0);assert_eq!(j.step(Facts{target_same:false,..f(0,0.)}),Decision::Stop);}
+ #[test]fn stuck(){let mut j=Job::new(0);j.step(f(0,5.));assert_eq!(j.step(f(3000,5.)),Decision::Stop);}
+ #[test]fn progress_extends_stuck_timer(){let mut j=Job::new(0);j.step(f(0,5.));assert_eq!(j.step(f(2999,4.)),Decision::Navigate);assert_eq!(j.step(f(3000,4.)),Decision::Navigate);}
+ #[test]fn unreachable(){let mut j=Job::new(0);assert_eq!(j.step(Facts{route:false,..f(0,2.)}),Decision::Stop);}
+ #[test]fn nonfinite(){let mut j=Job::new(0);assert_eq!(j.step(f(0,f64::NAN)),Decision::Stop);}
+ #[test]fn route_straight(){assert_eq!(next_step([0,0,0],[2,0,0],|p|p[2]==0),Some([1,0,0]));}
+ #[test]fn route_detour(){assert_eq!(next_step([0,0,0],[2,0,0],|p|p[2]>=0&&p[2]<=1&&p!=[1,0,0]),Some([0,0,1]));}
+ #[test]fn route_unknown(){assert_eq!(next_step([0,0,0],[2,0,0],|_|false),None);}
+ #[test]fn route_not_vertical(){assert_eq!(next_step([0,0,0],[0,1,0],|_|true),None);}
+ #[test]fn extreme_coordinates(){assert_eq!(next_step([i32::MIN,0,i32::MIN],[i32::MAX,0,i32::MAX],|_|true),None);}
+ #[test]fn route_budget(){let mut calls=0;let _=next_step([0,0,0],[6,0,6],|_|{calls+=1;true});assert!(calls<=80);}
+ #[test]fn dig_waits(){let mut d=Dig::default();for t in 0..3{assert!(!d.tick(1,t,0.25,true));}assert!(d.tick(1,3,0.25,true));assert!(!d.tick(1,4,1.,true));}
+ #[test]fn dig_resets_gap(){let mut d=Dig::default();d.tick(1,0,0.5,true);assert!(!d.tick(1,2,0.5,true));assert!(d.tick(1,3,0.5,true));}
+ #[test]fn dig_changed_tool_or_block(){let mut d=Dig::default();d.tick(1,0,0.5,true);assert!(!d.tick(2,1,0.5,true));assert!(d.tick(2,2,0.5,true));}
+ #[test]fn dig_danger(){let mut d=Dig::default();d.tick(1,0,0.5,true);assert!(!d.tick(1,1,1.,false));assert!(!d.tick(1,2,0.5,true));}
+ #[test]fn dig_invalid_speed(){let mut d=Dig::default();assert!(!d.tick(1,0,f32::NAN,true));assert!(!d.tick(1,1,0.,true));}
+}

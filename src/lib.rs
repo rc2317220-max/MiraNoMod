@@ -4,12 +4,18 @@ mod visual;
 mod dialogue;
 mod construction;
 mod resources;
-mod materials;
-mod handover_contract;
-mod survey;
 mod identity;
 mod body;
-use brain::{Mode,Intent,Observation,Threat,Request,Decision};
+mod survival;
+mod perception;
+mod handover_contract;
+mod handover;
+mod materials;
+mod survey;
+mod pending;
+mod work;
+mod pickup;
+use brain::{Mode,Intent,Threat,Request,Decision};
 use mod_api::*;
 use std::{collections::HashMap, sync::Mutex, ops::ControlFlow, time::{Duration, Instant}};
 
@@ -24,11 +30,26 @@ struct Runtime {
     last_threat:Option<(u32,i64)>,
     pending:Option<(u32,u8)>,
     hits:u8,
+    identity:Option<identity::Identity>,
 }
-#[derive(Default)]
 struct MiraMod {
     runtime:Mutex<HashMap<EntityRef,Runtime>>,
     dialogue_rate:Mutex<HashMap<u128,Instant>>,
+    dialogue_pending:Mutex<pending::Queue<u128,PendingDialogue>>,
+    clock:Instant,
+    work:Mutex<Option<pickup::Pickup>>,
+}
+struct PendingDialogue{
+    player:PlayerRef,
+    level:LevelRef,
+    intent:dialogue::Intent,
+    ticket:Option<handover::Ticket>,
+}
+impl Default for MiraMod{
+    fn default()->Self{
+        Self{runtime:Mutex::new(HashMap::new()),dialogue_rate:Mutex::new(HashMap::new()),
+            dialogue_pending:Mutex::new(pending::Queue::new(32)),clock:Instant::now(),work:Mutex::new(None)}
+    }
 }
 
 fn is_mira(host:&dyn Host,e:EntityRef)->bool {
@@ -101,7 +122,7 @@ fn safe_ground(host:&dyn Host,level:LevelRef,pos:[i32;3])->bool{
 }
 /// Initial dialogue supports only already-integrated modes on a nearby, owned
 /// body. Unknown/ambiguous requests cannot execute physical skills.
-fn handle_dialogue(host:&mut dyn ServerHost,p:PlayerRef,intent:dialogue::Intent)->String{
+fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:dialogue::Intent,ticket:Option<&handover::Ticket>)->String{
     use dialogue::Intent as D;
     let Some(e)=nearby_owned(host,p,6.) else {
         return "Sistema Mira: nenhum corpo vinculado disponível por perto.".into();
@@ -109,11 +130,28 @@ fn handle_dialogue(host:&mut dyn ServerHost,p:PlayerRef,intent:dialogue::Intent)
     if !body::registered(host,e){return "Sistema Mira: identidade ainda não reconciliada.".into();}
     let Some(l)=host.living(e) else{return "Sistema Mira: corpo indisponível.".into();};
     match intent{
+        D::Work(request)=>return agent.request_work(host,p,e,request),
         D::Attention=>return "Mira: Estou aqui. De que você precisa?".into(),
         D::Greeting=>return "Mira: Olá! Como posso ajudar?".into(),
+        D::ReceiveTool|D::ReturnTool|D::Transfer(_)=>{
+            if agent.has_work(e){return "Mira: Termine ou cancele minha tarefa antes de transferir itens.".into();}
+            return match ticket{
+            Some(t)=>handover::move_tool(host,p,e,t),
+            None=>"Mira: Não consegui verificar os itens no momento do pedido.".into(),
+            };
+        },
         D::Survey(goal)=>return survey::observe(host,e,goal),
-        D::Build(design)=>return construction::Blueprint::summary(design)
-            .map(|s|format!("Mira: {s}")).unwrap_or_else(||"Mira: Não consegui calcular esse projeto.".into()),
+        D::Build(design)=>{
+            let Some(b)=construction::Blueprint::generate(design,1,[0;3]) else{return "Mira: Não consegui calcular esse projeto.".into();};
+            let n=b.blocks.len() as u32;
+            let stock=handover::stock(host,e,design.material);
+            let summary=construction::Blueprint::summary(design).unwrap_or_default();
+            let supply=match stock{
+                Some(s)=>format!(" Na minha mão secundária há {s} blocos desse material; para construir do zero faltam {}. Ainda não tenho um inventário completo.",n.saturating_sub(s)),
+                None=>" Não consegui consultar o material na minha mão secundária.".into(),
+            };
+            return format!("Mira: {summary}{supply}");
+        },
         D::Clarify=>return "Mira: Ainda não consigo interpretar esse pedido com segurança. Pode reformular?".into(),
         D::Status=>{
             let health=l.health(host);
@@ -121,17 +159,32 @@ fn handle_dialogue(host:&mut dyn ServerHost,p:PlayerRef,intent:dialogue::Intent)
             let state=match mode(host,e){Mode::Stay=>"permanecer",Mode::Follow=>"acompanhar",Mode::Autonomous=>"autônomo"};
             return match (health,max){
                 (Some(h),Some(m)) if h.is_finite()&&m.is_finite()&&m>0. =>
-                    format!("Mira: Estou com {h:.1}/{m:.1} de vida. Meu objetivo de movimento é {state}."),
+                    {
+                        let physical=perception::observe(host,e,l).map(|(o,s)|{
+                            let air=o.air.unwrap_or(0);
+                            let danger=match s.danger(o.health_fraction(),false){
+                                survival::Danger::Drowning=>"estou com pouco ar",
+                                survival::Danger::Lava=>"estou na lava",
+                                survival::Danger::Fire=>"estou em chamas",
+                                survival::Danger::Fall=>"estou em queda perigosa",
+                                survival::Danger::CriticalHealth=>"estou ferida gravemente",
+                                _=>"não detectei emergência física imediata",
+                            };
+                            format!("Ar: {air} ticks; {danger}.")
+                        }).unwrap_or_else(||"Não consegui verificar meu ambiente.".into());
+                        format!("Mira: Estou com {h:.1}/{m:.1} de vida. {physical} Meu objetivo de movimento é {state}.")
+                    },
                 _=>format!("Mira: Não consegui consultar minha vida. Meu objetivo de movimento é {state}."),
             };
         },
         _=>{}
     }
     let req=match intent{D::Follow=>Request::Follow,D::Stay=>Request::Stay,D::Autonomous=>Request::Free,_=>unreachable!()};
-    let o=Observation{health:l.health(host).unwrap_or(0.),max_health:l.max_health(host).unwrap_or(0.),..Observation::default()};
+    let Some((o,_))=perception::observe(host,e,l) else{return "Mira: Não consegui verificar se estou em segurança.".into();};
     match brain::decide_request(req,true,&o){
         Decision::Accept(m)=>{
             if !set_mode(host,e,m){return "Mira: Não consegui registrar essa mudança com segurança.".into();}
+            if !agent.work.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e&&j.job.state==work::State::Issued){agent.cancel_work(host,e);}
             match m{
                 Mode::Stay=>"Mira: Vou ficar por aqui, enquanto for seguro.",
                 Mode::Follow=>"Mira: Vou tentar acompanhá-lo quando for seguro.",
@@ -161,6 +214,47 @@ fn tune_mob(host:&mut dyn ServerHost,e:EntityRef) {
     let _=e.set_custom_name(host,Some(Text::literal("Mira")));
 }
 impl MiraMod {
+    fn has_work(&self,e:EntityRef)->bool{self.work.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e)}
+    fn cancel_work(&self,host:&mut dyn ServerHost,e:EntityRef)->bool{
+        let mut work=self.work.lock().unwrap_or_else(|e|e.into_inner());
+        if !work.as_ref().is_some_and(|j|j.body==e){return false;}
+        work.take();drop(work);
+        if let Some(m)=host.mob(e){let _=m.stop(host);}
+        true
+    }
+    fn request_work(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,r:work::Request)->String{
+        match r{
+            work::Request::Status=>{
+                let w=self.work.lock().unwrap_or_else(|e|e.into_inner());
+                w.as_ref().filter(|j|j.body==e&&j.player==p).map_or("Mira: Não tenho uma tarefa de coleta ativa.".into(),|j|format!("Mira: {}",j.status()))
+            },
+            work::Request::Cancel=>{
+                if self.work.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e&&j.job.state==work::State::Issued){return "Mira: A transferência já foi iniciada. Preciso verificar o resultado antes de cancelar.".into();}
+                if self.cancel_work(host,e){"Mira: Cancelei a tarefa.".into()}else{"Mira: Não há tarefa ativa.".into()}
+            },
+            work::Request::Collect(kind)=>{
+                if self.work.lock().unwrap_or_else(|e|e.into_inner()).is_some(){return "Mira: Já tenho uma tarefa ativa.".into();}
+                let Some(j)=pickup::Pickup::start(host,p,e,kind,self.clock_ms())else{return "Mira: Não encontrei uma pilha oferecida, visível e disponível, ou minha mão secundária não está livre. Esta coleta só está disponível ao anfitrião.".into();};
+                let mut w=self.work.lock().unwrap_or_else(|e|e.into_inner());
+                if w.is_some(){return "Mira: Já tenho uma tarefa ativa.".into();}
+                *w=Some(j);"Mira: Vou tentar recolher a pilha que observei.".into()
+            }
+        }
+    }
+    fn advance_work(&self,host:&mut dyn ServerHost,e:EntityRef,mob:MobRef,safe:bool)->bool{
+        let mut w=self.work.lock().unwrap_or_else(|e|e.into_inner());
+        if !w.as_ref().is_some_and(|j|j.body==e){return false;}
+        let mut j=w.take().unwrap();drop(w);
+        let terminal=j.tick(host,mob,self.clock_ms(),safe);
+        if let Some(line)=terminal{
+            let _=mob.stop(host);
+            if host.player(j.player.uuid())==Some(j.player){reply(host,j.player,&line);}
+        }else{
+            let mut w=self.work.lock().unwrap_or_else(|e|e.into_inner());
+            if w.is_none(){*w=Some(j);}
+        }
+        safe
+    }
     /// Only called after a literal mention and authenticated player resolution.
     /// No raw chat or identity is persisted; bounded short-lived rate control.
     fn admit_dialogue(&self,uuid:u128)->bool{
@@ -171,11 +265,13 @@ impl MiraMod {
         recent.insert(uuid,now);
         true
     }
+    fn clock_ms(&self)->u64{self.clock.elapsed().as_millis().min(u128::from(u64::MAX)) as u64}
     fn tick_mira(&self,host:&mut dyn ServerHost,level:LevelRef,e:EntityRef,tick:i64){
-        let Some(l)=host.living(e)else{return;};let Some(mob)=host.mob(e)else{return;};
-        if l.alive(host)!=Some(true){return;}
+        if !level.in_place(host){return;}
+        let Some(l)=host.living(e)else{self.cancel_work(host,e);return;};let Some(mob)=host.mob(e)else{self.cancel_work(host,e);return;};
+        if l.alive(host)!=Some(true){self.cancel_work(host,e);return;}
         let Some(pos)=e.position(host)else{return;};
-        let hp=l.health(host).unwrap_or(0.);let max=l.max_health(host).unwrap_or(20.);
+        let Some((mut o,sensors))=perception::observe(host,e,l) else{self.cancel_work(host,e);let _=mob.stop(host);return;};
         let mut guard=self.runtime.lock().unwrap_or_else(|e|e.into_inner());
         let rt=guard.entry(e).or_default();
         // Only the authoritative post-damage event records an attacker.
@@ -189,11 +285,15 @@ impl MiraMod {
         rt.next_plan=tick.saturating_add(10);
         let recent=rt.last_threat.filter(|(_,t)|tick.saturating_sub(*t)<=200);
         let hits=rt.hits;
+        let admitted=rt.identity;
         drop(guard); // no host call while holding the runtime mutex
-        let attacker=recent.and_then(|(id,_)|host.entity(id))
+        let attacker=recent.and_then(|(id,_)|l.last_attacker(host).filter(|a|a.id()==id))
             .filter(|&a|a.level(host)==Some(level)&&a.position(host).is_some_and(|p|dist(pos,p)<=16.));
-        let player=owner(host,e).and_then(|uuid|host.player(uuid))
-            .filter(|p|p.entity().level(host)==Some(level));
+        let Some(id)=admitted else{self.cancel_work(host,e);let _=mob.stop(host);return;};
+        if e.uuid(host)!=Some(id.body)||owner(host,e)!=Some(id.owner){self.cancel_work(host,e);let _=mob.stop(host);return;}
+        let player=host.player(id.owner)
+            .filter(|p|p.entity().level(host)==Some(level)&&p.is_spectator(host)==Some(false)
+                &&host.living(p.entity()).and_then(|l|l.alive(host))==Some(true));
         let owner_pos=player.and_then(|p|p.entity().position(host));
         let owner_visible=player.is_some_and(|p|owner_pos.is_some_and(|p0|dist(pos,p0)<=24.)
             &&l.has_line_of_sight(host,p.entity())==Some(true));
@@ -204,7 +304,9 @@ impl MiraMod {
             // Deliberately fail closed until verified PvP/attack executor.
             pvp_confirmed:false,allies_in_danger:false,recent_hits:hits
         };
-        let o=Observation{health:hp,max_health:max,owner_visible,distance_to_owner:owner_pos.map_or(0.,|p|dist(pos,p)),threat,..Observation::default()};
+        o.owner_visible=owner_visible; o.distance_to_owner=owner_pos.map_or(0.,|p|dist(pos,p));o.threat=threat;
+        let safe=sensors.danger(o.health_fraction(),recent.is_some())==survival::Danger::None;
+        if self.advance_work(host,e,mob,safe){return;}
         match brain::choose(mode(host,e),&o) {
             Intent::Follow=>{
                 if let Some(target)=owner_pos{
@@ -212,19 +314,10 @@ impl MiraMod {
                     let _=mob.move_to(host,target,1.0);
                 }
             }
-            Intent::Retreat|Intent::Defend=>{
-                // Defend is adapted to retreat until vanilla combat has a verified executor.
-                if let Some(a)=attacker.and_then(|a|a.position(host)){
-                    let dx=pos[0]-a[0];let dz=pos[2]-a[2];let len=dx.hypot(dz);
-                    if len>0.05{
-                        // Only ask navigation to move through loaded terrain; never teleport.
-                        let dest=[pos[0]+dx/len*6.,pos[1],pos[2]+dz/len*6.];
-                        let block=dest.map(|x|x.floor() as i32);
-                        if block_is_air(host,level,block)&&block_is_air(host,level,[block[0],block[1]+1,block[2]])
-                            &&safe_ground(host,level,[block[0],block[1]-1,block[2]]){let _=mob.move_to(host,dest,1.15);}
-                        else{let _=mob.stop(host);}
-                    }
-                }else{let _=mob.stop(host);}
+            Intent::Retreat|Intent::Defend|Intent::SeekAir=>{
+                let visible_attacker=attacker.filter(|_|threat.visible).and_then(|a|a.position(host));
+                let danger=sensors.danger(o.health_fraction(),visible_attacker.is_some());
+                let _=perception::flee(host,level,e,mob,visible_attacker,danger);
             }
             _=>{let _=mob.stop(host);}
         }
@@ -241,14 +334,20 @@ impl Hooks for MiraMod {
     fn server_stopped(&self,_host:&mut dyn ServerHost,_event:&mut ServerStoppedEvent){
         self.runtime.lock().unwrap_or_else(|e|e.into_inner()).clear();
         self.dialogue_rate.lock().unwrap_or_else(|e|e.into_inner()).clear();
+        self.dialogue_pending.lock().unwrap_or_else(|e|e.into_inner()).clear();
+        self.work.lock().unwrap_or_else(|e|e.into_inner()).take();
     }
     fn entity_join_level(&self,host:&mut dyn ServerHost,event:&mut EntityJoinLevelEvent<'_>)->Flow{
         if event.kind==KIND{
-            // Preview 8 pin exposes subject even for entities in hidden sections.
-            let e=event.subject;
-            tune_mob(host,e);
-            if body::registered(host,e){
-                self.runtime.lock().unwrap_or_else(|e|e.into_inner()).entry(e).or_default();
+            #[cfg(mira_legacy_sdk_check)]
+            let entity=host.entity(event.entity);
+            #[cfg(not(mira_legacy_sdk_check))]
+            let entity=Some(event.subject);
+            if let Some(e)=entity{
+                tune_mob(host,e);
+                if let Some(id)=body::registered_identity(host,e){
+                    self.runtime.lock().unwrap_or_else(|e|e.into_inner()).entry(e).or_default().identity=Some(id);
+                }else if let Some(m)=host.mob(e){let _=m.stop(host);}
             }
         }
         Flow::Continue
@@ -307,11 +406,30 @@ impl Hooks for MiraMod {
         let HostSide::Server(host)=host else{return;};
         let Some(tick)=event.level.game_time(host)else{return;};
         if tick%5!=0{return;}
+        // Dialogue callbacks are authenticated on receipt, but world mutation
+        // occurs only when the corresponding server level is in place.
+        if event.level.in_place(host){
+            let now=self.clock_ms();
+            let expired=self.work.lock().unwrap_or_else(|e|e.into_inner()).as_ref().filter(|j|(j.job.expired(now)&&j.job.state!=work::State::Issued)||j.job.receipt_timeout(now)).map(|j|(j.body,j.player,j.job.state));
+            if let Some((body,player,state))=expired{
+                self.cancel_work(host,body);
+                if host.player(player.uuid())==Some(player){reply(host,player,if state==work::State::Issued{"Mira: A verificação expirou. Confira os materiais; não repetirei automaticamente."}else{"Mira: Interrompi a tarefa por tempo limite."});}
+            }
+            let pending=self.dialogue_pending.lock().unwrap_or_else(|e|e.into_inner())
+                .take_matching(self.clock_ms(),4,|d|d.level==event.level);
+            for d in pending{
+                if host.player(d.player.uuid())!=Some(d.player)||d.player.entity().level(host)!=Some(event.level){continue;}
+                let line=handle_dialogue(self,host,d.player,d.intent,d.ticket.as_ref());
+                reply(host,d.player,&line);
+            }
+        }
         let tracked:Vec<_>=self.runtime.lock().unwrap_or_else(|e|e.into_inner()).keys().copied().collect();
         let entities:Vec<_>=tracked.iter().copied()
             .filter(|e|e.level(host)==Some(event.level)).take(64).collect();
         for e in entities{self.tick_mira(host,event.level,e,tick);}
         if tick%100==0{
+            let active=self.work.lock().unwrap_or_else(|e|e.into_inner()).as_ref().map(|j|j.body);
+            if let Some(body)=active{if host.entity_residency(body)==EntityResidency::Gone{self.cancel_work(host,body);}}
             let gone:Vec<_>=tracked.into_iter().filter(|e|host.entity_residency(*e)==EntityResidency::Gone).collect();
             let mut rt=self.runtime.lock().unwrap_or_else(|e|e.into_inner());
             for e in gone{rt.remove(&e);}
@@ -324,10 +442,25 @@ impl Hooks for MiraMod {
         let Some(p)=host.player(event.player) else{return Flow::Continue;};
         if event.player_id<=0 || p.entity().id()!=event.player_id as u32 {return Flow::Continue;}
         if !self.admit_dialogue(p.uuid()){return Flow::Continue;}
-        let line=handle_dialogue(host,p,intent);
-        // Engine delivers replies to the sender alone; do not cancel/rewrite
-        // their ordinary Minecraft chat or bypass its spam limit.
-        event.replies.push(Text::literal(&line));
+        let Some(level)=p.entity().level(host) else{return Flow::Continue;};
+        let transfer=match intent{
+            dialogue::Intent::ReceiveTool=>Some(materials::Transfer::Tool{give:true}),
+            dialogue::Intent::ReturnTool=>Some(materials::Transfer::Tool{give:false}),
+            dialogue::Intent::Transfer(t)=>Some(t),
+            _=>None,
+        };
+        let ticket=if let Some(spec)=transfer{
+            let Some(t)=nearby_owned(host,p,3.).and_then(|e|handover::capture(host,p,e,spec)) else{
+                event.replies.push(Text::literal("Mira: Não consegui confirmar o corpo, os itens, a quantidade ou uma mão de destino vazia. Precisamos estar perto e em segurança."));
+                return Flow::Continue;
+            };
+            Some(t)
+        }else{None};
+        let pending=PendingDialogue{player:p,level,intent,ticket};
+        if !self.dialogue_pending.lock().unwrap_or_else(|e|e.into_inner())
+            .insert(p.uuid(),pending,self.clock_ms(),3000){
+            event.replies.push(Text::literal("Mira: Ainda tenho um pedido pendente seu."));
+        }
         Flow::Continue
     }
     fn standalone_models(&self,_cx:&RegistrationContext,event:&mut StandaloneModelsEvent<'_>){visual::register_models(event);}

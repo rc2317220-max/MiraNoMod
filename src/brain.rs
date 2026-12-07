@@ -56,7 +56,7 @@ pub fn decide_request(req: Request, trusted: bool, obs: &Observation) -> Decisio
         return Decision::Refuse("Não vou atacar sem motivo nem tomar itens alheios.");
     }
     if obs.in_lava || obs.burning || obs.falling || obs.air.is_some_and(|v|v<=40)
-        || obs.health_fraction() <= 0.25 {
+        || obs.health_fraction() <= 0.25 || (obs.threat.observed_attack && obs.threat.visible) {
         return Decision::Adapt(choose(Mode::Autonomous,obs));
     }
     match req {
@@ -191,6 +191,7 @@ mod tests {
  #[test]fn low_health_refuses_follow(){let o=Observation{health:3.,..Default::default()};assert_eq!(decide_request(Request::Follow,true,&o),Decision::Adapt(Intent::Retreat));}
  #[test]fn refuses_loot(){assert!(matches!(decide_request(Request::LootPrivate,true,&Observation::default()),Decision::Refuse(_)));}
  #[test]fn untrusted_cannot_order(){assert!(matches!(decide_request(Request::Stay,false,&Observation::default()),Decision::Refuse(_)));}
+ #[test]fn aggression_preempts_request(){let o=Observation{threat:Threat{observed_attack:true,visible:true,player:true,..Default::default()},..Default::default()};assert_eq!(decide_request(Request::Stay,true,&o),Decision::Adapt(Intent::Retreat));}
  #[test]fn autonomous_does_not_follow_owner(){let o=Observation{owner_visible:true,distance_to_owner:8.,..Default::default()};assert_eq!(choose(Mode::Autonomous,&o),Intent::Idle);}
  #[test]fn follow_standoff(){let o=Observation{owner_visible:true,distance_to_owner:4.,..Default::default()};assert_eq!(choose(Mode::Follow,&o),Intent::Follow);assert_eq!(choose(Mode::Stay,&o),Intent::Idle);}
  #[test]fn no_chest_without_permission(){let goal=Goal{present:0,absent:HUNGRY};assert_eq!(plan(HUNGRY|SAFE|CHEST_FOOD_OBSERVED|CHEST_REACHABLE,goal,&SKILLS,&ALL,100),Err(PlanError::Unreachable));}

@@ -74,3 +74,10 @@ Próximo item concreto: F00 — localizar e completar arquivos R08 faltantes, co
 - Main: materials.rs, handover_contract.rs, survey.rs e integração inicial de reconhecimento visual somente leitura. Variante do parser remoto testada localmente, 47/47 (incluindo construção e contrato); blobs conferidos. API ClipOutcome/CollisionContext consultada no pin Preview 8. Sem checagem do sensor nativo contra SDK oficial. Campo de visão limitado; não varre chunks nem afirma ausência de recursos.
 - O pacote completo Mira_R04_mod_projeto.zip preserva as alterações experimentais R02/R04 e a arte R08. Reconciliar a árvore remota sem apagar mudanças normativas nem promover candidato a release.
 - Próximo: autenticar SDK oficial e validar despertar, transferência de materiais, persistência dos equipamentos, inventário completo e primeiro executor real de colocação/mineração com recibo e conservação. FakePlayer scoped não roda dentro de transação aberta e não é salvo; não usar cópia de item como atalho.
+
+## R05 — coleta candidata e integração da árvore Rust
+- Consolidada a árvore Rust local, inclusive R02/R04 experimentais, com os hashes dos 19 arquivos de src; preservados os docs normativos e o pin Preview 8. Recursos R08 continuam no pacote local completo, importação binária remota pendente.
+- work.rs: tarefa com estado, prazo, autorização, replanejamento, BFS limitado e recibo; Dig puro sem ação de quebra.
+- pickup.rs: coleta de pilha oferecida pelo anfitrião offline, mão secundária vazia, navegação física, transferência de pilha real e confirmação no tick posterior. Sem retry ambíguo.
+- 157/157 testes puros executados localmente, 26 novos em relação à R04. Check metadata com SDK antigo/cfg mira_legacy_sdk_check exit 0; check padrão com o SDK antigo incompatível. Nenhum teste no mundo, build oficial ou SMOD.
+- FakePlayer da revisão alvo depende de LAN; não contornar com alterações diretas de bloco. Mineração e colocação continuam bloqueadas. Próximo: memória de observações e navegação ampliada, autenticação SDK e executor offline verificável. Ver docs/R05_TAREFAS.md.

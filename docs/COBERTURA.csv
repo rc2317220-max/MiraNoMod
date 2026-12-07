@@ -2,7 +2,7 @@ Sistema,Escopo,Estado R01 (histórico),Limite e próximo requisito V3.0
 Identidade,Entidade Mira; UUID do jogador e modos,Candidato F01 + núcleo local testado,"Registro por save e UUID, reserva anterior ao spawn; integração e reconciliação de mundo antigo pendentes"
 Token,"Receita, item, textura, vínculo inicial",Rust/API + conteúdo,Receita e vínculo legados; migrar para Token exclusivo de reativação/reconstrução e testar idempotência
 Renderização,"Modelo R08, 17 OBJ, rig de 12 pivôs",Conversão + Rust/API,Animação procedural básica; bake e pose precisam de teste in game
-Locomoção,"Seguir, parar, livre, olhar e navegar",Rust/API,API de navegação; sem teste de caminhos reais
+Locomoção,"Seguir, parar, livre, olhar e navegar",BFS limitado e adaptador R05,"Células horizontais observadas; sem teste de caminhos reais"
 Social,Recusar ordens de saque e ataque indevido; confiança,Núcleo testado,Comandos legados a remover; comunicação estrita @Mira e contexto por UUID pendentes
 Memória,"Agressões recentes, expiração, perdão",Núcleo testado + hook de dano,Histórico de curto prazo em RAM; memória longa e por UUID pendentes
 GOAP,"7 ações simbólicas, custo, risco, orçamento",Núcleo testado,Planejador não aciona inventários; não habilitar ações sem executor
@@ -10,7 +10,7 @@ Percepção,"Vida, posição, linha de visão, agressão real",Rust/API,Sem vis�
 Autodefesa,Retirada e decisão de defender,Rust/API + núcleo testado,Dano pós-hit; sem ataque real nem PvP
 Armas e combate,"Espada, machado, arco, besta, tridente, maça, escudo",Pendente,"Executor de arma, cooldown, alcance e PvP"
 Projéteis,"Flechas, pérolas, bolas de neve, poções",Pendente,Ações vanilla via executor contextual; sem atalhos
-Inventário,"Slots, mão, equipamento, pilhas",Pendente,Mob só fornece equipamento; inventário persistente próprio necessário
+Inventário,"Slots, mão, equipamento, pilhas",Candidato R05 mãos físicas,"Transferência e coleta candidatas; 36 slots persistentes e teste no jogo pendentes"
 Armazenamento,"Baú, barril, shulker, funil, Ender chest",Simulação parcial,Transferências e autorização reais pendentes; Ender chest exige dados próprios
 Fabricação,"Bancada, receitas, inventário",Planejador quantitativo testado R03,"Receitas tipadas e busca limitada; registros reais e executor transacional pendentes"
 Fornalha,"Combustível, fundir, retirar",Simulação parcial,Receita simbólica; execução e tempo real pendentes
@@ -28,7 +28,7 @@ Exploração,"Biomas, estruturas, mapas, bússola",Pendente,"Mapa de observaçõ
 Criaturas,"Comportamento, reprodução, domesticação",Pendente,Conhecimento baseado no registro e observação
 Comércio,Aldeões e trocas,Pendente,Interações com menus de comércio
 Sono,"Cama, noite",Pendente,Participação vanilla em sleep precisa de hook
-Emergência,"Lava, fogo, queda, falta de ar",Núcleo testado,Fatos ambientais não alimentados pelo adaptador; retirada de agressor real apenas
+Emergência,"Lava, fogo, queda, falta de ar",Núcleo testado e adaptador candidato,"Sensores integrados; runtime e recuperação real pendentes"
 Fome,"Fome, saturação, alimentação",Núcleo testado,Sem fome/saturação persistentes reais
 Progressão,"Equipamentos, chefes, metas de longo prazo",Pendente,Planejador hierárquico e conhecimento versionado
 Equilíbrio,"Sem rede/LLM, sem ataques não autorizados, sem teleporte",Código inspecionado + testes,Entidade de base zombie ainda tem efeitos herdados; não equivale a jogador
@@ -41,3 +41,5 @@ Engenharia V3.0,"Geração paramétrica de farms e diagnóstico",Pendente,"Farm 
 Personalidade V3.0,"Autonomia, negociação, recusa e reconciliação",Pendente,"Comportamento contextual; sem submissão ou vingança"
 UI V3.0,"Perfil, inventário, tarefas, memórias, projetos e configurações",Pendente,"Sem comandos; animações e recovery pela interface"
 Offline V3.0,"Cérebro, diálogo, voz, ações sem internet",Pendente,"Teste integral com rede desligada; sem LLM"
+Coleta R05,"Pilhas oferecidas pelo anfitrião",Candidato Rust integrado,"Transação e recibo posterior; teste de conservação no jogo pendente"
+Mineração R05,"Progresso fracionário por tick",Núcleo puro testado,"FakePlayer depende de LAN; executor offline pendente"

@@ -55,3 +55,6 @@ A revisão documental V3.0 permanece normativa. A migração de comunicação po
 ## R04 — percepção e materiais
 - O main contém contratos quantitativos de materiais e candidato de sensor visual baseado no primeiro hit do raycast. `@Mira, procure madeira` / `@Mira, procure pedra` consultam apenas a direção atual e recursos visíveis, sem mineração.
 - Transferência nativa e estoque da mão secundária estão na árvore local R04 completa, ainda não integrados ao main. Consulte docs/PROGRESSO.md. Nenhuma validação oficial/in-game nesta revisão.
+
+## R05 — tarefas e fontes integradas
+A árvore Rust inclui a coleta candidata de pilhas oferecidas pelo anfitrião, transferências de mão, percepção e controlador de tarefas. Sem comandos; use @Mira no chat. Consulte [R05_TAREFAS](docs/R05_TAREFAS.md). 157 testes puros locais aprovados; não é SMOD instalável. Recursos R08 binários ainda pendentes no remoto. Mineração, colocação e runtime alvo não comprovados.

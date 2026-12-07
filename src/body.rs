@@ -18,12 +18,18 @@ pub fn initialize(host: &mut dyn ServerHost) {
     }
 }
 /// Admission is tied to the saved world + stable UUID, not a transient entity ID.
+pub fn registered_identity(host:&mut dyn ServerHost,e:EntityRef)->Option<Identity> {
+    if !super::is_mira(host,e)||!super::tag(host,e,BODY_TAG){return None;}
+    let owner=super::owner(host,e)?;
+    let uuid=e.uuid(host)?;
+    let world=host.world_dir()?;
+    match Journal::new(&world).state(){
+        Ok(State::Recorded(id)) if id.matches(owner,uuid)=>Some(id),
+        _=>None,
+    }
+}
 pub fn registered(host:&mut dyn ServerHost,e:EntityRef)->bool {
-    if !super::tag(host,e,BODY_TAG) {return false;}
-    let Some(owner)=super::owner(host,e) else{return false;};
-    let Some(uuid)=e.uuid(host) else{return false;};
-    let Some(world)=host.world_dir() else{return false;};
-    matches!(Journal::new(&world).state(),Ok(State::Recorded(id)) if id.owner==owner && id.body==uuid)
+    registered_identity(host,e).is_some()
 }
 pub fn register(registrar: &mut dyn Registrar) {
     registrar.payload_handlers().registrar("1").optional().play_to_server(
@@ -122,12 +128,14 @@ fn first_wake(host: &mut dyn ServerHost, p: PlayerRef) -> &'static str {
 pub fn screen(host: &dyn ClientHost, event: &mut ScreenInitPostEvent<'_>) {
     if event.screen.id == "paused" && host.has_channel(&PayloadId(CHANNEL.into())) {
         let [_, _, w, h] = event.screen.rect;
+        if w<116.0||h<36.0{return;}
         event.widgets.add_button(Button::new(
             [w-108.0, 8.0_f32.min((h-22.0).max(0.0)), 100.0, 20.0],
             Text::literal("Mira"), |_, host| { host.mod_screen_open("mira"); },
         ));
     } else if host.mod_screen() == Some("mira") && host.has_channel(&PayloadId(CHANNEL.into())) {
         let [_, _, w, h] = event.screen.rect;
+        if w<76.0||h<56.0{return;}
         let width = (w-16.0).clamp(60.0, 200.0);
         let x = (w-width)*0.5;
         let y = (h*0.5-26.0).max(4.0);

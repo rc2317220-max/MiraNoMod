@@ -5,7 +5,7 @@ const MENTION: &str = "@Mira";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Intent {
-    Attention, Greeting, Follow, Stay, Autonomous, Status, Survey(crate::materials::Search), Build(crate::construction::Design), Clarify,
+    Attention, Greeting, Follow, Stay, Autonomous, Status, ReceiveTool, ReturnTool, Transfer(crate::materials::Transfer), Survey(crate::materials::Search), Work(crate::work::Request), Build(crate::construction::Design), Clarify,
 }
 
 fn identifier(c: char) -> bool {
@@ -61,7 +61,10 @@ pub fn parse(raw: &str) -> Option<Intent> {
         "faça o que quiser" | "pode fazer o que quiser" => Intent::Autonomous,
         "como você está" | "como voce esta" | "quanto de vida você tem" |
         "qual é sua vida" | "qual seu estado" => Intent::Status,
-        _ => crate::materials::Search::parse(words).map(Intent::Survey).or_else(||crate::construction::Design::parse(words).map(Intent::Build)).unwrap_or(Intent::Clarify),
+        "pegue minha ferramenta" | "pega minha ferramenta" |
+        "pegue a ferramenta da minha mão" | "receba a ferramenta da minha mão" => Intent::ReceiveTool,
+        "devolva minha ferramenta" | "devolve minha ferramenta" => Intent::ReturnTool,
+        _ => crate::materials::parse(words).map(Intent::Transfer).or_else(||crate::materials::Search::parse(words).map(Intent::Survey)).or_else(||crate::work::parse(words).map(Intent::Work)).or_else(||crate::construction::Design::parse(words).map(Intent::Build)).unwrap_or(Intent::Clarify),
     })
 }
 
@@ -111,11 +114,32 @@ mod tests {
     #[test] fn no_unbounded_text() {
         assert_eq!(parse(&format!("@Mira {}", "a".repeat(2048))), None);
     }
+    #[test] fn explicit_tool_handover(){
+        assert_eq!(parse("@Mira, pegue a ferramenta da minha mão."),Some(Intent::ReceiveTool));
+        assert_eq!(parse("@Mira, devolve minha ferramenta"),Some(Intent::ReturnTool));
+        assert_eq!(parse("@Mira, não pegue minha ferramenta"),Some(Intent::Clarify));
+        assert_eq!(parse("pegue minha ferramenta"),None);
+        assert_eq!(parse("@Mira, pegue minha ferramenta e corte madeira"),Some(Intent::Clarify));
+    }
     #[test] fn construction_requires_address_and_unambiguous_design(){
         use crate::construction::{Design,Shape,Material};
         assert_eq!(parse("@Mira, planeje uma casa de madeira 7x5"),Some(Intent::Build(Design{shape:Shape::Shelter,material:Material::Oak,width:7,depth:5})));
         assert_eq!(parse("planeje uma casa de madeira 7x5"),None);
         assert_eq!(parse("@Mira, não construa uma casa de madeira 7x5"),Some(Intent::Clarify));
+    }
+    #[test] fn explicit_materials(){
+        use crate::{materials::Transfer,construction::Material};
+        assert_eq!(parse("@Mira, pegue 15 tábuas de carvalho da minha mão"),Some(Intent::Transfer(Transfer::Material{give:true,kind:Material::Oak,count:15})));
+        assert_eq!(parse("@Mira, devolva 15 pedregulhos"),Some(Intent::Transfer(Transfer::Material{give:false,kind:Material::Cobble,count:15})));
+        assert_eq!(parse("pegue 15 tábuas de carvalho da minha mão"),None);
+        assert_eq!(parse("@Mira, pegue 15 pedregulhos do baú"),Some(Intent::Clarify));
+    }
+    #[test] fn work_requires_mention(){
+        use crate::{work::Request,construction::Material};
+        assert_eq!(parse("@Mira, pegue as tábuas que joguei no chão"),Some(Intent::Work(Request::Collect(Material::Oak))));
+        assert_eq!(parse("@Mira, pare a tarefa"),Some(Intent::Work(Request::Cancel)));
+        assert_eq!(parse("pare a tarefa"),None);
+        assert_eq!(parse("@Mira, não pegue as tábuas que joguei no chão"),Some(Intent::Clarify));
     }
     #[test] fn natural_modes_and_status() {
         assert_eq!(parse("@Mira, faça o que quiser"), Some(Intent::Autonomous));
