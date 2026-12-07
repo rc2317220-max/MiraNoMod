@@ -48,3 +48,4 @@ Alertas R07,"Notificações privadas de perigo",Núcleo testado e adaptador cand
 
 Preparação R10,"Ferramenta e materiais do projeto",Candidato integrado não compilado,"Recibos próprios, ingredientes comuns, receitas reais e estoque confirmado; fabricação de picareta e tábuas; bancada existente; aquisição adicional pendente"
 Continuidade R10,"Pausa, revalidação e alternativas de mineração",Candidato integrado não compilado,"Oito alvos alternativos não emitidos, sem retry de efeito incerto; prazo original; teste no jogo pendente"
+Aquisição R11,"Subobjetivo de suprimentos da construção",Candidato integrado não compilado,"Autorização explícita, proteção do projeto, estoque útil, limite de 128 quebras e lotes de 16; sem exploração distante nem prova runtime"

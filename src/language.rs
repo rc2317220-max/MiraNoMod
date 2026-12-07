@@ -194,7 +194,7 @@ pub fn estimate(d:Design,stock:Option<u32>)->Option<String>{
     let phases=[Phase::Foundation,Phase::Walls,Phase::Roof].map(|p|b.blocks.values().filter(|t|t.phase==p).count());
     let supply=match stock{Some(s)=>format!("Tenho {s} blocos desse material no estoque físico confirmado. Faltam {} para partir do zero.",count.saturating_sub(s)),None=>"Não confirmei o estoque físico.".into()};
     let logs=if d.material==Material::Oak{format!(" Se todas as tábuas forem feitas de troncos de carvalho, são {} troncos para o projeto inteiro, sem outras receitas.",count.div_ceil(4))}else{String::new()};
-    Some(format!("Projeto {} por {}: {count} blocos de {} (piso/base {}, paredes {}, teto {}). {supply}{logs} O terreno, o acesso e a colocação física ainda precisam ser validados; não comecei a construir.",d.width,d.depth,d.material.label(),phases[0],phases[1],phases[2]))
+    Some(format!("Projeto {} por {}: {count} blocos de {} (piso/base {}, paredes {}, teto {}). {supply}{logs} Este cálculo do projeto inteiro não comprova colocação nem progresso de obra. Consulte o estado da tarefa para ver o andamento.",d.width,d.depth,d.material.label(),phases[0],phases[1],phases[2]))
 }
 
 #[cfg(test)] mod tests{
@@ -224,5 +224,5 @@ pub fn estimate(d:Design,stock:Option<u32>)->Option<String>{
  #[test]fn budget_search_is_optimal(){for shape in [Shape::Shelter,Shape::Wall,Shape::Platform]{let d=Design{shape,material:Material::Cobble,width:12,depth:if shape==Shape::Wall{4}else{12}};for budget in 1..=420{let got=fit(d,budget);let best=(1..=d.width).flat_map(|w|(1..=d.depth).map(move|h|Design{width:w,depth:h,..d})).filter(|x|count(*x).is_some_and(|n|n<=budget)).map(|x|u32::from(x.width)*u32::from(x.depth)).max();assert_eq!(got.map(|x|u32::from(x.width)*u32::from(x.depth)),best);}}}
  #[test]fn budget_request_not_assumed_stock(){let mut c=Context::default();let d=ready(c.apply(r("planeje uma casa de madeira 7x5")));assert_eq!(c.apply(r("adapte o projeto para 96 blocos")),Outcome::Fit(d,Some(96)));assert_eq!(c.apply(r("adapte ao que você tem")),Outcome::Fit(d,None));assert_eq!(ready(c.apply(Request::Review)),d);}
  #[test]fn recommendation_grounded(){let d=Design{shape:Shape::Shelter,material:Material::Cobble,width:5,depth:5};assert!(advice(d,Some(64),Some(0)).unwrap().contains("Carvalho exige menos"));assert!(advice(d,Some(0),Some(64)).unwrap().contains("Pedregulho exige menos"));assert!(advice(d,None,Some(64)).unwrap().contains("sem confirmar"));}
- #[test]fn estimate_truthful(){let d=Design{shape:Shape::Shelter,material:Material::Oak,width:5,depth:5};let s=estimate(d,Some(64)).unwrap();assert!(s.contains("96 blocos"));assert!(s.contains("Faltam 32"));assert!(s.contains("24 troncos"));assert!(s.contains("não comecei"));assert!(estimate(d,None).unwrap().contains("Não confirmei"));}
+ #[test]fn estimate_truthful(){let d=Design{shape:Shape::Shelter,material:Material::Oak,width:5,depth:5};let s=estimate(d,Some(64)).unwrap();assert!(s.contains("96 blocos"));assert!(s.contains("Faltam 32"));assert!(s.contains("24 troncos"));assert!(s.contains("não comprova colocação"));assert!(estimate(d,None).unwrap().contains("Não confirmei"));}
 }

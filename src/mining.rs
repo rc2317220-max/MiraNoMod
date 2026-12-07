@@ -7,6 +7,7 @@ use crate::work::MineKind;
 mod native{
     use super::*;
     use crate::{work::{self,Dig,Alternatives},navigation,handover,pack::{Inventory,MineReceipt,PreparationReceipt},survival::Danger};
+    use std::collections::BTreeSet;
     #[derive(Clone,Copy,Debug)]
     pub struct Target{pub at:[i32;3],pub state:BlockState,pub kind:MineKind}
     pub struct Job{
@@ -15,6 +16,7 @@ mod native{
         target:Option<Target>,dig:Dig,tool:Option<ItemStack>,receipt:Option<MineReceipt>,
         nav:navigation::Navigator,crack:Option<[i32;3]>,last_stage:i32,
         alternatives:Alternatives,preparation:Option<PreparationReceipt>,tool_bound:bool,paused:bool,
+        protected:BTreeSet<work::Cell>,supply:bool,usable:u32,
     }
     pub fn authorized(host:&dyn Host,p:PlayerRef,e:EntityRef,level:LevelRef)->bool{
         if host.player(p.uuid())!=Some(p)||!p.is_singleplayer_owner(host)
@@ -81,15 +83,15 @@ mod native{
         e.eye_position(host).and_then(|eye|ray(host,e,level,eye,t.at)).is_some_and(|d|d<=3.)
             &&e.on_ground(host)==Some(true)&&e.is_in_water(host)==Some(false)
     }
-    fn select(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,level:LevelRef,kind:MineKind,alternatives:&Alternatives)->Option<Target>{
+    fn select(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,level:LevelRef,kind:MineKind,alternatives:&Alternatives,protected:&BTreeSet<work::Cell>,supply:bool)->Option<Target>{
         let eye=e.eye_position(host)?;let [_,pitch]=e.rotation(host)?;let yaw=e.head_yaw(host)?;
         let mut candidates=Vec::new();
         for end in crate::materials::rays(eye,f64::from(yaw),f64::from(pitch))?{
             let Ok(ClipOutcome::Hit(hit))=level.clip(host,eye,end,ClipBlock::Outline,ClipFluid::Any,CollisionContext::Entity(e))else{continue;};
-            if hit.miss||hit.inside||hit.world_border||alternatives.contains(hit.block)||candidates.iter().any(|(_,t):&(f64,Target)|t.at==hit.block){continue;}
+            if hit.miss||hit.inside||hit.world_border||alternatives.contains(hit.block)||protected.contains(&hit.block)||candidates.iter().any(|(_,t):&(f64,Target)|t.at==hit.block){continue;}
             let Some(state)=level.block_state(host,hit.block)else{continue;};
             let t=Target{at:hit.block,state,kind};
-            if !valid(host,p,e,level,t){continue;}
+            if !valid(host,p,e,level,t)||(supply&&!state.block().id(host).is_some_and(|id|kind.supply_source(id))){continue;}
             let Some(d)=ray(host,e,level,eye,t.at).filter(|d|*d<=8.)else{continue;};
             if host.block_states().destroy_speed(t.state).is_some_and(|h|h.is_finite()&&h>0.){candidates.push((d,t));}
         }
@@ -119,15 +121,26 @@ mod native{
     }
     impl Job{
         pub fn start(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,kind:MineKind,goal:u32,now:u64)->Option<Self>{
+            Self::start_inner(host,p,e,kind,goal,now,BTreeSet::new(),false)
+        }
+        pub fn start_supply(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,kind:MineKind,goal:u32,now:u64,
+            protected:BTreeSet<work::Cell>)->Option<Self>{
+            if protected.is_empty()||protected.len()>1400{return None;}
+            Self::start_inner(host,p,e,kind,goal,now,protected,true)
+        }
+        fn start_inner(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,kind:MineKind,goal:u32,now:u64,
+            protected:BTreeSet<work::Cell>,supply:bool)->Option<Self>{
             let level=e.level(host)?;
             if !(1..=16).contains(&goal)||!authorized(host,p,e,level)||!local_rules(host,level)||!crate::body::registered(host,e){return None;}
             let alternatives=Alternatives::default();
-            let target=select(host,p,e,level,kind,&alternatives)?;
+            let target=select(host,p,e,level,kind,&alternatives,&protected,supply)?;
             Some(Self{body:e,player:p,level,uuid:e.uuid(host)?,kind,goal,done:0,loot:0,deadline:now.saturating_add(90_000),
                 target:Some(target),dig:Dig::default(),tool:None,receipt:None,nav:navigation::Navigator::default(),crack:None,last_stage:-1,
-                alternatives,preparation:None,tool_bound:false,paused:false})
+                alternatives,preparation:None,tool_bound:false,paused:false,protected,supply,usable:0})
         }
-        pub fn status(&self)->String{format!("Mineração: {}/{} blocos confirmados; {} unidades recolhidas. {}",self.done,self.goal,self.loot,if self.receipt.is_some(){"Verificando a última quebra."}else if self.preparation.is_some(){"Verificando a ferramenta preparada."}else if self.paused{"Pausada por segurança."}else{"Buscando, aproximando ou minerando um alvo observado."})}
+        pub fn completed(&self)->bool{!self.issued()&&if self.supply{self.usable>=self.goal}else{self.done>=self.goal}}
+        pub fn confirmed_blocks(&self)->u32{self.done}
+        pub fn status(&self)->String{format!("Mineração: {}/{} {} confirmadas; {} blocos quebrados, {} unidades recolhidas. {}",if self.supply{self.usable}else{self.done},self.goal,if self.supply{"unidades úteis"}else{"operações"},self.done,self.loot,if self.receipt.is_some(){"Verificando a última quebra."}else if self.preparation.is_some(){"Verificando a ferramenta preparada."}else if self.paused{"Pausada por segurança."}else{"Buscando, aproximando ou minerando um alvo observado."})}
         pub fn issued(&self)->bool{self.receipt.is_some()||self.preparation.is_some()}
         pub fn expired(&self,now:u64)->bool{now>=self.deadline}
         fn breaker(&self)->Option<i32>{i32::try_from(self.body.id()).ok().filter(|id|*id>0).map(|id|-id)}
@@ -138,7 +151,9 @@ mod native{
             self.last_stage=-1;
         }
         fn finish(&mut self,host:&mut dyn ServerHost,why:&str)->Option<String>{
-            self.clear(host);Some(format!("Mira: {why} Minerei {}/{} blocos confirmados e recolhi {} unidades.",self.done,self.goal,self.loot))
+            self.clear(host);
+            Some(if self.supply{format!("Mira: {why} Obtive {}/{} unidades úteis, de {} blocos confirmados.",self.usable,self.goal,self.done)}
+            else{format!("Mira: {why} Minerei {}/{} blocos confirmados e recolhi {} unidades.",self.done,self.goal,self.loot)})
         }
         fn replace_target(&mut self,host:&mut dyn ServerHost,mob:MobRef,t:Target,reason:&str)->Option<String>{
             self.clear(host);let _=mob.stop(host);
@@ -157,11 +172,17 @@ mod native{
             if let Some(receipt)=&self.receipt{
                 match pack.verify_mine(host,receipt){
                     None if !self.expired(now)=>return None,
-                    Some(true)=>{self.done+=1;self.loot=self.loot.saturating_add(receipt.count());self.receipt=None;self.target=None;self.tool=None;self.tool_bound=false;self.dig=Dig::default();self.nav=navigation::Navigator::default();}
+                    Some(true)=>{
+                        let usable=receipt.usable();
+                        self.done+=1;self.loot=self.loot.saturating_add(receipt.count());self.usable=self.usable.saturating_add(usable);
+                        self.receipt=None;self.target=None;self.tool=None;self.tool_bound=false;self.dig=Dig::default();self.nav=navigation::Navigator::default();
+                        if self.supply&&usable==0{return self.finish(host,"O bloco não produziu o material comum necessário; parei a aquisição.");}
+                    }
                     _=>return self.finish(host,"Não consegui confirmar a última quebra. Confira o mundo e a mochila; não vou repetir a operação."),
                 }
             }
-            if self.done>=self.goal{return self.finish(host,"Terminei a tarefa.");}
+            if self.completed(){return self.finish(host,"Terminei a tarefa.");}
+            if self.done>=self.goal{return self.finish(host,"A quantidade de blocos autorizada não forneceu material útil suficiente.");}
             if self.expired(now)||self.body.uuid(host)!=Some(self.uuid)||self.body.level(host)!=Some(self.level)
                 ||host.player(self.player.uuid())!=Some(self.player)||self.player.entity().level(host)!=Some(self.level)
                 ||!local_rules(host,self.level){
@@ -174,12 +195,14 @@ mod native{
             self.paused=false;
             if !authorized(host,self.player,self.body,self.level){return self.finish(host,"As condições de trabalho ou a autorização mudaram.");}
             if self.target.is_none(){
-                self.target=select(host,self.player,self.body,self.level,self.kind,&self.alternatives);
+                self.target=select(host,self.player,self.body,self.level,self.kind,&self.alternatives,&self.protected,self.supply);
                 if self.target.is_none(){return self.finish(host,"Não encontrei outro bloco visível e adequado.");}
             }
             let Some(t)=self.target else{return self.finish(host,"Alvo indisponível.");};
             let Some(eye)=self.body.eye_position(host)else{return self.finish(host,"Não consigo confirmar minha visão.");};
-            if !valid(host,self.player,self.body,self.level,t)||ray(host,self.body,self.level,eye,t.at).is_none_or(|d|d>8.){
+            if self.protected.contains(&t.at)||!valid(host,self.player,self.body,self.level,t)
+                ||(self.supply&&!t.state.block().id(host).is_some_and(|id|self.kind.supply_source(id)))
+                ||ray(host,self.body,self.level,eye,t.at).is_none_or(|d|d>8.){
                 return self.replace_target(host,mob,t,"Esgotei as alternativas de alvos visíveis.");
             }
             let Some((tool,fraction))=tool_and_speed(host,self.body,self.level,t)else{

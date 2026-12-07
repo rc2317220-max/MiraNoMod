@@ -6,7 +6,7 @@ use crate::construction::{Design,Material,Placement,Pos};
 #[cfg(not(mira_legacy_sdk_check))]
 mod native{
     use super::*;
-    use crate::{construction::{self,Blueprint,Project,Snapshot,Observation,Cell,Next},navigation,pack::{Inventory,BuildReceipt,PreparationReceipt},mining};
+    use crate::{construction::{self,Blueprint,Project,Snapshot,Observation,Cell,Next},navigation,pack::{Inventory,BuildReceipt,PreparationReceipt},mining,work::{self,Supply}};
     use std::collections::{BTreeMap,BTreeSet};
     pub struct Anchor{level:LevelRef,body:u128,player:PlayerRef,ground:Pos,state:BlockState,origin:Pos}
     pub struct Mark{anchor:Anchor,design:Design,deadline:u64}
@@ -16,6 +16,7 @@ mod native{
         survey:Vec<Pos>,cursor:usize,snapshot:Snapshot,built:BTreeSet<Pos>,
         receipt:Option<(Placement,BuildReceipt)>,nav:navigation::Navigator,deadline:u64,
         preparation:Option<PreparationReceipt>,supplied:bool,paused:bool,
+        gather_allowed:bool,gather_job:Option<mining::Job>,harvested:u32,
     }
     fn center(p:Pos)->[f64;3]{p.map(|x|f64::from(x)+0.5)}
     fn foot(p:[f64;3])->Option<Pos>{
@@ -65,7 +66,7 @@ mod native{
         pub fn description(&self)->String{
             let [x,y,z]=self.anchor.origin;
             let count=Blueprint::generate(self.design,self.anchor.body,self.anchor.origin).map_or(0,|b|b.blocks.len());
-            format!("Mira: Marquei a origem em {x}, {y}, {z}, avançando em +X e +Z. O projeto {}×{} usará {count} blocos de {}. Ainda não alterei o terreno. Diga @Mira, execute o projeto marcado, se aprovar.",self.design.width,self.design.depth,self.design.material.label())
+            format!("Mira: Marquei a origem em {x}, {y}, {z}, avançando em +X e +Z. O projeto {}×{} usará {count} blocos de {}. Ainda não alterei o terreno. Diga @Mira, execute o projeto marcado, se aprovar. Para autorizar também extração visível fora do projeto, diga @Mira, execute o projeto marcado e extraia os materiais que faltarem.",self.design.width,self.design.depth,self.design.material.label())
         }
         pub fn valid(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,d:Design,now:u64)->bool{
             now<self.deadline&&d==self.design&&self.anchor.valid(host,p,e)
@@ -108,7 +109,7 @@ mod native{
         true
     }
     impl Job{
-        pub fn start(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,mark:Mark,now:u64)->Option<Self>{
+        pub fn start(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,mark:Mark,now:u64,gather_allowed:bool)->Option<Self>{
             if !mark.valid(host,p,e,mark.design,now)||!crate::body::registered(host,e){return None;}
             let uuid=mark.anchor.body;let level=mark.anchor.level;
             let blueprint=Blueprint::generate(mark.design,uuid,mark.anchor.origin)?;
@@ -116,12 +117,16 @@ mod native{
             if survey.len()>1400{return None;}
             Some(Self{body:e,player:p,level,uuid,blueprint,project:Project::default(),material:mark.design.material,
                 survey,cursor:0,snapshot:Snapshot::default(),built:BTreeSet::new(),receipt:None,
-                nav:navigation::Navigator::default(),deadline:now.saturating_add(600_000),preparation:None,supplied:false,paused:false})
+                nav:navigation::Navigator::default(),deadline:now.saturating_add(600_000),preparation:None,supplied:false,paused:false,gather_allowed,gather_job:None,harvested:0})
         }
-        pub fn status(&self)->String{format!("Construção: {}/{} blocos colocados e confirmados. {}",self.built.len(),self.blueprint.blocks.len(),if self.receipt.is_some(){"Verificando a última colocação."}else if self.preparation.is_some(){"Verificando materiais fabricados."}else if self.paused{"Pausada por segurança."}else{"Verificando terreno, apoio, estoque e caminho."})}
-        pub fn issued(&self)->bool{self.receipt.is_some()||self.preparation.is_some()}
+        pub fn status(&self)->String{
+            let phase=if let Some(j)=&self.gather_job{j.status()}else if self.receipt.is_some(){"Verificando a última colocação.".into()}else if self.preparation.is_some(){"Verificando materiais fabricados.".into()}else if self.paused{"Pausada por segurança.".into()}else{"Verificando terreno, apoio, estoque e caminho.".into()};
+            format!("Construção: {}/{} blocos colocados e confirmados. {phase} Extração anterior: {} blocos.",self.built.len(),self.blueprint.blocks.len(),self.harvested)
+        }
+        pub fn issued(&self)->bool{self.receipt.is_some()||self.preparation.is_some()||self.gather_job.as_ref().is_some_and(mining::Job::issued)}
+        pub fn clear(&mut self,host:&mut dyn ServerHost){if let Some(j)=&mut self.gather_job{j.clear(host);}}
         pub fn expired(&self,now:u64)->bool{now>=self.deadline}
-        fn finish(&self,why:&str)->Option<String>{Some(format!("Mira: {why} {} de {} blocos do projeto foram colocados e confirmados.",self.built.len(),self.blueprint.blocks.len()))}
+        fn finish(&self,why:&str)->Option<String>{Some(format!("Mira: {why} {} de {} blocos do projeto foram colocados e confirmados; {} blocos extraídos em lotes confirmados.",self.built.len(),self.blueprint.blocks.len(),self.harvested))}
         fn scan(&mut self,host:&dyn Host,tick:u64)->Result<bool,String>{
             if self.cursor==0{self.snapshot=Snapshot{scope:self.uuid,now:tick,safe:true,executor:true,..Snapshot::default()};}
             let expected_state=state(host,self.material).ok_or_else(||"O material deixou de ser um bloco simples suportado.".to_string())?;
@@ -189,6 +194,21 @@ mod native{
             None
         }
         pub fn tick(&mut self,host:&mut dyn ServerHost,pack:&Inventory,mob:MobRef,now:u64,safe:bool)->Option<String>{
+            if let Some(mut job)=self.gather_job.take(){
+                // One executor owns movement and inventory at a time. Never start
+                // a new acquisition after an uncertain receipt, even if stock appears sufficient.
+                if let Some(line)=job.tick(host,pack,mob,now,safe&&!self.expired(now)){
+                    self.harvested=self.harvested.saturating_add(job.confirmed_blocks());
+                    if !job.completed(){return self.finish(line.trim_start_matches("Mira: "));}
+                    self.cursor=0;self.nav=navigation::Navigator::default();
+                }else{
+                    if self.expired(now){
+                        job.clear(host);self.harvested=self.harvested.saturating_add(job.confirmed_blocks());
+                        return self.finish("O prazo do projeto expirou durante a extração; confira a última operação.");
+                    }
+                    self.gather_job=Some(job);return None;
+                }
+            }
             if let Some(receipt)=&self.preparation{
                 match pack.verify_preparation(host,receipt,now){
                     None if !self.expired(now)=>return None,
@@ -245,14 +265,33 @@ mod native{
                         else{self.nav.rejected(step.cell,now);if !self.nav.can_retry(){return self.finish("Esgotei as tentativas de navegação.");}}
                     }
                 }
-                Next::Need(Material::Oak,n) if !self.supplied=>{
+                Next::Need(kind,n)=>{
                     let _=mob.stop(host);
-                    match pack.prepare_build_stock(host,self.player,self.body,self.level,n,now){
-                        Ok(receipt)=>{self.preparation=Some(receipt);self.supplied=true;}
-                        Err(line)=>return self.finish(&line),
+                    if self.supplied||!self.built.is_empty(){
+                        return self.finish(&format!("O estoque mudou após a preparação ou início da obra; faltam {n} blocos. Não vou extraí-los novamente sem um novo pedido."));
                     }
-                }
-                Next::Need(_,n)=>return self.finish(&format!("Ainda faltam {n} blocos simples na mochila ou mão secundária.")),
+                    let logs=if kind==Material::Oak{pack.plain_logs(host,self.body)}else{None};
+                    let remaining=work::PROJECT_HARVEST_LIMIT.saturating_sub(self.harvested);
+                    match work::supply(kind,n,logs,self.gather_allowed,remaining){
+                        Supply::CraftPlanks(missing)=>{
+                            match pack.prepare_build_stock(host,self.player,self.body,self.level,missing,now){
+                                Ok(receipt)=>{self.preparation=Some(receipt);self.supplied=true;}
+                                Err(line)=>return self.finish(&line),
+                            }
+                        }
+                        Supply::Gather(raw,count)=>{
+                            let protected=self.survey.iter().copied().collect();
+                            let Some(job)=mining::Job::start_supply(host,self.player,self.body,raw,count,now,protected)else{
+                                return self.finish("Não encontrei uma fonte visível e adequada fora das células e apoios protegidos do projeto.");
+                            };
+                            self.gather_job=Some(job);
+                        }
+                        Supply::NoPermission(raw,count)=>return self.finish(&format!("Faltam {count} {}. A confirmação atual não autoriza extração adicional.",raw.label())),
+                        Supply::Budget(raw,count)=>return self.finish(&format!("Faltam {count} {}; restam apenas {remaining} quebras autorizadas nesta obra.",raw.label())),
+                        Supply::Unknown=>return self.finish("Não consegui confirmar o estoque de troncos comuns."),
+                        Supply::Ready=>return self.finish("O plano e o estoque não concordam; não vou modificar o mundo."),
+                    }
+                },
                 Next::StockUnknown=>return self.finish("Não consegui verificar os materiais."),
                 Next::Unsupported=>return self.finish("Não encontrei apoio real para a próxima fase."),
                 Next::Complete=>return self.finish("Projeto verificado."),
@@ -282,9 +321,10 @@ impl Mark{
 pub struct Job{pub body:EntityRef,pub player:PlayerRef,pub level:LevelRef}
 #[cfg(mira_legacy_sdk_check)]
 impl Job{
-    pub fn start(_: &mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:Mark,_:u64)->Option<Self>{None}
+    pub fn start(_: &mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:Mark,_:u64,_:bool)->Option<Self>{None}
     pub fn status(&self)->String{"Construção indisponível.".into()}
     pub fn issued(&self)->bool{false}
     pub fn expired(&self,_:u64)->bool{true}
+    pub fn clear(&mut self,_:&mut dyn ServerHost){}
     pub fn tick(&mut self,_:&mut dyn ServerHost,_:&crate::pack::Inventory,_:MobRef,_:u64,_:bool)->Option<String>{Some("Mira: Construção indisponível.".into())}
 }

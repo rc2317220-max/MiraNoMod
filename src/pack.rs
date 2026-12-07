@@ -38,9 +38,12 @@ mod native {
     struct Prepared{stow:Option<HandStage>,stages:Vec<Stage>,equip:Option<HandStage>,after:Contents,line:String}
     pub struct MineReceipt{
         body:EntityRef,uuid:u128,level:LevelRef,tick:i64,at:[i32;3],state:BlockState,
-        after:Contents,tool:Option<ItemStack>,count:u32,
+        after:Contents,tool:Option<ItemStack>,count:u32,usable:u32,
     }
-    impl MineReceipt{pub fn count(&self)->u32{self.count}}
+    impl MineReceipt{
+        pub fn count(&self)->u32{self.count}
+        pub fn usable(&self)->u32{self.usable}
+    }
     pub struct BuildReceipt{
         body:EntityRef,uuid:u128,level:LevelRef,tick:i64,at:[i32;3],state:BlockState,
         after:Contents,offhand:Option<ItemStack>,
@@ -114,16 +117,14 @@ mod native {
         pub fn pending_for(&self,e:EntityRef)->bool{self.pending.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|p|p.body==e)}
         pub fn reset(&self){self.pending.lock().unwrap_or_else(|e|e.into_inner()).take();}
         pub fn total_stock(&self,host:&mut dyn ServerHost,e:EntityRef,kind:Material)->Option<u32>{
-            if self.pending_for(e){return None;}
-            let key=self.key()?;
-            if !super::super::body::registered(host,e){return None;}
-            let stored=read(&key,host,e)?;
-            let mut total=handover::stock(host,e,kind)?;
-            for (r,n) in stored.values(){
-                let stack=r.to_stack(1)?;
-                if stack.item().id(host)?==crate::materials::kind_id(kind){total=total.checked_add(*n)?;}
-            }
-            Some(total)
+            // The same component filter as the physical placement executor.
+            self.plain_stock(host,e,kind)
+        }
+        pub fn plain_logs(&self,host:&mut dyn ServerHost,e:EntityRef)->Option<u32>{
+            if self.pending_for(e)||!crate::body::registered(host,e){return None;}
+            let key=self.key()?;let stored=read(&key,host,e)?;
+            stored.values().filter(|(r,_)|is_log(host,r)&&Self::default_components(host,r))
+                .try_fold(0u32,|n,(_,count)|n.checked_add(*count))
         }
         pub fn request(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,request:PackRequest,offer:Option<&StockOffer>,now:u64)->String{
             if !authorized(host,p,e){return "Mira: Só posso usar a mochila experimental perto do anfitrião, em sobrevivência e em segurança.".into();}
@@ -487,9 +488,10 @@ mod native {
         }
         pub fn verify_preparation(&self,host:&mut dyn ServerHost,r:&PreparationReceipt,now:u64)->Option<bool>{
             let r=&r.0;
-            let tick=r.level.game_time(host)?;
-            if tick==r.tick&&now<r.deadline{return None;}
-            Some(now<r.deadline&&r.level.in_place(host)&&self.confirm_receipt(host,r,r.level,tick))
+            if now>=r.deadline{return Some(false);}
+            let Some(tick)=r.level.game_time(host)else{return Some(false);};
+            if tick==r.tick{return None;}
+            Some(r.level.in_place(host)&&self.confirm_receipt(host,r,r.level,tick))
         }
         /// Move a physical tool between the backpack and the actual main hand.
         /// Occupied hands require an explicit stow first, never replace by ID.
@@ -579,7 +581,7 @@ mod native {
             "Mira: Estou conferindo a entrega.".into()
         }
         pub fn plain_stock(&self,host:&mut dyn ServerHost,e:EntityRef,kind:Material)->Option<u32>{
-            if self.pending_for(e){return None;}
+            if self.pending_for(e)||!crate::body::registered(host,e){return None;}
             let key=self.key()?;let stored=read(&key,host,e)?;
             let mut total=0u32;
             for (r,n) in stored.values(){
@@ -659,12 +661,15 @@ mod native {
                 let drops=level.destroy_block(host,target.at,true,tool.as_ref(),Some(e),true).map_err(|_|())?.ok_or(())?;
                 let state=level.block_state(host,target.at).ok_or(())?;
                 if host.block_states().is_air(state)!=Some(true)||drops.is_empty()||drops.len()>36{return Err(());}
-                let mut current=before.clone();let mut count=0u32;
+                let mut current=before.clone();let mut count=0u32;let mut usable=0u32;
                 for stack in drops{
                     let n=stack.count();
                     if !(1..=64).contains(&n)||stack.item().id(host).is_none(){return Err(());}
                     count=count.checked_add(n).ok_or(())?;
                     let resource=ItemResource::of(&stack);
+                    if stack.item().id(host)==Some(target.kind.drop_id())&&Self::default_components(host,&resource){
+                        usable=usable.checked_add(n).ok_or(())?;
+                    }
                     let (after,changes)=deposit(host,&slots,&current,&resource,n).ok_or(())?;
                     for (i,c) in changes{if slots.insert_at(host,tx,i,&resource,c).map_err(|_|())?!=c{return Err(());}}
                     if read(&key,host,e).as_ref()!=Some(&after){return Err(());}
@@ -685,7 +690,7 @@ mod native {
                 }else{None};
                 if !handover::read_place(host,&place).is_some_and(|s|handover::same(&worn,&s))
                     ||level.block_state(host,target.at)!=Some(state)||read(&key,host,e).as_ref()!=Some(&current){return Err(());}
-                receipt=Some(MineReceipt{body:e,uuid,level,tick,at:target.at,state,after:current,tool:worn,count});
+                receipt=Some(MineReceipt{body:e,uuid,level,tick,at:target.at,state,after:current,tool:worn,count,usable});
                 Ok(())
             });
             if result.is_err(){return Err("A quebra, os drops ou o desgaste não foram confirmados; não repetirei automaticamente.".into());}
@@ -737,6 +742,7 @@ impl Inventory{
     pub fn pending_for(&self,_:EntityRef)->bool{false}
     pub fn reset(&self){}
     pub fn total_stock(&self,host:&mut dyn ServerHost,e:EntityRef,kind:crate::construction::Material)->Option<u32>{crate::handover::stock(host,e,kind)}
+    pub fn plain_logs(&self,_:&mut dyn ServerHost,_:EntityRef)->Option<u32>{None}
     pub fn request(&self,_:&mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:PackRequest,_:Option<&StockOffer>,_:u64)->String{
         "Mira: Inventário persistente indisponível neste SDK legado.".into()
     }

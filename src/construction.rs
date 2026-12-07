@@ -146,6 +146,12 @@ impl Project {
             }
         }
         let Some(phase)=phase else{return Next::Complete;};
+        // Never request acquisition for a phase that cannot even begin with
+        // one currently observed support. Later supports are built in sequence.
+        if !outstanding.iter().any(|(p,t,_)|t.phase==phase&&neighbors(*p).any(|n|
+            s.known(&n).is_some_and(|c|matches!(c.cell,Cell::Block(_)|Cell::Solid)))){
+            return Next::Unsupported;
+        }
         let Some(stock)=&s.stock else{return Next::StockUnknown;};
         let mut missing=BTreeMap::<Material,u32>::new();
         for (_,t,_) in &outstanding{*missing.entry(t.material).or_default()+=1;}
@@ -234,6 +240,7 @@ mod tests{
     #[test]fn conserve_materials(){let(b,mut s)=setup();s.stock=Some([(Material::Oak,1)].into());assert_eq!(Project::default().next(&b,&s,[0;3]),Next::Need(Material::Oak,1));s.stock=None;assert_eq!(Project::default().next(&b,&s,[0;3]),Next::StockUnknown);}
     #[test]fn no_breaking(){let(b,mut s)=setup();s.cells.insert([1,0,0],obs(Cell::Obstruction));assert_eq!(Project::default().next(&b,&s,[0;3]),Next::Conflict([1,0,0]));}
     #[test]fn permission(){let(b,mut s)=setup();s.cells.get_mut(&[1,0,0]).unwrap().allowed=false;assert_eq!(Project::default().next(&b,&s,[0;3]),Next::Permission([1,0,0]));}
+    #[test]fn unsupported_phase_does_not_request_acquisition(){let(b,mut s)=setup();s.cells.remove(&[0,-1,0]);s.stock=Some([(Material::Oak,0)].into());assert_eq!(Project::default().next(&b,&s,[0;3]),Next::Unsupported);}
     #[test]fn observed_support_only(){let(b,mut s)=setup();s.cells.remove(&[0,-1,0]);assert_eq!(Project::default().next(&b,&s,[0;3]),Next::Unsupported);}
     #[test]fn reach_required(){let(b,mut s)=setup();s.cells.get_mut(&[0,0,0]).unwrap().reachable=false;assert_eq!(Project::default().next(&b,&s,[0;3]),Next::Approach);}
     #[test]fn incremental_confirmation(){let(b,mut s)=setup();let mut p=Project::default();let Next::Place(a)=p.next(&b,&s,[0;3])else{panic!()};assert_eq!(a.target,[0,0,0]);assert!(p.begin(&b,&s,[0;3],a));assert!(!p.confirm(&s,9,Some(1)));assert_eq!(p.next(&b,&s,[0;3]),Next::Pause);s.cells.insert(a.target,obs(Cell::Block(Material::Oak)));assert!(!p.confirm(&s,9,None));assert!(p.confirm(&s,9,Some(1)));s.stock=Some([(Material::Oak,1)].into());let Next::Place(z)=p.next(&b,&s,[0;3])else{panic!()};assert_eq!(z.support,a.target);assert_eq!(z.target,[1,0,0]);}

@@ -8,6 +8,8 @@ pub enum Request { Collect(Material), Mine(MineKind,u32), Status, Cancel }
 pub enum MineKind{Wood,Stone}
 impl MineKind{
     pub fn label(self)->&'static str{match self{Self::Wood=>"troncos de carvalho",Self::Stone=>"blocos de pedra"}}
+    pub fn drop_id(self)->&'static str{match self{Self::Wood=>"minecraft:oak_log",Self::Stone=>"minecraft:cobblestone"}}
+    pub fn supply_source(self,id:&str)->bool{match self{Self::Wood=>id=="minecraft:oak_log",Self::Stone=>id=="minecraft:stone"}}
     pub fn matches(self,id:&str)->bool{match self{Self::Wood=>id=="minecraft:oak_log",Self::Stone=>matches!(id,"minecraft:stone"|"minecraft:cobblestone")}}
     pub fn tool(self,id:Option<&str>)->bool{match (self,id){
         (Self::Wood,None)=>true,
@@ -15,6 +17,27 @@ impl MineKind{
         (Self::Stone,Some(id))=>crate::handover_contract::tool(id)&&id.ends_with("_pickaxe"),
         _=>false
     }}
+}
+/// A construction's resource acquisition is an explicit, bounded subgoal.
+/// The quantities are computed from missing *usable* blocks, not number of
+/// break attempts or arbitrary drops.
+pub const PROJECT_HARVEST_LIMIT:u32=128;
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum Supply{Ready,CraftPlanks(u32),Gather(MineKind,u32),NoPermission(MineKind,u32),Budget(MineKind,u32),Unknown}
+pub fn supply(kind:Material,missing:u32,logs:Option<u32>,permitted:bool,remaining:u32)->Supply{
+    if missing==0{return Supply::Ready;}
+    let (raw,need)=match kind{
+        Material::Oak=>{
+            let Some(logs)=logs else{return Supply::Unknown;};
+            let need=missing.div_ceil(4).saturating_sub(logs);
+            if need==0{return Supply::CraftPlanks(missing);}
+            (MineKind::Wood,need)
+        }
+        Material::Cobble=>(MineKind::Stone,missing)
+    };
+    if !permitted{return Supply::NoPermission(raw,need);}
+    if need>remaining.min(PROJECT_HARVEST_LIMIT){return Supply::Budget(raw,need);}
+    Supply::Gather(raw,need.min(16))
 }
 /// Prefer a tool already carried over spending resources on a new one.
 /// Gold is deliberately ranked below wood for sustained work.
@@ -129,6 +152,30 @@ impl Dig{
 #[cfg(test)]mod tests{
  use super::*;
  fn f(now:u64,d:f64)->Facts{Facts{now,authorized:true,safe:true,target_same:true,in_reach:d<=1.,route:true,distance:d}}
+ #[test]fn project_supply_uses_owned_stock_and_explicit_permission(){
+     use Supply::*;
+     assert_eq!(supply(Material::Oak,0,None,false,0),Ready);
+     assert_eq!(supply(Material::Oak,33,Some(9),false,0),CraftPlanks(33));
+     assert_eq!(supply(Material::Oak,33,Some(4),false,128),NoPermission(MineKind::Wood,5));
+     assert_eq!(supply(Material::Oak,33,Some(4),true,128),Gather(MineKind::Wood,5));
+     assert_eq!(supply(Material::Oak,33,None,true,128),Unknown);
+     assert_eq!(supply(Material::Cobble,32,None,true,32),Gather(MineKind::Stone,16));
+     assert_eq!(supply(Material::Cobble,33,None,true,32),Budget(MineKind::Stone,33));
+     assert_eq!(supply(Material::Cobble,129,None,true,u32::MAX),Budget(MineKind::Stone,129));
+     assert_eq!(supply(Material::Cobble,1,None,false,0),NoPermission(MineKind::Stone,1));
+ }
+ #[test]fn project_supply_batches_converge(){
+     for missing in 1u32..=418 {
+         let mut logs=0;let mut budget=PROJECT_HARVEST_LIMIT;
+         loop{
+             match supply(Material::Oak,missing,Some(logs),true,budget){
+                 Supply::Gather(MineKind::Wood,n)=>{assert!((1..=16).contains(&n));logs+=n;budget-=n;}
+                 Supply::CraftPlanks(n)=>{assert_eq!(n,missing);assert_eq!(logs,missing.div_ceil(4));break;}
+                 other=>panic!("unexpected {other:?}"),
+             }
+         }
+     }
+ }
  #[test]fn mining_tool_order(){
      assert!(tool_priority(MineKind::Stone,"minecraft:iron_pickaxe")>tool_priority(MineKind::Stone,"minecraft:wooden_pickaxe"));
      assert_eq!(tool_priority(MineKind::Stone,"minecraft:diamond_axe"),None);

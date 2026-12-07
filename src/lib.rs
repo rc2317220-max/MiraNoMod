@@ -166,7 +166,7 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
     match intent{
         D::Work(request)=>return agent.request_work(host,p,e,request),
         D::MarkBuild=>return agent.mark_build(host,p,e,anchor),
-        D::ExecuteBuild=>return agent.begin_build(host,p,e),
+        D::ExecuteBuild|D::ExecuteBuildWithGather=>return agent.begin_build(host,p,e,intent==D::ExecuteBuildWithGather),
         D::Pack(request)=>{
             if request!=materials::PackRequest::Status&&(!agent.ready_for_work(host,e)||agent.has_work(e)){return "Mira: Preciso terminar minha tarefa e estar em segurança antes de mover itens da mochila.".into();}
             return agent.pack.request(host,p,e,request,stock_offer,agent.clock_ms());
@@ -222,7 +222,7 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
                 O::Forgot=>"Mira: Descartei o rascunho desta conversa, sem modificar o mundo.".into(),
                 O::Resource(q)=>query(q,host),
                 O::NoResource=>"Mira: De qual recurso você está falando, madeira ou pedra?".into(),
-                O::Capabilities=>"Mira: Nesta revisão posso interpretar modos de movimento, consultar meu estado, planejar casas, muros e plataformas, observar e lembrar madeira e pedra, tentar transferir ou recolher materiais oferecidos e usar a mochila experimental. Também posso tentar fabricar tábuas, gravetos e bancadas, e ferramentas de madeira e pedra perto de uma bancada real. Posso tentar equipá-las pela mochila e preparar um kit ou uma picareta fabricando ingredientes intermediários. A mineração experimental de carvalho e pedra em mundo local pode ser solicitada; construção experimental de blocos simples exige marcar o terreno e confirmar o projeto. A voz no Android ainda não está disponível.".into(),
+                O::Capabilities=>"Mira: Nesta revisão posso interpretar modos de movimento, consultar meu estado, planejar casas, muros e plataformas, observar e lembrar madeira e pedra, tentar transferir ou recolher materiais oferecidos e usar a mochila experimental. Também posso tentar fabricar tábuas, gravetos e bancadas, e ferramentas de madeira e pedra perto de uma bancada real. Posso tentar equipá-las pela mochila e preparar um kit ou uma picareta fabricando ingredientes intermediários. A mineração experimental de carvalho e pedra em mundo local pode preparar ferramentas próprias. A construção exige marcar o terreno e confirmar o projeto; uma confirmação separada pode autorizar a extração de materiais visíveis fora da área protegida. Tudo depende de estoque, segurança e verificação real. A voz no Android ainda não está disponível.".into(),
                 O::Batch(queries)=>{
                     let mut lines=Vec::new();
                     for q in queries.into_iter().flatten(){let line=query(q,host);lines.push(line.strip_prefix("Mira: ").unwrap_or(&line).to_owned());}
@@ -276,7 +276,14 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
 }
 fn project_summary(agent:&MiraMod,host:&mut dyn ServerHost,e:EntityRef,d:construction::Design)->String{
     let stock=agent.pack.total_stock(host,e,d.material);
-    language::estimate(d,stock).map(|x|format!("Mira: {x}")).unwrap_or_else(||"Mira: Não consegui calcular esse projeto.".into())
+    let Some(mut summary)=language::estimate(d,stock)else{return "Mira: Não consegui calcular esse projeto.".into();};
+    if d.material==construction::Material::Oak{
+        if let (Some(stock),Some(logs),Some(b))=(stock,agent.pack.plain_logs(host,e),construction::Blueprint::generate(d,1,[0;3])){
+            let need=(b.blocks.len() as u32).saturating_sub(stock).div_ceil(4);
+            summary.push_str(&format!(" Tenho {logs} troncos comuns na mochila; faltam {} troncos para suprir o déficit de tábuas, sem outras receitas.",need.saturating_sub(logs)));
+        }
+    }
+    format!("Mira: {summary}")
 }
 fn tune_mob(host:&mut dyn ServerHost,e:EntityRef) {
     if let Some(m)=host.mob(e){
@@ -330,17 +337,19 @@ impl MiraMod {
         let Some(mark)=building::Mark::create(host,p,e,anchor,design,self.clock_ms())else{return "Mira: Não consegui confirmar o terreno, a identidade ou os limites do projeto.".into();};
         let line=mark.description();*self.build_mark.lock().unwrap_or_else(|e|e.into_inner())=Some(mark);line
     }
-    fn begin_build(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef)->String{
+    fn begin_build(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,gather:bool)->String{
         if self.has_work(e)||!self.ready_for_work(host,e){return "Mira: Preciso terminar minha tarefa e confirmar segurança antes de construir.".into();}
         let Some(language::Outcome::Ready(design))=self.with_context(host,p,e,|c|c.apply(language::Request::Review))else{return "Mira: O projeto atual não está completo.".into();};
         let mark=self.build_mark.lock().unwrap_or_else(|e|e.into_inner()).take();
         let Some(mark)=mark else{return "Mira: Primeiro olhe para o chão e diga @Mira, marque o local do projeto.".into();};
         let now=self.clock_ms();
         if !mark.valid(host,p,e,design,now){return "Mira: A marca expirou ou o projeto, o corpo ou o terreno mudou. Marque novamente.".into();}
-        let Some(job)=building::Job::start(host,p,e,mark,now)else{return "Mira: Não consegui iniciar a construção neste mundo.".into();};
+        let Some(job)=building::Job::start(host,p,e,mark,now,gather)else{return "Mira: Não consegui iniciar a construção neste mundo.".into();};
         let mut g=self.building.lock().unwrap_or_else(|e|e.into_inner());
         if g.is_some(){return "Mira: Já existe uma construção ativa.".into();}
-        *g=Some(job);"Mira: Vou verificar o volume marcado, os materiais e as faces de apoio. Se faltarem tábuas, tentarei fabricá-las com os troncos comuns que já possuo.".into()
+        *g=Some(job);
+        if gather{"Mira: Vou verificar a obra e o estoque, depois tentar obter apenas o déficit de materiais visíveis fora das células e apoios do projeto. Limite: 128 quebras nesta obra, em lotes de até 16. Não há garantia de encontrar todos os recursos.".into()}
+        else{"Mira: Vou verificar o volume marcado, os materiais e as faces de apoio. Se faltarem tábuas, tentarei fabricá-las com os troncos comuns que já possuo. Não farei extração adicional sem autorização.".into()}
     }
     fn building_active(&self,e:EntityRef)->bool{self.building.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e)}
     fn mining_active(&self,e:EntityRef)->bool{self.mining.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e)}
@@ -355,8 +364,11 @@ impl MiraMod {
         let mining={let mut w=self.mining.lock().unwrap_or_else(|e|e.into_inner());if w.as_ref().is_some_and(|j|j.body==e){w.take()}else{None}};
         let building={let mut w=self.building.lock().unwrap_or_else(|e|e.into_inner());if w.as_ref().is_some_and(|j|j.body==e){w.take()}else{None}};
         let cancelled=pickup.is_some()||mining.is_some()||building.is_some();
-        if let Some(j)=building{if j.issued()&&host.player(j.player.uuid())==Some(j.player){reply(host,j.player,"Mira: A construção foi interrompida com uma colocação ainda sem confirmação.");}}
-        if let Some(mut j)=mining{if j.issued()&&host.player(j.player.uuid())==Some(j.player){reply(host,j.player,"Mira: A mineração foi interrompida com uma quebra ainda sem confirmação. Não repetirei a ação.");}j.clear(host);}
+        if let Some(mut j)=building{
+            if j.issued()&&host.player(j.player.uuid())==Some(j.player){reply(host,j.player,"Mira: O projeto foi interrompido com uma operação ainda sem confirmação. Confira o mundo e a mochila.");}
+            j.clear(host);
+        }
+        if let Some(mut j)=mining{if j.issued()&&host.player(j.player.uuid())==Some(j.player){reply(host,j.player,"Mira: A mineração foi interrompida com uma operação ainda sem confirmação. Confira a ferramenta e os itens; não repetirei a ação.");}j.clear(host);}
         if cancelled{if let Some(m)=host.mob(e){let _=m.stop(host);}}
         cancelled
     }
@@ -368,7 +380,8 @@ impl MiraMod {
         };
         let p=j.player;
         let Some(mob)=host.mob(j.body)else{
-            if host.player(p.uuid())==Some(p){reply(host,p,"Mira: Meu corpo não está disponível; confira a última colocação.");}return;
+            j.clear(host);
+            if host.player(p.uuid())==Some(p){reply(host,p,"Mira: Meu corpo não está disponível; confira a última operação do projeto.");}return;
         };
         let safe=self.ready_for_work(host,j.body);
         if let Some(line)=j.tick(host,&self.pack,mob,self.clock_ms(),safe){
@@ -724,9 +737,9 @@ impl Hooks for MiraMod {
             let mut g=self.building.lock().unwrap_or_else(|e|e.into_inner());
             if g.as_ref().is_some_and(|j|j.expired(self.clock_ms())){g.take()}else{None}
         };
-        if let Some(j)=expired_build{
-            if let Some(m)=host.mob(j.body){let _=m.stop(host);}
-            if host.player(j.player.uuid())==Some(j.player){reply(host,j.player,"Mira: A construção expirou; confira a última colocação.");}
+        if let Some(mut j)=expired_build{
+            j.clear(host);if let Some(m)=host.mob(j.body){let _=m.stop(host);}
+            if host.player(j.player.uuid())==Some(j.player){reply(host,j.player,"Mira: A construção expirou; confira a última operação.");}
         }
         if tick%100==0{
             let active=self.work.lock().unwrap_or_else(|e|e.into_inner()).as_ref().map(|j|j.body);
