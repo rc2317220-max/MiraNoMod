@@ -3,6 +3,7 @@ mod brain;
 mod visual;
 mod dialogue;
 mod identity;
+mod body;
 use brain::{Mode,Intent,Observation,Threat,Request,Decision};
 use mod_api::*;
 use std::{collections::HashMap, sync::Mutex, ops::ControlFlow, time::{Duration, Instant}};
@@ -35,8 +36,16 @@ fn tag(host:&dyn Host,e:EntityRef,t:&str)->bool{
     e.tags(host).is_some_and(|tags|tags.contains(t))
 }
 fn owner(host:&dyn Host,e:EntityRef)->Option<u128>{
-    e.tags(host)?.iter_utf16().filter_map(|t|String::from_utf16(t).ok())
-        .find_map(|t|t.strip_prefix(OWNER).and_then(|id|u128::from_str_radix(id,16).ok()))
+    let tags=e.tags(host)?;
+    let mut found=None;
+    for t in tags.iter_utf16(){
+        let Ok(t)=String::from_utf16(t)else{continue;};
+        if let Some(id)=t.strip_prefix(OWNER){
+            let id=u128::from_str_radix(id,16).ok().filter(|v|*v!=0)?;
+            if found.replace(id).is_some(){return None;}
+        }
+    }
+    found
 }
 fn mode(host:&dyn Host,e:EntityRef)->Mode{
     if tag(host,e,STAY){Mode::Stay}else if tag(host,e,FOLLOW){Mode::Follow}else{Mode::Autonomous}
@@ -92,6 +101,7 @@ fn handle_dialogue(host:&mut dyn ServerHost,p:PlayerRef,intent:dialogue::Intent)
     let Some(e)=nearby_owned(host,p,6.) else {
         return "Sistema Mira: nenhum corpo vinculado disponível por perto.".into();
     };
+    if !body::registered(host,e){return "Sistema Mira: identidade ainda não reconciliada.".into();}
     let Some(l)=host.living(e) else{return "Sistema Mira: corpo indisponível.".into();};
     match intent{
         D::Attention=>return "Mira: Estou aqui. De que você precisa?".into(),
@@ -169,11 +179,11 @@ impl MiraMod {
         }
         if tick<rt.next_plan{return;}
         rt.next_plan=tick.saturating_add(10);
-        let attacker=rt.last_threat.filter(|(_,t)|tick-*t<=200)
-            .and_then(|(id,_)|host.entity(id))
-            .filter(|&a|a.level(host)==Some(level)&&a.position(host).is_some_and(|p|dist(pos,p)<=16.));
+        let recent=rt.last_threat.filter(|(_,t)|tick.saturating_sub(*t)<=200);
         let hits=rt.hits;
-        drop(guard); // no mutex across mutation, engine may re-enter hooks
+        drop(guard); // no host call while holding the runtime mutex
+        let attacker=recent.and_then(|(id,_)|host.entity(id))
+            .filter(|&a|a.level(host)==Some(level)&&a.position(host).is_some_and(|p|dist(pos,p)<=16.));
         let player=owner(host,e).and_then(|uuid|host.player(uuid))
             .filter(|p|p.entity().level(host)==Some(level));
         let owner_pos=player.and_then(|p|p.entity().position(host));
@@ -214,9 +224,24 @@ impl MiraMod {
 }
 #[mod_api::sunrise_mod]
 impl Hooks for MiraMod {
+    fn register(&self,r:&mut dyn Registrar,_cx:&RegistrationContext){body::register(r);}
+    fn create_spawn_position(&self,host:&mut dyn ServerHost,_event:&mut CreateSpawnPositionEvent<'_>)->Flow{
+        body::initialize(host);
+        Flow::Continue
+    }
+    fn screen_init_post(&self,host:&dyn ClientHost,event:&mut ScreenInitPostEvent<'_>){body::screen(host,event);}
+    fn server_stopped(&self,_host:&mut dyn ServerHost,_event:&mut ServerStoppedEvent){
+        self.runtime.lock().unwrap_or_else(|e|e.into_inner()).clear();
+        self.dialogue_rate.lock().unwrap_or_else(|e|e.into_inner()).clear();
+    }
     fn entity_join_level(&self,host:&mut dyn ServerHost,event:&mut EntityJoinLevelEvent<'_>)->Flow{
         if event.kind==KIND{
-            if let Some(e)=host.entity(event.entity){tune_mob(host,e);self.runtime.lock().unwrap_or_else(|e|e.into_inner()).entry(e).or_default();}
+            // Preview 8 pin exposes subject even for entities in hidden sections.
+            let e=event.subject;
+            tune_mob(host,e);
+            if body::registered(host,e){
+                self.runtime.lock().unwrap_or_else(|e|e.into_inner()).entry(e).or_default();
+            }
         }
         Flow::Continue
     }

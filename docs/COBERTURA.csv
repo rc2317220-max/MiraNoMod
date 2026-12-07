@@ -1,5 +1,5 @@
 Sistema,Escopo,Estado R01 (histórico),Limite e próximo requisito V3.0
-Identidade,Entidade Mira; UUID do jogador e modos,Rust/API,Tags persistentes vanilla; reload/morte ainda sem teste real
+Identidade,Entidade Mira; UUID do jogador e modos,Candidato F01 + núcleo local testado,"Registro por save e UUID, reserva anterior ao spawn; integração e reconciliação de mundo antigo pendentes"
 Token,"Receita, item, textura, vínculo inicial",Rust/API + conteúdo,Receita e vínculo legados; migrar para Token exclusivo de reativação/reconstrução e testar idempotência
 Renderização,"Modelo R08, 17 OBJ, rig de 12 pivôs",Conversão + Rust/API,Animação procedural básica; bake e pose precisam de teste in game
 Locomoção,"Seguir, parar, livre, olhar e navegar",Rust/API,API de navegação; sem teste de caminhos reais

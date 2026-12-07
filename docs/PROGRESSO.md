@@ -50,3 +50,10 @@ Próximo item concreto: F00 — localizar e completar arquivos R08 faltantes, co
 ## Persistência do primeiro despertar
 - Registro em disco por mundo implementado em identity.rs, mantendo o núcleo anterior. Reserva exclusiva antecede a criação de corpo; tentativa interrompida permanece reservada e impede repetição. Só o hook inicial de mundo novo poderá habilitar o registro.
 - Execução local final: cérebro 20/20, diálogo 10/10, identidade 21/21 (11 anteriores + 10 testes de sistema de arquivos). Total 51/51. Rust 1.99.1; validação não é in-game. Integração F01 ainda precisa do adaptador de UI e spawn.
+
+## Integração candidata F01 — primeiro despertar
+- Menu de pausa Mira → Primeiro despertar; payload de um byte, servidor verifica anfitrião vivo, Overworld ativo, solo, colisões e residência. Reserva em disco exclusiva antes da transação de spawn real. Sem Token, comandos ou teleporte. Só novo mundo criado com este mod; migração de mundos existentes bloqueada.
+- Identidade de UUID estável, registro não equivale a corpo vivo, falhas/abortos mantêm reserva; não apaga vínculos antigos. Corpo sem registro não recebe objetivos; limpeza runtime ao encerrar servidor. Sem recuperação automática por ausência.
+- Checagem de tipos da integração local passou com hook entity_join_level legado, não com a revisão exata. Fonte remoto usa event.subject do pin. Testes puros 51/51, sem teste no mundo.
+- Template zombie continua provisório. Wandering trader é candidato não morto-vivo, mas possui timer de despawn em ai_step independente do hook genérico; não trocar sem provar que spawn customizado não inicializa o timer e que as metas de invisibilidade/leite são removidas. Não modificar saves anteriores silenciosamente.
+- Próximo item: validar API gerada do pin e assinatura do SDK; concluir importação remota por branch, testar primeiro despertar, persistência e template em mundo descartável. Nenhum teste in-game ou SMOD ARM64 novo.

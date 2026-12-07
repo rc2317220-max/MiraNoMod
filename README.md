@@ -16,7 +16,7 @@ Companheira artificial autônoma para Minecraft, em Rust, destinada a Starling/S
 - `src/dialogue.rs`: primeiro filtro literal e gramática restrita, ainda sem contexto ou tarefas compostas.
 - `src/visual.rs`: renderizador R08 com animação procedural inicial.
 - `assets/` e `data/`: declarações e recursos parciais.
-- Registro de comandos e criação por Token removidos do código nesta migração; receita shaped V3.0 adicionada. Recuperação e primeiro despertar pela interface ainda indisponíveis, portanto não há caminho de criação de um novo corpo nesta revisão. Vínculos anteriores não são apagados.
+- Registro de comandos e criação por Token removidos do código nesta migração; receita shaped V3.0 adicionada. Recuperação indisponível. Primeiro despertar gratuito por interface é candidato F01, ainda sem validação no mundo. Vínculos anteriores não são apagados.
 - Não há reativação, TTS ou cobertura integral de habilidades comprovada. Não utilizar em mundo importante.
 
 ## Evidências e reprodução
@@ -42,3 +42,5 @@ A revisão documental V3.0 permanece normativa. A migração de comunicação po
 
 - [CircleCI — transporte e testes manuais](docs/CIRCLECI.md)
 - [Voz offline — decisão técnica F03](docs/VOICE.md)
+
+- [Primeiro despertar e identidade por mundo](docs/F01_CORPO.md) — candidato experimental; não é build instalável.

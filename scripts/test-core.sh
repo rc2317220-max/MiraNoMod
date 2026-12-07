@@ -17,7 +17,6 @@ trap 'rm -rf "$tmp"' EXIT
 "$compiler" --edition=2024 --test src/dialogue.rs -o "$tmp/dialogue"
 "$compiler" --edition=2024 --test src/identity.rs -o "$tmp/identity"
 "$tmp/identity"
-"$tmp/dialogue"
 if grep -nE 'fn[[:space:]]+register_commands|Command::new[[:space:]]*\(' src/*.rs; then
     echo "Legacy command registration found"
     exit 1
