@@ -1,23 +1,28 @@
-# Progresso permanente
-## Fundação
-- [x] Importar 65 arquivos originais R01.
-- [x] Preservar fontes editáveis R08 e relatório artístico.
-- [x] Fixar versão-alvo e documentar infraestrutura.
-- [x] Plano diretor e protocolo de trabalho.
-- [x] Matriz inicial de cobertura preservada e expandida.
-- [ ] Publicar repositório remoto Mira-Mod (conector não cria repositório; falta criação/autenticação).
-- [ ] Autenticar SDK da revisão oficial; DNS anteriormente bloqueado.
-- [ ] Reexecutar testes da R01 e validar build ARM64.
-## Próxima fase — F1
-- [ ] Auditar template zombie e selecionar corpo compatível.
-- [ ] Identidade e persistência: reload, morte, unload, duplicação, migração.
-- [ ] Inventário real: slots, ItemStack completo, transferência atômica.
-- [ ] Equipamentos e mãos; durabilidade e efeitos.
-- [ ] Fome, saturação, exaustão, alimentação e regeneração vanilla.
-- [ ] Provar consumo e armazenamento em mundo real.
-## Histórico
-R01: integração inicial e 19 testes de núcleo reportados nos logs originais; não reexecutados nesta organização.
-Fundação: importação, documentação e estrutura de continuidade; sem alterações de mecânicas.
+# Progresso permanente — Mira
 
-## Publicação remota
-Repositório oficial: `rc2317220-max/MiraNoMod`, main, público. Plano diretor publicado no commit 35ce085. Importação parcial de fontes e documentação em andamento; pendem modelos OBJ, texturas e arquivos de arte. Não houve nova execução de testes.
+## Fundação e documentação
+- [x] Repositório oficial publicado: rc2317220-max/MiraNoMod, main.
+- [x] Fontes Rust R01 e documentação inicial publicadas.
+- [x] Pin de referência e infraestrutura documentados (autenticação SDK ainda pendente).
+- [x] Plano Diretor V3.0 substitui versão anterior.
+- [x] README, AGENTS, backlog e cobertura alinhados à especificação V3.0, sem promover pendências a concluídas.
+- [ ] Completar importação remota: OBJ, atlas/texturas, GLB e editáveis R08, ferramentas e evidências ausentes.
+- [ ] Autenticar SDK da revisão oficial (DNS bloqueou tentativa anterior).
+- [ ] Reexecutar 19 testes históricos R01, validar build ARM64 e carregar no mundo descartável.
+
+## Migração e próximos gates
+- [ ] F00 — auditoria de template zombie, API real, identidade, inventário, chat, PCM e bridge; baseline e lista de bloqueios.
+- [ ] F01 — corpo persistente e primeiro despertar gratuito por UI; sem duplicação.
+- [ ] F02 — remover todos comandos do mod; filtro exato @Mira; linguagem e contexto.
+- [ ] F03 — voz feminina offline e caminho PCM.
+- [ ] F04 — receber ferramenta, coletar e entregar quantidade exata; inventário e transações reais.
+- [ ] F05 — HP, fome, saturação, equipamentos, Token (nova receita e recuperação).
+- [ ] F06 — memória longa, posições, relações e migração.
+- [ ] F07–15 — navegação, habilidades, estratégia, combate, personalidade, engenharia, UI, multiplayer e validação conforme plano.
+
+## Histórico e evidências
+R01: 19 testes de núcleo registrados historicamente; não reexecutados nesta revisão. Check de API não equivale a build. Tentativa oficial SDK falhou no DNS. Sem SMOD ARM64 oficial ou teste in-game comprovado. A documentação anterior registrava importação de 65 arquivos e preservação R08 no pacote de origem; isso não prova presença integral no remoto. Preservar histórico Git e arquivos existentes.
+
+V3.0: revisão normativa exclusivamente documental. O código legado (comandos /mira, receita antiga do Token, ausência de voz e de recuperação completa) não foi modificado. Nenhum teste novo ou implementação de gameplay declarada.
+
+Próximo item concreto: F00 — localizar e completar arquivos R08 faltantes, conferir SDK/pin, auditar src/lib.rs e template de entidade, mapear operações reais de jogador, chat e áudio; registrar evidência antes de migrar corpo e comandos.

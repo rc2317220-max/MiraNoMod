@@ -1,7 +1,7 @@
-Fase,ID,Capacidade,Gate de aceitação,Estado
+Workstream histórico ou novo,ID,Capacidade,Gate de aceitação,Estado
 F1 Corpo e identidade,ID-01,Registro UUID por mundo,Reload/restart com uma única entidade,Pendente de validação/implementação específica
-F1 Corpo e identidade,ID-02,Vínculo Token e spawn válido,"Uso concorrente, spawn recusado, chunk ausente",Pendente de validação/implementação específica
-F1 Corpo e identidade,ID-03,Morte e vínculo,Morte não gera nova Mira nem duplica itens,Pendente de validação/implementação específica
+F1 Corpo e identidade,ID-02,Primeiro despertar por UI sem Token,"Uso concorrente, spawn recusado, chunk ausente; sem equipamentos grátis",Pendente de validação/implementação específica
+F1 Corpo e identidade,ID-03,Incapacitação e recuperação,"1 Token corpo intacto; 3 corpo destruído; memória intacta; sem duplicação",Pendente de validação/implementação específica
 F1 Corpo e identidade,ID-04,Template da entidade,"Sol, Pacífico, conversão, tags e efeitos corretos",Pendente de validação/implementação específica
 F1 Corpo e identidade,ID-05,Persistência e migração,Falha de leitura não sobrescreve; versão antiga migra,Pendente de validação/implementação específica
 F1 Corpo e identidade,INV-01,Inventário de 36 slots e hotbar,"Stack cheio, componentes e limites",Pendente de validação/implementação específica
@@ -75,10 +75,10 @@ F7 Conhecimento e projetos,RED-01,"Alavancas, botões, sensores, pistões, compa
 F7 Conhecimento e projetos,PROG-01,Progressão de ferramentas e armaduras,Recursos reais e aquisição em survival,Pendente de validação/implementação específica
 F7 Conhecimento e projetos,PROG-02,Nether/End/chefes,"Preparação, retirada e objetivos",Pendente de validação/implementação específica
 F7 Conhecimento e projetos,PLAN-01,GOAP e HTN hierárquico,"Preempção, custo, orçamento e replanejamento",Pendente de validação/implementação específica
-F8 Social e UI,SOC-01,Pedidos e parser PT-BR,"Ambiguidade, autorização, recusa e adaptação",Pendente de validação/implementação específica
+F8 Social e UI,SOC-01,Pedidos e parser PT-BR,"Gramática semântica, contexto, ambiguidade, autorização, recusa e adaptação",Pendente de validação/implementação específica
 F8 Social e UI,SOC-02,Relações e confiança,"Reincidência, perdão e memória durável",Pendente de validação/implementação específica
 F8 Social e UI,SOC-03,Autonomia sem dono,Rotina em chunk carregado,Pendente de validação/implementação específica
-F8 Social e UI,SOC-04,Diálogo determinístico,Contexto e antispam sem rede,Pendente de validação/implementação específica
+F8 Social e UI,SOC-04,Geração de respostas fundamentadas,Contexto e antispam sem rede ou LLM,Pendente de validação/implementação específica
 F8 Social e UI,UI-01,Interação e status,"Vida, fome, equipamento, objetivo, motivo",Pendente de validação/implementação específica
 F8 Social e UI,UI-02,Permissões de armazenamento,Concessão/revogação explícita,Pendente de validação/implementação específica
 F9 Apresentação,ART-01,Renderer R08,"Modelo, UV, emissão, iluminação in-game",Pendente de validação/implementação específica
@@ -90,3 +90,32 @@ F10 Release,REL-02,Multiplayer e segurança,"Autoridade, pacotes inválidos, rep
 F10 Release,REL-03,Desempenho,"A55, 1/4/16 Miras, p95 e memória",Pendente de validação/implementação específica
 F10 Release,REL-04,Teste prolongado,"Reload, death, memória, inventário e progressão",Pendente de validação/implementação específica
 F10 Release,REL-05,Pacote e versão,"SMOD, logs, checksums e matriz atualizada",Pendente de validação/implementação específica
+V3 Fase 00,BASE-01,Importação R08 completa,OBJ e texturas e arquivos editáveis presentes e validados,Pendente
+V3 Fase 00,BASE-02,Auditoria de SDK e capacidades Preview 8,Pin autenticado e matriz de APIs e hooks por revisão,Pendente
+V3 Fase 02,CHAT-01,Filtro de menção literal @Mira,"Case-sensitive; fronteiras; ignorar @mira e @Mira123 e mensagens sem menção",Pendente
+V3 Fase 02,CHAT-02,Remover comandos legados,"Sem registro /mira ou aliases; sem comandos de debug ou recovery",Pendente
+V3 Fase 02,CHAT-03,Contexto e audiência,"UUID; toda confirmação exige @Mira; sem autoacionamento e vazamento",Pendente
+V3 Fase 02,LANG-01,Gramática e léxico PT-BR,"Gírias, erros após menção, números, negação, pronomes, paráfrases",Pendente
+V3 Fase 02,LANG-02,Intenções compostas e restrições,"192 pedras e conversão parcial; depósito e entrega exata; área protegida",Pendente
+V3 Fase 03,VOICE-01,TTS offline PT-BR,"Voz feminina suave, licença, frase inédita, sem rede",Pendente
+V3 Fase 03,VOICE-02,Áudio PCM e espacial,"Validar API da revisão; posição e audiência correta",Pendente
+V3 Fase 03,VOICE-03,Fila e desempenho de voz,"Latência, cache limitado, interrupção e sem bloquear tick",Pendente
+V3 Fase 04,TASK-01,Primeira coleta física completa,"Receber ferramenta, coletar 15, entregar exatamente ao solicitante",Pendente
+V3 Fase 04,TASK-02,Fila e reservas,"Pedido concorrente, cancelamento, logout, excedente e entrega",Pendente
+V3 Fase 05,TOKEN-01,Receita shaped 3.0,"4 ferro 2 redstone 2 ametista 1 ouro; único item novo",Pendente
+V3 Fase 05,TOKEN-02,Recuperação idempotente,"1 ou 3 Tokens; falha de spawn e reload; sem cópia ou perda",Pendente
+V3 Fase 05,BODY-04,Autorreparo com ferro,"Até +4 HP, consumo, duração, interrupção e equilíbrio",Pendente
+V3 Fase 06,MEM-01,Memória espacial e semântica,"Coordenadas e dimensão, fonte, confiança, TTL, correção",Pendente
+V3 Fase 06,MEM-02,Memória longa e privada,"Restart, morte, migração, leitura inválida, backup e ACL",Pendente
+V3 Fase 07,TRANS-06,Camelos e veículos adicionais,Interação e movimento conforme versão,Pendente
+V3 Fase 09,LEARN-01,Aprendizado por casos,"Custos e estratégias validados; sem reescrever código",Pendente
+V3 Fase 09,PLAN-02,Adaptação de estratégia,"Bioma, dimensão, shulkers, risco, falhas e replanejamento",Pendente
+V3 Fase 11,SOC-05,Personalidade e limites,"Recusa, negociação, perdão, iniciativa, silêncio e proteção",Pendente
+V3 Fase 12,BUILD-03,Projetos paramétricos,"Terreno, materiais, estilos, restrições e ordem física",Pendente
+V3 Fase 12,BUILD-04,Farm de ferro funcional,"Módulo testado, produção observada, diagnóstico e expansão",Pendente
+V3 Fase 13,UI-03,Interface sem comandos,"Perfil, inventário, tarefas, memórias, projetos, configurações e recovery",Pendente
+V3 Fase 13,ART-05,Animação vocal e social,"Visemas, gestos, olhar, emoções, prioridade física",Pendente
+V3 Fase 13,UI-04,Transições e HUD Android,"Toque, voltar, escala, responsividade e barras animadas",Pendente
+V3 Fase 14,NET-01,Identidade e permissões multiplayer,"Audiência, UUID, replay, revogação e concorrência",Pendente
+V3 Fase 15,REL-06,Teste integral offline,"Sem LLM, rede, conta ou credencial; diálogo e voz e tarefas",Pendente
+V3 Fase 15,REL-07,Orçamento A55,"Cérebro 64 MB e 1 ms médio por tick como metas; medir p95 e voz",Pendente

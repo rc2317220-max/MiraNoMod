@@ -1,7 +1,8 @@
-# Protocolo de agentes — Mira
-Leia README.md, docs/PLANO_DIRETOR.md, docs/PROGRESSO.md, docs/COBERTURA.csv, docs/FONTES.md e docs/PREVIEW8.md. Confira o manifesto e a revisão fixa antes de editar.
-- Trabalhe em cima do último commit; não refaça auditoria geral sem motivo. Um sistema/coerência por commit; atualize progresso, cobertura e evidência. Preserve assets R08 e arquivos históricos.
-- Autonomia técnica para pesquisar, testar, corrigir problemas descobertos e escolher melhor algoritmo. Não alterar objetivos, remover dados ou modificar outros repositórios sem autorização. Sem código de terceiros sem licença; cite origem e hash.
-- Não confunda simulação, check, build e execução. Nunca declarar funcional sem evidência. Não adicionar stubs que retornam sucesso. Nenhum fallback que duplique itens, cause dano artificial, teleporte ou ignore regras vanilla.
-- Sem Actions automático enquanto quota estiver indisponível; priorizar testes locais e build oficial manual. Não inserir segredos nem SDKs binários gigantes no Git. Verificar dependências e licença antes de importar. Não gerar imagens IA como substituto do asset.
-- Ao encerrar: commits, evidência, mudanças efetivas, regressões, pendências e próximo item concreto. Se limite impedir, escrever PAREI POR LIMITE. Próximo item: ... .
+# Protocolo de agentes — Mira V3.0
+Leia README.md, docs/PLANO_DIRETOR.md (normativo), docs/PROGRESSO.md, docs/COBERTURA.csv, docs/BACKLOG.csv, docs/FONTES.md e docs/PREVIEW8.md. Verifique manifesto, revisão e disponibilidade do SDK antes de editar.
+- Contrato: IA própria offline sem LLM/API; somente chat com menção literal case-sensitive @Mira; nenhum comando registrado, inclusive debug. Voz feminina PT-BR local. Token único, apenas recuperação; memória não é item. Corpo e ações físicas reais; autonomia e defesa proporcional. Migrar comandos, receita e vínculo legados R01 sem fingir que já foram removidos.
+- Trabalhe a partir do último commit; ordem normativa das fases no plano, IDs históricos do backlog estáveis. Um sistema/coerência por commit; atualize progresso, cobertura e evidência. Preserve assets R08 e arquivos históricos. Não refazer auditoria geral sem motivo.
+- Autonomia técnica para pesquisar, testar e corrigir; não alterar objetivos, remover dados ou modificar outros repositórios sem autorização. Não incorporar código/voz/asset sem licença; registrar origem e hash.
+- Não confunda simulação, check, build e execução. Não declarar funcional sem evidência. Sem stubs de sucesso, geração/duplicação de itens, dano artificial, teleporte de atalho ou violação de regras vanilla. API pública primeiro; hooks nativos com pin, prova de necessidade e ABI. Nenhuma habilidade bloqueada deve parecer funcional.
+- Sem Actions automático enquanto quota indisponível; priorizar testes locais e build oficial manual. Sem segredos, SDK privado ou binários gigantes no Git. Não gerar imagens IA como substituto de R08.
+- Ao encerrar: commits, evidências, mudanças efetivas, regressões, pendências e próximo item concreto. Se limite impedir: PAREI POR LIMITE. Próximo item: ... .

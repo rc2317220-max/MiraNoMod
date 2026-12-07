@@ -1,9 +1,9 @@
-Sistema,Escopo,Estado R01,Limite e próximo requisito
+Sistema,Escopo,Estado R01 (histórico),Limite e próximo requisito V3.0
 Identidade,Entidade Mira; UUID do jogador e modos,Rust/API,Tags persistentes vanilla; reload/morte ainda sem teste real
-Token,"Receita, item, textura, vínculo inicial",Rust/API + conteúdo,Não duplica por unload; não teleporta; falhas de persistência e morte exigem teste
+Token,"Receita, item, textura, vínculo inicial",Rust/API + conteúdo,Receita e vínculo legados; migrar para Token exclusivo de reativação/reconstrução e testar idempotência
 Renderização,"Modelo R08, 17 OBJ, rig de 12 pivôs",Conversão + Rust/API,Animação procedural básica; bake e pose precisam de teste in game
 Locomoção,"Seguir, parar, livre, olhar e navegar",Rust/API,API de navegação; sem teste de caminhos reais
-Social,Recusar ordens de saque e ataque indevido; confiança,Núcleo testado,Só comandos seguir/ficar/livre conectados; demais decisões não expostas
+Social,Recusar ordens de saque e ataque indevido; confiança,Núcleo testado,Comandos legados a remover; comunicação estrita @Mira e contexto por UUID pendentes
 Memória,"Agressões recentes, expiração, perdão",Núcleo testado + hook de dano,Histórico de curto prazo em RAM; memória longa e por UUID pendentes
 GOAP,"7 ações simbólicas, custo, risco, orçamento",Núcleo testado,Planejador não aciona inventários; não habilitar ações sem executor
 Percepção,"Vida, posição, linha de visão, agressão real",Rust/API,Sem visão de chunks não carregados; campos ambientais ainda não preenchidos
@@ -32,3 +32,12 @@ Emergência,"Lava, fogo, queda, falta de ar",Núcleo testado,Fatos ambientais n�
 Fome,"Fome, saturação, alimentação",Núcleo testado,Sem fome/saturação persistentes reais
 Progressão,"Equipamentos, chefes, metas de longo prazo",Pendente,Planejador hierárquico e conhecimento versionado
 Equilíbrio,"Sem rede/LLM, sem ataques não autorizados, sem teleporte",Código inspecionado + testes,Entidade de base zombie ainda tem efeitos herdados; não equivale a jogador
+Chat V3.0,"Menção literal @Mira e ausência de comandos",Pendente,"Filtro case-sensitive; ignorar demais mensagens; remover comandos existentes"
+Linguagem V3.0,"Gramática semântica PT-BR e contexto",Pendente,"Não apenas regex; quantidades e intenções compostas; respostas fundamentadas"
+Voz V3.0,"TTS feminino offline e PCM espacial",Pendente,"Confirmar SDK; modelo e licença; filas, cache, desempenho e audiência"
+Recuperação V3.0,"HP zero, incapacitação, 1 Token ou 3 Tokens",Pendente,"Preservar identidade e memória; sem recriar itens ou clone"
+Memória longa V3.0,"Locais, relações, fatos, estratégias",Pendente,"Schema, migração, backup, TTL e fonte"
+Engenharia V3.0,"Geração paramétrica de farms e diagnóstico",Pendente,"Farm física com produção medida; módulos não presumidos funcionais"
+Personalidade V3.0,"Autonomia, negociação, recusa e reconciliação",Pendente,"Comportamento contextual; sem submissão ou vingança"
+UI V3.0,"Perfil, inventário, tarefas, memórias, projetos e configurações",Pendente,"Sem comandos; animações e recovery pela interface"
+Offline V3.0,"Cérebro, diálogo, voz, ações sem internet",Pendente,"Teste integral com rede desligada; sem LLM"
