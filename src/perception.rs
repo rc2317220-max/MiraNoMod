@@ -17,19 +17,41 @@ pub fn observe(host:&dyn Host,e:EntityRef,l:LivingRef)->Option<(Observation,Sens
     Some((o,sensors))
 }
 
-/// Endpoint proof, not a guarantee about every block in the path.
+/// Shared work-space proof. Unknown cells, unsupported ground and collisions
+/// are never treated as walkable. This checks a local waypoint, not a global path.
+pub fn walk_cell(host:&dyn Host,level:LevelRef,eye:[f64;3],at:[i32;3],forbidden:Option<[i32;3]>)->bool{
+    if !level.in_place(host)||!eye.iter().all(|v|v.is_finite()){return false;}
+    let (Some(up),Some(down))=(at[1].checked_add(1),at[1].checked_sub(1))else{return false;};
+    let above=[at[0],up,at[2]];let floor=[at[0],down,at[2]];
+    if [at,above,floor].into_iter().any(|p|Some(p)==forbidden||level.entity_ticking(host,p)!=Some(true)){return false;}
+    let x=f64::from(at[0]);let y=f64::from(at[1]);let z=f64::from(at[2]);
+    #[cfg(not(mira_legacy_sdk_check))]
+    {
+        let Some([min_x,min_z,max_x,max_z])=level.world_border(host)else{return false;};
+        if !(x>=min_x&&z>=min_z&&x+1.<=max_x&&z+1.<=max_z){return false;}
+    }
+    let (x,z)=(x+0.5,z+0.5);
+    level.line_of_sight(host,eye,[x,y+0.9,z])==Some(true)
+        &&super::safe_ground(host,level,floor)&&super::block_is_air(host,level,at)
+        &&super::block_is_air(host,level,above)
+        &&level.has_collisions(host,[x-0.31,y,z-0.31,x+0.31,y+1.95,z+0.31])==Some(false)
+}
+pub fn walk_edge(host:&dyn Host,level:LevelRef,eye:[f64;3],from:[i32;3],to:[i32;3],forbidden:Option<[i32;3]>)->bool{
+    if u64::from(from[0].abs_diff(to[0]))+u64::from(from[2].abs_diff(to[2]))!=1
+        ||from[1].abs_diff(to[1])>1||!walk_cell(host,level,eye,to,forbidden){return false;}
+    if from[1]!=to[1]{
+        // The lower column must have clearance for the body at the higher elevation.
+        let low=if from[1]<to[1]{from}else{to};
+        let Some(y)=low[1].checked_add(2)else{return false;};
+        let clearance=[low[0],y,low[2]];
+        if Some(clearance)==forbidden||level.entity_ticking(host,clearance)!=Some(true)||!super::block_is_air(host,level,clearance){return false;}
+    }
+    true
+}
 fn inspect_site(host:&dyn Host,level:LevelRef,eye:[f64;3],b:[i32;3])->Option<Site>{
-    let foot=[b[0],b[1],b[2]];
-    let above=[b[0],b[1].checked_add(1)?,b[2]];
-    let floor=[b[0],b[1].checked_sub(1)?,b[2]];
-    if !level.in_place(host) || level.entity_ticking(host,foot)!=Some(true) {return None;}
-    // Only observed endpoints. Check sight before reading block types.
+    if !walk_cell(host,level,eye,b,None){return None;}
     let at=[f64::from(b[0])+0.5,f64::from(b[1]),f64::from(b[2])+0.5];
-    if level.line_of_sight(host,eye,[at[0],at[1]+1.3,at[2]])!=Some(true){return None;}
-    let supported=super::safe_ground(host,level,floor);
-    let clear=super::block_is_air(host,level,foot)&&super::block_is_air(host,level,above)
-        && level.has_collisions(host,[at[0]-0.31,at[1],at[2]-0.31,at[0]+0.31,at[1]+1.95,at[2]+0.31])==Some(false);
-    Some(Site{at,loaded:true,clear,supported,visible:true})
+    Some(Site{at,loaded:true,clear:true,supported:true,visible:true})
 }
 pub fn flee(host:&mut dyn ServerHost,level:LevelRef,e:EntityRef,mob:MobRef,attacker:Option<[f64;3]>,danger:Danger)->bool{
     // Fall rescue and item-based healing need actual executors. Don't walk

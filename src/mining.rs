@@ -17,6 +17,7 @@ mod native{
         nav:navigation::Navigator,crack:Option<[i32;3]>,last_stage:i32,
         alternatives:Alternatives,preparation:Option<PreparationReceipt>,tool_bound:bool,paused:bool,
         protected:BTreeSet<work::Cell>,supply:bool,usable:u32,
+        scan_base:Option<f64>,scan_turns:u8,scan_after:u64,
     }
     pub fn authorized(host:&dyn Host,p:PlayerRef,e:EntityRef,level:LevelRef)->bool{
         if host.player(p.uuid())!=Some(p)||!p.is_singleplayer_owner(host)
@@ -97,27 +98,18 @@ mod native{
         }
         candidates.sort_by(|a,b|a.0.total_cmp(&b.0));candidates.first().map(|(_,t)|*t)
     }
-    fn safe_cell(host:&dyn Host,level:LevelRef,eye:[f64;3],at:[i32;3],target:Target)->bool{
-        let (Some(up),Some(down))=(at[1].checked_add(1),at[1].checked_sub(1))else{return false;};
-        let floor=[at[0],down,at[2]];
-        if floor==target.at||at==target.at||[at,[at[0],up,at[2]],floor].into_iter().any(|p|level.entity_ticking(host,p)!=Some(true)){return false;}
-        let [x,_,z]=center(at);let y=f64::from(at[1]);
-        level.line_of_sight(host,eye,[x,y+0.9,z])==Some(true)&&super::super::safe_ground(host,level,floor)
-            &&super::super::block_is_air(host,level,at)&&super::super::block_is_air(host,level,[at[0],up,at[2]])
-            &&level.has_collisions(host,[x-0.31,y,z-0.31,x+0.31,y+1.95,z+0.31])==Some(false)
-    }
-    fn approach(host:&dyn Host,e:EntityRef,level:LevelRef,t:Target)->Option<[i32;3]>{
+    fn approaches(host:&dyn Host,e:EntityRef,level:LevelRef,t:Target)->Option<Vec<[i32;3]>>{
         let pos=e.position(host)?;let eye=e.eye_position(host)?;let feet=foot(pos)?;
         let height=eye[1]-pos[1];if !(0.5..=2.5).contains(&height){return None;}
         let mut choices=Vec::new();
-        for dx in -2..=2 {for dz in -2..=2{
-            let (Some(x),Some(z))=(t.at[0].checked_add(dx),t.at[2].checked_add(dz))else{continue;};
-            let at=[x,feet[1],z];
-            if at==feet||!safe_cell(host,level,eye,at,t){continue;}
+        for dy in [0,1,-1]{for dx in -2..=2{for dz in -2..=2{
+            let (Some(x),Some(y),Some(z))=(t.at[0].checked_add(dx),feet[1].checked_add(dy),t.at[2].checked_add(dz))else{continue;};
+            let at=[x,y,z];
+            if at==feet||!crate::perception::walk_cell(host,level,eye,at,Some(t.at)){continue;}
             let [x,_,z]=center(at);let from=[x,f64::from(at[1])+height,z];
             if ray(host,e,level,from,t.at).is_some_and(|d|d<=2.9){choices.push((super::super::dist(pos,from),at));}
-        }}
-        choices.sort_by(|a,b|a.0.total_cmp(&b.0));choices.first().map(|(_,p)|*p)
+        }}}
+        choices.sort_by(|a,b|a.0.total_cmp(&b.0));Some(choices.into_iter().take(24).map(|(_,at)|at).collect())
     }
     impl Job{
         pub fn start(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,kind:MineKind,goal:u32,now:u64)->Option<Self>{
@@ -133,14 +125,14 @@ mod native{
             let level=e.level(host)?;
             if !(1..=16).contains(&goal)||!authorized(host,p,e,level)||!local_rules(host,level)||!crate::body::registered(host,e){return None;}
             let alternatives=Alternatives::default();
-            let target=select(host,p,e,level,kind,&alternatives,&protected,supply)?;
+            let target=select(host,p,e,level,kind,&alternatives,&protected,supply);
             Some(Self{body:e,player:p,level,uuid:e.uuid(host)?,kind,goal,done:0,loot:0,deadline:now.saturating_add(90_000),
-                target:Some(target),dig:Dig::default(),tool:None,receipt:None,nav:navigation::Navigator::default(),crack:None,last_stage:-1,
-                alternatives,preparation:None,tool_bound:false,paused:false,protected,supply,usable:0})
+                target,dig:Dig::default(),tool:None,receipt:None,nav:navigation::Navigator::default(),crack:None,last_stage:-1,
+                alternatives,preparation:None,tool_bound:false,paused:false,protected,supply,usable:0,scan_base:None,scan_turns:0,scan_after:now})
         }
         pub fn completed(&self)->bool{!self.issued()&&if self.supply{self.usable>=self.goal}else{self.done>=self.goal}}
         pub fn confirmed_blocks(&self)->u32{self.done}
-        pub fn status(&self)->String{format!("Mineração: {}/{} {} confirmadas; {} blocos quebrados, {} unidades recolhidas. {}",if self.supply{self.usable}else{self.done},self.goal,if self.supply{"unidades úteis"}else{"operações"},self.done,self.loot,if self.receipt.is_some(){"Verificando a última quebra."}else if self.preparation.is_some(){"Verificando a ferramenta preparada."}else if self.paused{"Pausada por segurança."}else{"Buscando, aproximando ou minerando um alvo observado."})}
+        pub fn status(&self)->String{format!("Mineração: {}/{} {} confirmadas; {} blocos quebrados, {} unidades recolhidas. {}",if self.supply{self.usable}else{self.done},self.goal,if self.supply{"unidades úteis"}else{"operações"},self.done,self.loot,if self.receipt.is_some(){"Verificando a última quebra."}else if self.preparation.is_some(){"Verificando a ferramenta preparada."}else if self.paused{"Pausada por segurança."}else if self.target.is_none(){"Examinando os arredores visíveis."}else{"Aproximando ou minerando um alvo observado."})}
         pub fn issued(&self)->bool{self.receipt.is_some()||self.preparation.is_some()}
         pub fn expired(&self,now:u64)->bool{now>=self.deadline}
         fn breaker(&self)->Option<i32>{i32::try_from(self.body.id()).ok().filter(|id|*id>0).map(|id|-id)}
@@ -195,8 +187,22 @@ mod native{
             self.paused=false;
             if !authorized(host,self.player,self.body,self.level){return self.finish(host,"As condições de trabalho ou a autorização mudaram.");}
             if self.target.is_none(){
+                if now<self.scan_after{return None;}
+                let _=mob.stop(host);
                 self.target=select(host,self.player,self.body,self.level,self.kind,&self.alternatives,&self.protected,self.supply);
-                if self.target.is_none(){return self.finish(host,"Não encontrei outro bloco visível e adequado.");}
+                if self.target.is_none(){
+                    if self.scan_turns>=4{return self.finish(host,"Não encontrei outro bloco adequado nas direções examinadas.");}
+                    let Some(yaw)=self.body.head_yaw(host).map(f64::from).filter(|v|v.is_finite())else{return self.finish(host,"Não consegui confirmar a direção do olhar.");};
+                    let Some(eye)=self.body.eye_position(host).filter(|p|finite(*p))else{return self.finish(host,"Não consegui confirmar a visão.");};
+                    let base=*self.scan_base.get_or_insert(yaw);
+                    self.scan_turns+=1;
+                    let a=(base+72.*f64::from(self.scan_turns)).to_radians();
+                    let _=mob.look_at(host,[eye[0]-6.*a.sin(),eye[1],eye[2]+6.*a.cos()]);
+                    // Only the actual head direction read in a later tick may discover a block.
+                    self.scan_after=now.saturating_add(500);
+                    return None;
+                }
+                self.scan_base=None;self.scan_turns=0;self.scan_after=now;
             }
             let Some(t)=self.target else{return self.finish(host,"Alvo indisponível.");};
             let Some(eye)=self.body.eye_position(host)else{return self.finish(host,"Não consigo confirmar minha visão.");};
@@ -220,10 +226,10 @@ mod native{
                 self.dig=Dig::default();self.clear(host);
                 if tick%5!=0{return None;}
                 let Some(pos)=self.body.position(host)else{return self.finish(host,"Minha posição não pôde ser confirmada.");};
-                let Some(goal)=approach(host,self.body,self.level,t)else{return self.replace_target(host,mob,t,"Esgotei as alternativas de aproximação segura.");};
+                let Some(goals)=approaches(host,self.body,self.level,t)else{return self.replace_target(host,mob,t,"Esgotei as alternativas de aproximação segura.");};
                 let level=self.level;
                 self.nav.visit(pos);
-                let Some(step)=self.nav.plan(pos,goal,now,|_,p|safe_cell(host,level,eye,p,t))else{return self.replace_target(host,mob,t,"Esgotei os caminhos seguros para os alvos observados.");};
+                let Some(step)=self.nav.plan_to_any(pos,&goals,now,true,|a,b|crate::perception::walk_edge(host,level,eye,a,b,Some(t.at)))else{return self.replace_target(host,mob,t,"Esgotei os caminhos seguros para os alvos observados.");};
                 if step.issue{
                     let [x,y,z]=step.cell;let at=[f64::from(x)+0.5,f64::from(y),f64::from(z)+0.5];
                     if mob.move_to_path(host,vec![PathNode::new(at)],0.9).is_ok(){self.nav.accepted(step.cell);}

@@ -88,26 +88,6 @@ mod native{
             ||!matches!(level.can_survive(host,a.target,s),Ok(true))||!matches!(level.is_unobstructed(host,a.target,s),Ok(true)){return false;}
         e.eye_position(host).is_some_and(|eye|face_visible(host,e,level,eye,a.target,a.support))
     }
-    fn safe_cell(host:&dyn Host,level:LevelRef,eye:[f64;3],at:Pos)->bool{
-        let (Some(up),Some(down))=(at[1].checked_add(1),at[1].checked_sub(1))else{return false;};
-        let above=[at[0],up,at[2]];let floor=[at[0],down,at[2]];
-        if [at,above,floor].into_iter().any(|p|level.entity_ticking(host,p)!=Some(true))||!border(host,level,at){return false;}
-        let [x,_,z]=center(at);let y=f64::from(at[1]);
-        level.line_of_sight(host,eye,[x,y+0.9,z])==Some(true)
-            &&super::super::safe_ground(host,level,floor)&&super::super::block_is_air(host,level,at)
-            &&super::super::block_is_air(host,level,above)&&level.has_collisions(host,[x-0.31,y,z-0.31,x+0.31,y+1.95,z+0.31])==Some(false)
-    }
-    fn edge(host:&dyn Host,level:LevelRef,eye:[f64;3],from:Pos,to:Pos)->bool{
-        if !safe_cell(host,level,eye,to){return false;}
-        if to[1]>from[1]{
-            let Some(y)=from[1].checked_add(2)else{return false;};
-            if level.entity_ticking(host,[from[0],y,from[2]])!=Some(true)||!super::super::block_is_air(host,level,[from[0],y,from[2]]){return false;}
-        }else if to[1]<from[1]{
-            let Some(y)=from[1].checked_add(1)else{return false;};
-            if level.entity_ticking(host,[to[0],y,to[2]])!=Some(true)||!super::super::block_is_air(host,level,[to[0],y,to[2]]){return false;}
-        }
-        true
-    }
     impl Job{
         pub fn start(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,mark:Mark,now:u64,gather_allowed:bool)->Option<Self>{
             if !mark.valid(host,p,e,mark.design,now)||!crate::body::registered(host,e){return None;}
@@ -177,7 +157,7 @@ mod native{
                 for dy in [0,1,-1]{for dx in -2..=2{for dz in -2..=2{
                     let (Some(x),Some(y),Some(z))=(target[0].checked_add(dx),feet[1].checked_add(dy),target[2].checked_add(dz))else{continue;};
                     let at=[x,y,z];
-                    if at==feet||(x==target[0]&&z==target[2]&&y<=target[1]&&i64::from(target[1])-i64::from(y)<=1)||!safe_cell(host,level,eye,at){continue;}
+                    if at==feet||(x==target[0]&&z==target[2]&&y<=target[1]&&i64::from(target[1])-i64::from(y)<=1)||!crate::perception::walk_cell(host,level,eye,at,Some(target)){continue;}
                     let from=[f64::from(x)+0.5,f64::from(y)+height,f64::from(z)+0.5];
                     if supports.iter().any(|&s|face_visible(host,body,level,from,target,s))&&seen.insert(at){
                         candidates.push((super::super::dist(pos,from),at));
@@ -188,10 +168,8 @@ mod native{
             }
             candidates.sort_by(|a,b|a.0.total_cmp(&b.0));
             self.nav.visit(pos);
-            for (_,goal) in candidates.into_iter().take(4){
-                if let Some(step)=self.nav.plan_height(pos,goal,now,true,|a,b|edge(host,level,eye,a,b)){return Some(step);}
-            }
-            None
+            let goals:Vec<_>=candidates.into_iter().map(|(_,at)|at).collect();
+            self.nav.plan_to_any(pos,&goals,now,true,|a,b|crate::perception::walk_edge(host,level,eye,a,b,None))
         }
         pub fn tick(&mut self,host:&mut dyn ServerHost,pack:&Inventory,mob:MobRef,now:u64,safe:bool)->Option<String>{
             if let Some(mut job)=self.gather_job.take(){
@@ -200,6 +178,7 @@ mod native{
                 if let Some(line)=job.tick(host,pack,mob,now,safe&&!self.expired(now)){
                     self.harvested=self.harvested.saturating_add(job.confirmed_blocks());
                     if !job.completed(){return self.finish(line.trim_start_matches("Mira: "));}
+                    if safe{let _=mob.stop(host);}
                     self.cursor=0;self.nav=navigation::Navigator::default();
                 }else{
                     if self.expired(now){
@@ -282,7 +261,7 @@ mod native{
                         Supply::Gather(raw,count)=>{
                             let protected=self.survey.iter().copied().collect();
                             let Some(job)=mining::Job::start_supply(host,self.player,self.body,raw,count,now,protected)else{
-                                return self.finish("Não encontrei uma fonte visível e adequada fora das células e apoios protegidos do projeto.");
+                                return self.finish("Não consegui iniciar a busca autorizada de materiais fora das células e apoios protegidos do projeto.");
                             };
                             self.gather_job=Some(job);
                         }

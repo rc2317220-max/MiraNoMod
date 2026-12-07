@@ -71,22 +71,20 @@ impl Pickup{
         if !pos.iter().chain(at.iter()).chain(eye.iter()).all(|x|x.is_finite()){return None;}
         let end=at.map(|x|x.floor() as i32);
         let level=self.level;
-        self.nav.plan(pos,end,now,|_,p|{
-            let (Some(up),Some(down))=(p[1].checked_add(1),p[1].checked_sub(1))else{return false;};
-            if [p,[p[0],up,p[2]],[p[0],down,p[2]]].into_iter().any(|b|level.entity_ticking(host,b)!=Some(true)){return false;}
-            let x=f64::from(p[0])+0.5;let y=f64::from(p[1]);let z=f64::from(p[2])+0.5;
-            level.line_of_sight(host,eye,[x,y+0.9,z])==Some(true)
-                &&super::block_is_air(host,level,p)&&super::block_is_air(host,level,[p[0],up,p[2]])
-                &&super::safe_ground(host,level,[p[0],down,p[2]])
-                &&level.has_collisions(host,[x-0.31,y,z-0.31,x+0.31,y+1.95,z+0.31])==Some(false)
-        })
+        let mut goals=Vec::new();
+        for dy in [0,1,-1]{for dx in -1..=1{for dz in -1..=1{
+            let (Some(x),Some(y),Some(z))=(end[0].checked_add(dx),end[1].checked_add(dy),end[2].checked_add(dz))else{continue;};
+            let c=[x,y,z];let center=[f64::from(x)+0.5,f64::from(y),f64::from(z)+0.5];
+            if super::dist(center,at)<=0.95&&crate::perception::walk_cell(host,level,eye,c,None){goals.push(c);}
+        }}}
+        self.nav.plan_to_any(pos,&goals,now,true,|a,b|crate::perception::walk_edge(host,level,eye,a,b,None))
     }
     /// Return None while navigating, or a terminal message. Never retry an ambiguous write.
     pub fn tick(&mut self,host:&mut dyn ServerHost,mob:MobRef,now:u64,safe:bool)->Option<String>{
         // Level-tick listeners may own an outer journal. Do not call a nested
         // transaction's return a durable receipt; verify on a later game tick.
         if let Some(issued)=self.issued_tick{
-            let _=mob.stop(host);
+            if safe{let _=mob.stop(host);}
             let Some(tick)=self.level.game_time(host)else{return Some("Mira: A confirmação da coleta foi interrompida; não repetirei a operação.".into());};
             if tick<=issued{return None;}
             let src=ItemPlace::ItemEntity{id:self.target.id()};let dst=slot(self.body);let n=self.take;
@@ -127,7 +125,7 @@ impl Pickup{
                 self.issued_tick=Some(tick);
                 None
             },
-            _=>{let _=mob.stop(host);Some("Mira: Interrompi a coleta: alvo, segurança, autorização ou caminho não confirmados.".into())}
+            _=>{if safe{let _=mob.stop(host);}Some("Mira: Interrompi a coleta: alvo, segurança, autorização ou caminho não confirmados.".into())}
         }
     }
 }

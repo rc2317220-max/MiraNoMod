@@ -324,7 +324,9 @@ impl MiraMod {
         Some(ctx.with(key,self.clock_ms(),f))
     }
     fn ready_for_work(&self,host:&dyn Host,e:EntityRef)->bool{
-        let Some(level)=e.level(host)else{return false;};
+        let Some(level)=e.level(host).filter(|l|l.in_place(host))else{return false;};
+        let Some(l)=host.living(e)else{return false;};
+        if l.alive(host)!=Some(true)||!perception::observe(host,e,l).is_some_and(|(o,s)|s.danger(o.health_fraction(),false)==survival::Danger::None){return false;}
         let Some(tick)=level.game_time(host)else{return false;};
         let rt=self.runtime.lock().unwrap_or_else(|e|e.into_inner());
         rt.get(&e).is_some_and(|r|r.plan_level==Some(level)&&r.last_sample.is_some_and(|t|tick>=t&&tick.saturating_sub(t)<=10)
@@ -427,7 +429,7 @@ impl MiraMod {
             work::Request::Mine(kind,count)=>{
                 if self.has_work(e)||!self.ready_for_work(host,e){return "Mira: Preciso terminar minha tarefa e confirmar condições seguras.".into();}
                 let Some(j)=mining::Job::start(host,p,e,kind,count,self.clock_ms())else{
-                    return "Mira: Não encontrei um bloco visível e adequado ou autorização de mineração neste mundo local.".into();
+                    return "Mira: Não consegui iniciar uma busca autorizada de mineração neste mundo local.".into();
                 };
                 let mut g=self.mining.lock().unwrap_or_else(|e|e.into_inner());
                 if g.is_some(){return "Mira: Já tenho uma mineração ativa.".into();}
@@ -452,7 +454,7 @@ impl MiraMod {
         let mut j=w.take().unwrap();drop(w);
         let terminal=j.tick(host,mob,self.clock_ms(),safe);
         if let Some(line)=terminal{
-            let _=mob.stop(host);
+            if safe{let _=mob.stop(host);}
             if host.player(j.player.uuid())==Some(j.player){reply(host,j.player,&line);}
         }else{
             let mut w=self.work.lock().unwrap_or_else(|e|e.into_inner());

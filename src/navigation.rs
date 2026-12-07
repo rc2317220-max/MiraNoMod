@@ -9,17 +9,21 @@ fn center(c:Cell)->[f64;3]{[f64::from(c[0])+0.5,f64::from(c[1]),f64::from(c[2])+
 fn gap(a:[f64;3],b:[f64;3])->f64{(a[0]-b[0]).hypot(a[1]-b[1]).hypot(a[2]-b[2])}
 fn cell(at:[f64;3])->Option<Cell>{let at=at.map(f64::floor);at.iter().all(|v|v.is_finite()&&*v>=f64::from(i32::MIN)&&*v<=f64::from(i32::MAX)).then(||at.map(|v|v as i32))}
 /// A* with a hard limit on edge observations. Each edge must be confirmed by
-/// the caller. The optional height graph is not enabled by the native adapter.
-pub fn next(start:Cell,goal:Cell,height:bool,mut edge:impl FnMut(Cell,Cell)->bool,mut penalty:impl FnMut(Cell)->u32)->Option<Cell>{
-    if start==goal||dist(start,goal)>14||(!height&&start[1]!=goal[1]){return None;}
-    let heuristic=|c:Cell|->u32{let horizontal=u64::from(c[0].abs_diff(goal[0]))+u64::from(c[2].abs_diff(goal[2]));(horizontal.max(u64::from(c[1].abs_diff(goal[1])))*10).min(u64::from(u32::MAX)) as u32};
+/// the caller. All candidate goals share one observation budget.
+pub fn next(start:Cell,goal:Cell,height:bool,edge:impl FnMut(Cell,Cell)->bool,penalty:impl FnMut(Cell)->u32)->Option<Cell>{
+    next_any(start,&[goal],height,edge,penalty).map(|(step,_)|step)
+}
+pub fn next_any(start:Cell,goals:&[Cell],height:bool,mut edge:impl FnMut(Cell,Cell)->bool,mut penalty:impl FnMut(Cell)->u32)->Option<(Cell,Cell)>{
+    let goals:BTreeSet<_>=goals.iter().take(24).copied().filter(|&g|g!=start&&dist(start,g)<=14&&g[0].abs_diff(start[0])<=6&&g[2].abs_diff(start[2])<=6&&g[1].abs_diff(start[1])<=if height{2}else{0}).collect();
+    if goals.is_empty(){return None;}
+    let heuristic=|c:Cell|->u32{goals.iter().map(|g|{let horizontal=u64::from(c[0].abs_diff(g[0]))+u64::from(c[2].abs_diff(g[2]));(horizontal.max(u64::from(c[1].abs_diff(g[1])))*10).min(u64::from(u32::MAX)) as u32}).min().unwrap_or(0)};
     let mut queue=BinaryHeap::from([Reverse((heuristic(start),0,start))]);
     let mut best=BTreeMap::from([(start,(0u32,start))]);
     let mut queried=BTreeMap::new();
     let mut remaining=BUDGET;
     while let Some(Reverse((_,cost,p)))=queue.pop(){
         let (known,first)=best[&p];if cost!=known{continue;}
-        if p==goal{return Some(first);}
+        if goals.contains(&p){return Some((first,p));}
         for [dx,dz] in [[1,0],[-1,0],[0,1],[0,-1]]{
             for dy in [0,1,-1].into_iter().take(if height{3}else{1}){
                 let (Some(x),Some(y),Some(z))=(p[0].checked_add(dx),p[1].checked_add(dy),p[2].checked_add(dz))else{continue;};
@@ -28,7 +32,7 @@ pub fn next(start:Cell,goal:Cell,height:bool,mut edge:impl FnMut(Cell,Cell)->boo
                 let c=cost.saturating_add(10+if dy!=0{4}else{0}).saturating_add(surcharge);
                 if best.get(&n).is_some_and(|(old,_)|*old<=c){continue;}
                 let allowed=if let Some(v)=queried.get(&(p,n)){*v}else{
-                    if remaining==0{return None;}remaining-=1;
+                    if remaining==0{continue;}remaining-=1;
                     let v=edge(p,n);queried.insert((p,n),v);v
                 };
                 if !allowed{continue;}
@@ -52,13 +56,16 @@ impl Navigator{
     pub fn accepted(&mut self,at:Cell){if let Some(a)=&mut self.active{if a.cell==at{a.accepted=true;}}}
     pub fn can_retry(&self)->bool{self.failures<4}
     pub fn plan(&mut self,at:[f64;3],goal:Cell,now:u64,edge:impl FnMut(Cell,Cell)->bool)->Option<Step>{self.plan_height(at,goal,now,false,edge)}
-    pub fn plan_height(&mut self,at:[f64;3],goal:Cell,now:u64,height:bool,mut edge:impl FnMut(Cell,Cell)->bool)->Option<Step>{
+    pub fn plan_height(&mut self,at:[f64;3],goal:Cell,now:u64,height:bool,edge:impl FnMut(Cell,Cell)->bool)->Option<Step>{
+        self.plan_to_any(at,&[goal],now,height,edge)
+    }
+    pub fn plan_to_any(&mut self,at:[f64;3],goals:&[Cell],now:u64,height:bool,mut edge:impl FnMut(Cell,Cell)->bool)->Option<Step>{
         let start=cell(at)?;
         if self.last_time.is_some_and(|t|now<t){self.active=None;return None;}
         self.last_time=Some(now);self.blocked.retain(|_,t|now<*t);
         if !self.can_retry(){return None;}
         if let Some(mut a)=self.active.take(){
-            if a.cell!=start&&a.goal==goal&&near_height(start,a.cell,height)&&edge(start,a.cell){
+            if a.cell!=start&&goals.iter().take(24).any(|g|*g==a.goal)&&near_height(start,a.cell,height)&&edge(start,a.cell){
                 let d=gap(at,center(a.cell));
                 if d+0.08<a.best{a.best=d;a.last_progress=now;}
                 if now.saturating_sub(a.last_progress)<1_200{
@@ -68,7 +75,7 @@ impl Navigator{
             }
         }
         if !self.can_retry(){return None;}
-        let c=next(start,goal,height,edge,|p|if self.blocked.contains_key(&p){u32::MAX}else if self.visited.contains(&p){4}else{0})?;
+        let (c,goal)=next_any(start,goals,height,edge,|p|if self.blocked.contains_key(&p){u32::MAX}else if self.visited.contains(&p){4}else{0})?;
         self.active=Some(Active{cell:c,goal,best:gap(at,center(c)),last_progress:now,accepted:false});
         Some(Step{cell:c,issue:true})
     }
@@ -76,6 +83,19 @@ impl Navigator{
 #[cfg(test)]mod tests{
  use super::*;
  fn flat(_:Cell,to:Cell)->bool{to[1]==0&&to[0]>=0&&to[0]<=3&&to[2]>=0&&to[2]<=1}
+ #[test]fn multiple_goals_choose_reachable_alternative(){
+    assert_eq!(next_any([0;3],&[[1,0,0],[0,0,2]],false,|_,p|p[0]==0&&p[1]==0&&p[2]>=0,|_|0),Some(([0,0,1],[0,0,2])));
+ }
+ #[test]fn candidate_order_preserves_accepted_path(){
+    let mut n=Navigator::default();
+    let a=n.plan_to_any([0.5,0.,0.5],&[[3,0,0],[3,0,1]],0,false,flat).unwrap();
+    n.accepted(a.cell);
+    assert_eq!(n.plan_to_any([0.6,0.,0.5],&[[3,0,1],[3,0,0]],100,false,flat),Some(Step{cell:a.cell,issue:false}));
+ }
+ #[test]fn candidate_budget_shared(){
+    let mut n=0;let goals=[[6,2,6],[6,2,-6],[-6,2,6],[-6,2,-6]];
+    let _=next_any([0;3],&goals,true,|_,_|{n+=1;true},|_|0);assert!(n<=BUDGET);
+ }
  #[test]fn direct(){assert_eq!(next([0;3],[3,0,0],false,flat,|_|0),Some([1,0,0]));}
  #[test]fn avoidance(){assert_eq!(next([0;3],[3,0,0],false,flat,|p|if p==[1,0,0]{u32::MAX}else{0}),Some([0,0,1]));}
  #[test]fn higher_cost_chooses_detour(){assert_eq!(next([0;3],[3,0,0],false,flat,|p|if p==[1,0,0]{100}else{0}),Some([0,0,1]));}
