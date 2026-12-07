@@ -32,21 +32,28 @@ fn boundary(text: &str, start: usize, end: usize) -> bool {
     }
     true
 }
-/// None means no addressed player message: do not persist, interpret or respond.
-/// A second valid mention is treated conservatively as ambiguous.
-pub fn parse(raw: &str) -> Option<Intent> {
+/// Filtro de endereçamento compartilhado com MIRA Language v2.
+/// None: mensagem não endereçada (não persistir, interpretar nem responder).
+/// Some(Err(())): mais de uma menção válida (ambíguo).
+/// Some(Ok(corpo)): texto sem a menção, espaços normalizados, minúsculo.
+pub fn addressed_body(raw: &str) -> Option<Result<String, ()>> {
     if raw.len() > MAX_CHAT_BYTES || raw.trim_start().starts_with('/') { return None; }
     let mut addressed = raw.match_indices(MENTION)
         .filter(|(i, m)| boundary(raw, *i, *i + m.len()));
     let (start, _) = addressed.next()?;
-    if addressed.next().is_some() { return Some(Intent::Clarify); }
+    if addressed.next().is_some() { return Some(Err(())); }
     let end = start + MENTION.len();
     // Strip separators at the mention boundary, not negations or internal clauses.
     fn edge(s: &str) -> &str {
         s.trim_matches(|c: char| c.is_whitespace() || matches!(c, ',' | '.' | '!' | '?' | ':' | ';'))
     }
     let body = format!("{} {}", edge(&raw[..start]), edge(&raw[end..]));
-    let normalized = body.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    Some(Ok(body.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()))
+}
+/// None means no addressed player message: do not persist, interpret or respond.
+/// A second valid mention is treated conservatively as ambiguous.
+pub fn parse(raw: &str) -> Option<Intent> {
+    let normalized = match addressed_body(raw)? { Ok(b) => b, Err(()) => return Some(Intent::Clarify) };
     let words = normalized.as_str();
     let words = words.strip_prefix("por favor, ").or_else(|| words.strip_prefix("por favor ")).unwrap_or(words);
     let words = words.strip_suffix(", por favor").or_else(|| words.strip_suffix(" por favor")).unwrap_or(words);

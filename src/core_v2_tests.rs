@@ -4,3 +4,5 @@
 #[path = "skills/mod.rs"] mod skills;
 #[path = "mind/mod.rs"] mod mind;
 #[path = "memory/mod.rs"] mod memory;
+#[path = "dialogue.rs"] mod dialogue;
+#[path = "language/mod.rs"] mod language;
