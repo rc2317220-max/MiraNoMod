@@ -189,10 +189,5 @@ Próximo item concreto: F00 — localizar e completar arquivos R08 faltantes, co
 - Identidade UUID vinculada somente no tick de evento de dano; IDs de rede reutilizados não autorizam contra-ataque. Ameaça oculta impede retomar seguimento/trabalho; último ponto visto vale até 40 ticks exclusivamente para retirada, nunca para ataque. Sem PvP confirmado.
 - Seguimento e fuga usam candidatos observados, A* com orçamento compartilhado, penalidades e revalidação do próximo passo, persistência de progresso, bloqueio temporário de tentativas. Não existe recuperação de natação, lava profunda ou obstáculos sem rota observável; o mob não é teleportado.
 - Mineração evita caminhos que sobem acima do bloco alvo e invalidam a própria autorização de quebra.
-- Testes de regressão escritos; não compilados nem executados. Codespace usado para ler o estado e consultar a árvore do SDK fixado; validação in-game pendente.
-
-## R14 — logística de recipientes e revisão de perigo
-- Pedidos @Mira para examinar baú simples ou barril, retirar/guardar de 1 a 64 unidades de sete materiais comuns. Primeiro raio do proprietário no chat; valida UUID do corpo, identidade residente, estado, alcance, lock, loot pendente, usuários e espaço acima de baú. Capacidade nativa de 27 slots com backing confirmado.
-- Plano exato, transação única entre mochila persistente e recipiente real, leitura de ambos antes/depois e recibo posterior. Sem variantes personalizadas ou retry de efeito incerto.
-- Preserva primeiro dano antes da amostragem inicial; alteração do objetivo de movimento exige situação estabilizada. Corrige descrição da amostragem de cinco ticks.
-- Limites: local, dono presente, alcance imediato, sem menu visual, baú duplo ou transporte remoto. Pães/carne podem ser transportados, não consumidos: SDK documenta que uso iniciado por mob não termina automaticamente. Testes escritos, não compilados/executados.
+- Validação local 2026-12-07: rustc 1.99.1, scripts/test-core.sh aprovado (core 51 + diálogo/construção 153 + recursos 13 + ...). Nenhuma compilação SDK ARM64 ou teste in-game.
+- Próximo item concreto: F04/TASK-01 — primeira coleta física completa (receber ferramenta, coletar 15, entregar exatamente), com validação in-game pendente.
