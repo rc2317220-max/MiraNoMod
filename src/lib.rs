@@ -261,8 +261,9 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
     let Some((o,_))=perception::observe(host,e,l) else{return "Mira: Não consegui verificar se estou em segurança.".into();};
     match brain::decide_request(req,true,&o){
         Decision::Accept(m)=>{
+            if agent.work_issued(e)||agent.pack.pending_for(e){return "Mira: Preciso confirmar a operação atual antes de mudar meu objetivo de movimento.".into();}
             if !set_mode(host,e,m){return "Mira: Não consegui registrar essa mudança com segurança.".into();}
-            if !agent.work_issued(e){agent.cancel_work(host,e);}
+            agent.cancel_work(host,e);
             match m{
                 Mode::Stay=>"Mira: Vou ficar por aqui, enquanto for seguro.",
                 Mode::Follow=>"Mira: Vou tentar acompanhá-lo quando for seguro.",
@@ -339,7 +340,7 @@ impl MiraMod {
         let Some(job)=building::Job::start(host,p,e,mark,now)else{return "Mira: Não consegui iniciar a construção neste mundo.".into();};
         let mut g=self.building.lock().unwrap_or_else(|e|e.into_inner());
         if g.is_some(){return "Mira: Já existe uma construção ativa.".into();}
-        *g=Some(job);"Mira: Vou verificar todo o volume marcado, os materiais e as faces de apoio antes de colocar qualquer bloco.".into()
+        *g=Some(job);"Mira: Vou verificar o volume marcado, os materiais e as faces de apoio. Se faltarem tábuas, tentarei fabricá-las com os troncos comuns que já possuo.".into()
     }
     fn building_active(&self,e:EntityRef)->bool{self.building.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e)}
     fn mining_active(&self,e:EntityRef)->bool{self.mining.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e)}
@@ -407,17 +408,17 @@ impl MiraMod {
                 w.as_ref().filter(|j|j.body==e&&j.player==p).map_or("Mira: Não tenho uma tarefa ativa.".into(),|j|format!("Mira: {}",j.status()))
             },
             work::Request::Cancel=>{
-                if self.work_issued(e){return "Mira: Uma ação já foi iniciada. Preciso verificar o resultado antes de cancelar.".into();}
+                if self.work_issued(e)||self.pack.pending_for(e){return "Mira: Uma ação já foi iniciada. Preciso verificar o resultado antes de cancelar.".into();}
                 if self.cancel_work(host,e){"Mira: Cancelei a tarefa.".into()}else{"Mira: Não há tarefa ativa.".into()}
             },
             work::Request::Mine(kind,count)=>{
                 if self.has_work(e)||!self.ready_for_work(host,e){return "Mira: Preciso terminar minha tarefa e confirmar condições seguras.".into();}
                 let Some(j)=mining::Job::start(host,p,e,kind,count,self.clock_ms())else{
-                    return "Mira: Não encontrei um bloco visível e adequado, uma ferramenta correta ou autorização de mineração neste mundo local. Preciso de uma picareta para pedra; para carvalho, mão vazia ou machado.".into();
+                    return "Mira: Não encontrei um bloco visível e adequado ou autorização de mineração neste mundo local.".into();
                 };
                 let mut g=self.mining.lock().unwrap_or_else(|e|e.into_inner());
                 if g.is_some(){return "Mira: Já tenho uma mineração ativa.".into();}
-                *g=Some(j);format!("Mira: Vou tentar minerar {count} {} visíveis e guardar os drops reais. Esta habilidade é experimental.",kind.label())
+                *g=Some(j);format!("Mira: Vou tentar minerar {count} {} visíveis. Vou verificar e preparar minhas ferramentas se necessário e guardar os drops reais. Esta habilidade é experimental.",kind.label())
             },
             work::Request::Collect(kind)=>{
                 if self.mining_active(e)||self.building_active(e){return "Mira: Já tenho uma tarefa física ativa.".into();}
@@ -524,7 +525,10 @@ impl MiraMod {
         };
         if let (Some(p),Some(line))=(player,alert){self.private_reply(host,p,e,&format!("Mira: {line}"),voice::Tone::Alert);}
         // Active mining has its own per-tick executor; do not overwrite its path.
-        if safe&&(self.mining_active(e)||self.building_active(e)){return;}
+        if safe&&(self.mining_active(e)||self.building_active(e)){
+            if settling{let _=mob.stop(host);}
+            return;
+        }
         if !should_plan{return;}
         if self.advance_work(host,e,mob,safe,settling){return;}
         match execution {

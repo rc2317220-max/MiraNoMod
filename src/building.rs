@@ -6,7 +6,7 @@ use crate::construction::{Design,Material,Placement,Pos};
 #[cfg(not(mira_legacy_sdk_check))]
 mod native{
     use super::*;
-    use crate::{construction::{self,Blueprint,Project,Snapshot,Observation,Cell,Next},navigation,pack::{Inventory,BuildReceipt},mining};
+    use crate::{construction::{self,Blueprint,Project,Snapshot,Observation,Cell,Next},navigation,pack::{Inventory,BuildReceipt,PreparationReceipt},mining};
     use std::collections::{BTreeMap,BTreeSet};
     pub struct Anchor{level:LevelRef,body:u128,player:PlayerRef,ground:Pos,state:BlockState,origin:Pos}
     pub struct Mark{anchor:Anchor,design:Design,deadline:u64}
@@ -15,6 +15,7 @@ mod native{
         uuid:u128,blueprint:Blueprint,project:Project,material:Material,
         survey:Vec<Pos>,cursor:usize,snapshot:Snapshot,built:BTreeSet<Pos>,
         receipt:Option<(Placement,BuildReceipt)>,nav:navigation::Navigator,deadline:u64,
+        preparation:Option<PreparationReceipt>,supplied:bool,paused:bool,
     }
     fn center(p:Pos)->[f64;3]{p.map(|x|f64::from(x)+0.5)}
     fn foot(p:[f64;3])->Option<Pos>{
@@ -115,10 +116,10 @@ mod native{
             if survey.len()>1400{return None;}
             Some(Self{body:e,player:p,level,uuid,blueprint,project:Project::default(),material:mark.design.material,
                 survey,cursor:0,snapshot:Snapshot::default(),built:BTreeSet::new(),receipt:None,
-                nav:navigation::Navigator::default(),deadline:now.saturating_add(600_000)})
+                nav:navigation::Navigator::default(),deadline:now.saturating_add(600_000),preparation:None,supplied:false,paused:false})
         }
-        pub fn status(&self)->String{format!("Construção: {}/{} blocos colocados e confirmados. {}",self.built.len(),self.blueprint.blocks.len(),if self.issued(){"Verificando a última colocação."}else{"Verificando terreno, apoio, estoque e caminho."})}
-        pub fn issued(&self)->bool{self.receipt.is_some()}
+        pub fn status(&self)->String{format!("Construção: {}/{} blocos colocados e confirmados. {}",self.built.len(),self.blueprint.blocks.len(),if self.receipt.is_some(){"Verificando a última colocação."}else if self.preparation.is_some(){"Verificando materiais fabricados."}else if self.paused{"Pausada por segurança."}else{"Verificando terreno, apoio, estoque e caminho."})}
+        pub fn issued(&self)->bool{self.receipt.is_some()||self.preparation.is_some()}
         pub fn expired(&self,now:u64)->bool{now>=self.deadline}
         fn finish(&self,why:&str)->Option<String>{Some(format!("Mira: {why} {} de {} blocos do projeto foram colocados e confirmados.",self.built.len(),self.blueprint.blocks.len()))}
         fn scan(&mut self,host:&dyn Host,tick:u64)->Result<bool,String>{
@@ -188,6 +189,13 @@ mod native{
             None
         }
         pub fn tick(&mut self,host:&mut dyn ServerHost,pack:&Inventory,mob:MobRef,now:u64,safe:bool)->Option<String>{
+            if let Some(receipt)=&self.preparation{
+                match pack.verify_preparation(host,receipt,now){
+                    None if !self.expired(now)=>return None,
+                    Some(true)=>{self.preparation=None;self.cursor=0;}
+                    _=>return self.finish("Não consegui confirmar os materiais preparados. Confira a mochila; não repetirei a operação."),
+                }
+            }
             if let Some((placement,receipt))=&self.receipt{
                 match pack.verify_build(host,receipt){
                     None if !self.expired(now)=>return None,
@@ -201,8 +209,15 @@ mod native{
                     _=>return self.finish("Não consegui confirmar a última colocação. Não vou repeti-la."),
                 }
             }
-            if !safe||self.expired(now)||self.body.uuid(host)!=Some(self.uuid)||!mining::authorized(host,self.player,self.body,self.level)
-                ||!mining::local_rules(host,self.level){return self.finish("Interrompi a construção por segurança, prazo ou autorização.");}
+            if self.expired(now)||self.body.uuid(host)!=Some(self.uuid)||self.body.level(host)!=Some(self.level)
+                ||host.player(self.player.uuid())!=Some(self.player)||self.player.entity().level(host)!=Some(self.level)
+                ||!mining::local_rules(host,self.level){return self.finish("Interrompi a construção por prazo, identidade ou autorização.");}
+            if !safe{
+                self.paused=true;self.cursor=0;self.nav=navigation::Navigator::default();
+                return None;
+            }
+            self.paused=false;
+            if !mining::authorized(host,self.player,self.body,self.level){return self.finish("As condições de trabalho ou a autorização mudaram.");}
             let Some(tick)=self.level.game_time(host).and_then(|t|u64::try_from(t).ok())else{return self.finish("Tempo do mundo indisponível.");};
             match self.scan(host,tick){Ok(false)=>return None,Err(line)=>return self.finish(&line),Ok(true)=>{}}
             let Some(pos)=self.body.position(host)else{return self.finish("Minha posição não pôde ser confirmada.");};
@@ -228,6 +243,13 @@ mod native{
                         let [x,y,z]=step.cell;let at=[f64::from(x)+0.5,f64::from(y),f64::from(z)+0.5];
                         if mob.move_to_path(host,vec![PathNode::new(at)],0.85).is_ok(){self.nav.accepted(step.cell);}
                         else{self.nav.rejected(step.cell,now);if !self.nav.can_retry(){return self.finish("Esgotei as tentativas de navegação.");}}
+                    }
+                }
+                Next::Need(Material::Oak,n) if !self.supplied=>{
+                    let _=mob.stop(host);
+                    match pack.prepare_build_stock(host,self.player,self.body,self.level,n,now){
+                        Ok(receipt)=>{self.preparation=Some(receipt);self.supplied=true;}
+                        Err(line)=>return self.finish(&line),
                     }
                 }
                 Next::Need(_,n)=>return self.finish(&format!("Ainda faltam {n} blocos simples na mochila ou mão secundária.")),

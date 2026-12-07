@@ -71,6 +71,23 @@ pub fn ensure(stock:&Stock,goals:&[(P,u32)],station:bool)->Result<Vec<Step>,Erro
     }
     solve(stock,&req,station)
 }
+/// Construction consumes whole blocks; vanilla planks arrive in groups of four.
+/// Split the deficit into legal recipe batches, keeping surplus in storage.
+/// Only admit the entire plan when the necessary plain logs are already owned.
+pub fn supply_planks(missing:u32,plain_logs:u32)->Result<Vec<Step>,Error>{
+    if missing==0{return Ok(Vec::new());}
+    let logs=missing.checked_add(3).ok_or(Error::Overflow)?/4;
+    if logs>plain_logs{return Err(Error::Missing);}
+    let mut left=logs.checked_mul(4).ok_or(Error::Overflow)?;
+    let mut steps=Vec::new();
+    while left>0{
+        if steps.len()>=MAX_STEPS{return Err(Error::Budget);}
+        let count=left.min(64);
+        steps.push(Step{product:P::Planks,count});
+        left-=count;
+    }
+    Ok(steps)
+}
 pub fn kit(stone:bool)->[P;3]{
     if stone{[P::StonePick,P::StoneAxe,P::StoneShovel]}else{[P::WoodPick,P::WoodAxe,P::WoodShovel]}
 }
@@ -89,6 +106,18 @@ mod tests{
             *s.entry(product_key(step.product)).or_default()+=step.count;
         }
         s
+    }
+    #[test]fn construction_supply_conserves_logs_and_rounds_up(){
+        for n in 0..=418{
+            let logs=(n+3)/4;
+            let plan=supply_planks(n,logs).unwrap();
+            let end=simulate(stock(&[("minecraft:oak_log",logs)]),&plan,false);
+            assert_eq!(end[&LOG],0);
+            assert_eq!(end.get(&product_key(P::Planks)).copied().unwrap_or(0),logs*4);
+            if logs>0{assert_eq!(supply_planks(n,logs-1),Err(Error::Missing));}
+        }
+        assert_eq!(supply_planks(u32::MAX,u32::MAX),Err(Error::Overflow));
+        assert_eq!(supply_planks(1537,500),Err(Error::Budget));
     }
     #[test]fn wood_pick_from_raw_logs(){
         let s=stock(&[("minecraft:oak_log",2)]);

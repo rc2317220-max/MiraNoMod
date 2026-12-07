@@ -16,6 +16,25 @@ impl MineKind{
         _=>false
     }}
 }
+/// Prefer a tool already carried over spending resources on a new one.
+/// Gold is deliberately ranked below wood for sustained work.
+pub fn tool_priority(kind:MineKind,id:&str)->Option<u8>{
+    if !kind.tool(Some(id)){return None;}
+    let (tier,_)=id.strip_prefix("minecraft:")?.split_once('_')?;
+    Some(match tier{"netherite"=>6,"diamond"=>5,"iron"=>4,"stone"=>3,"wooden"=>2,"golden"=>1,_=>return None})
+}
+/// Failed approaches or changed, unissued targets may be replaced. Never retry
+/// a target whose irreversible operation has an unknown result.
+#[derive(Default,Debug)]
+pub struct Alternatives{rejected:std::collections::BTreeSet<Cell>}
+impl Alternatives{
+    pub const LIMIT:usize=8;
+    pub fn contains(&self,cell:Cell)->bool{self.rejected.contains(&cell)}
+    pub fn reject(&mut self,cell:Cell)->bool{
+        if self.rejected.len()>=Self::LIMIT{return false;}
+        self.rejected.insert(cell)
+    }
+}
 /// Mob work model, not a player destroy_progress hook: deliberately no
 /// efficiency, haste or airborne boost. Reject unknown hardness and tool speed.
 pub fn mob_dig_fraction(hardness:f32,speed:f32)->Option<f32>{
@@ -110,6 +129,17 @@ impl Dig{
 #[cfg(test)]mod tests{
  use super::*;
  fn f(now:u64,d:f64)->Facts{Facts{now,authorized:true,safe:true,target_same:true,in_reach:d<=1.,route:true,distance:d}}
+ #[test]fn mining_tool_order(){
+     assert!(tool_priority(MineKind::Stone,"minecraft:iron_pickaxe")>tool_priority(MineKind::Stone,"minecraft:wooden_pickaxe"));
+     assert_eq!(tool_priority(MineKind::Stone,"minecraft:diamond_axe"),None);
+     assert_eq!(tool_priority(MineKind::Wood,"mod:diamond_axe"),None);
+     assert!(tool_priority(MineKind::Wood,"minecraft:stone_axe")>tool_priority(MineKind::Wood,"minecraft:golden_axe"));
+ }
+ #[test]fn alternatives_are_bounded_and_unique(){
+     let mut a=Alternatives::default();
+     for x in 0..Alternatives::LIMIT{assert!(a.reject([x as i32,0,0]));assert!(a.contains([x as i32,0,0]));}
+     assert!(!a.reject([20,0,0]));assert!(!a.contains([20,0,0]));
+ }
  #[test]fn natural_requests(){assert_eq!(parse("pegue as tábuas que joguei no chão"),Some(Request::Collect(Material::Oak)));assert_eq!(parse("pegue as tábuas do baú"),None);assert_eq!(parse("não pegue as tábuas que joguei no chão"),None);}
  #[test]fn approach_then_receipt(){let mut j=Job::new(0);assert_eq!(j.step(f(0,5.)),Decision::Navigate);assert_eq!(j.step(f(500,2.)),Decision::Navigate);assert_eq!(j.step(f(1000,0.8)),Decision::Collect);assert_eq!(j.step(f(1100,0.8)),Decision::Wait);j.receipt(true,true,true);assert_eq!(j.step(f(1200,0.8)),Decision::Done);}
  #[test]fn uncertain_never_retries(){let mut j=Job::new(0);j.step(f(0,0.));j.receipt(true,false,true);assert_eq!(j.state,State::Uncertain);assert_eq!(j.step(f(20,0.)),Decision::Wait);}
