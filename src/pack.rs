@@ -26,7 +26,7 @@ mod native {
     pub struct Inventory{key:Mutex<Option<Key>>,pending:Mutex<Option<Receipt>>}
     struct Receipt{player:PlayerRef,body:EntityRef,uuid:u128,level:LevelRef,tick:i64,deadline:u64,
         after:Contents,resource:ItemResource,expected:Destination,line:String}
-    enum Destination{Hand(u32),MainHand(u32),PlayerSlot{slot:usize,count:u32},StorageOnly}
+    enum Destination{Hand(u32),MainHand(u32),PlayerSlot{slot:usize,count:u32},StorageOnly,Container{anchor:crate::storage::Anchor,after:Vec<Option<ItemStack>>}}
     /// Owned by the active physical job, not the dialogue receipt queue.
     /// This prevents the next phase from starting merely because a string was returned.
     pub struct PreparationReceipt(Receipt);
@@ -125,6 +125,79 @@ mod native {
             let key=self.key()?;let stored=read(&key,host,e)?;
             stored.values().filter(|(r,_)|is_log(host,r)&&Self::default_components(host,r))
                 .try_fold(0u32,|n,(_,count)|n.checked_add(*count))
+        }
+        pub fn storage_request(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,request:crate::storage_contract::Request,anchor:Option<&crate::storage::Anchor>,now:u64)->String{
+            use crate::storage_contract::{Action,Kind,Slot,changes};
+            let Some(a)=anchor.filter(|a|a.kind==request.container)else{return "Mira: Recipiente não confirmado.".into();};
+            if !authorized(host,p,e)||!a.valid(host,p,e){return "Mira: O recipiente, a distância ou a autorização mudou.".into();}
+            if self.pending.lock().unwrap_or_else(|e|e.into_inner()).is_some(){return "Mira: Ainda estou verificando uma transferência.".into();}
+            let Some(chest)=a.snapshot(host)else{return "Mira: Não consegui ler todos os espaços do recipiente.".into();};
+            if request.action==Action::Inspect{
+                let mut totals=[0u32;7];let mut other=0;
+                for s in chest.iter().flatten(){
+                    if s.same_components(&ItemStack::of(s.item())){
+                        if let Some(i)=Kind::ALL.iter().position(|k|s.item().id(host)==Some(k.id())){totals[i]+=s.count();continue;}
+                    }
+                    other+=s.count();
+                }
+                let mut lines=Vec::new();
+                for (i,k) in Kind::ALL.iter().enumerate(){if totals[i]>0{lines.push(format!("{} {}",totals[i],k.label()));}}
+                if other>0{lines.push(format!("{other} outros itens ou variantes"));}
+                return format!("Mira: {}: {}/27 espaços ocupados. {}.",a.kind.label(),chest.iter().flatten().count(),if lines.is_empty(){"Vazio".into()}else{lines.join(", ")});
+            }
+            let (kind,n,take)=match request.action{Action::Withdraw(k,n)=>(k,n,true),Action::Deposit(k,n)=>(k,n,false),Action::Inspect=>unreachable!()};
+            if !(1..=64).contains(&n){return "Mira: Quantidade fora do limite.".into();}
+            let Some(key)=self.key()else{return "Mira: Mochila indisponível.".into();};
+            let Some(before)=read(&key,host,e)else{return "Mira: Não consegui ler a mochila.".into();};
+            let Some(uuid)=e.uuid(host)else{return "Mira: Identidade indisponível.".into();};
+            let Some(tick)=a.level.game_time(host)else{return "Mira: Tempo indisponível.".into();};
+            let resource=if take{
+                chest.iter().flatten().find(|s|s.item().id(host)==Some(kind.id())&&s.same_components(&ItemStack::of(s.item()))).map(ItemResource::of)
+            }else{
+                before.values().find(|(r,_)|item_is(host,r,kind.id())&&Self::default_components(host,r)).map(|(r,_)|r.clone())
+            };
+            let Some(resource)=resource else{return format!("Mira: Não encontrei {} comuns na origem.",kind.label());};
+            let slots=AttachedItems::new(&key,Holder::Entity(e.id()),SLOTS,64,|_|true);
+            let Some((after,pack_moves))=(if take{deposit(host,&slots,&before,&resource,n)}else{withdraw(&before,&resource,n)})
+                else{return "Mira: A mochila não tem estoque ou espaço suficiente.".into();};
+            let Some(handler)=a.handler(host)else{return "Mira: A capacidade nativa do recipiente mudou.".into();};
+            let layout:Vec<_>=chest.iter().enumerate().map(|(i,s)|match s{
+                None=>Slot::Empty{capacity:handler.capacity(host,i,Some(&resource)).min(64)},
+                Some(s) if ItemResource::of(s)==resource=>Slot::Matching{count:s.count(),capacity:handler.capacity(host,i,Some(&resource)).min(64)},
+                _=>Slot::Other,
+            }).collect();
+            let Some(chest_moves)=changes(&layout,n,take)else{return "Mira: O recipiente não tem quantidade ou espaço suficiente.".into();};
+            let mut chest_after=chest.clone();
+            for &(i,c) in &chest_moves{
+                let have=chest[i].as_ref().map_or(0,|s|s.count());
+                let Some(next)=(if take{have.checked_sub(c)}else{have.checked_add(c)})else{return "Mira: Contagem inválida.".into();};
+                chest_after[i]=if next==0{None}else{
+                    let Some(s)=resource.to_stack(next)else{return "Mira: Pilha inválida.".into();};Some(s)
+                };
+            }
+            let result=host.transaction(|host,tx|->Result<(),()>{
+                if !authorized(host,p,e)||e.uuid(host)!=Some(uuid)||!a.valid(host,p,e)
+                    ||read(&key,host,e).as_ref()!=Some(&before)
+                    ||!a.snapshot(host).is_some_and(|s|crate::storage::same(&s,&chest)){return Err(());}
+                let h=a.handler(host).ok_or(())?;
+                if take{
+                    for &(i,c) in &chest_moves{if h.extract_at(host,tx,i,&resource,c).map_err(|_|())?!=c{return Err(());}}
+                    for &(i,c) in &pack_moves{if slots.insert_at(host,tx,i,&resource,c).map_err(|_|())?!=c{return Err(());}}
+                }else{
+                    for &(i,c) in &pack_moves{if slots.extract_at(host,tx,i,&resource,c).map_err(|_|())?!=c{return Err(());}}
+                    for &(i,c) in &chest_moves{if h.insert_at(host,tx,i,&resource,c).map_err(|_|())?!=c{return Err(());}}
+                }
+                if read(&key,host,e).as_ref()!=Some(&after)
+                    ||!a.snapshot(host).is_some_and(|s|crate::storage::same(&s,&chest_after)){return Err(());}
+                Ok(())
+            });
+            if result.is_err(){return "Mira: Transferência recusada. Confira os itens; não vou repetir uma operação incerta.".into();}
+            let line=format!("Mira: {} {n} {} {} {}.",if take{"Retirei"}else{"Guardei"},kind.label(),if take{"do"}else{"no"},a.kind.label());
+            *self.pending.lock().unwrap_or_else(|e|e.into_inner())=Some(Receipt{
+                player:p,body:e,uuid,level:a.level,tick,deadline:now.saturating_add(5000),after,resource,
+                expected:Destination::Container{anchor:a.clone(),after:chest_after},line
+            });
+            "Mira: Estou conferindo a transferência nos dois inventários.".into()
         }
         pub fn request(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,request:PackRequest,offer:Option<&StockOffer>,now:u64)->String{
             if !authorized(host,p,e){return "Mira: Só posso usar a mochila experimental perto do anfitrião, em sobrevivência e em segurança.".into();}
@@ -720,13 +793,14 @@ mod native {
             r.level==level&&tick>r.tick&&r.body.uuid(host)==Some(r.uuid)&&r.body.level(host)==Some(level)
                 &&super::super::body::registered(host,r.body)
                 &&self.key().is_some_and(|k|read(&k,host,r.body).as_ref()==Some(&r.after))
-                &&match r.expected{
-                    Destination::Hand(n)=>exact_place(host,&hand(r.body),&r.resource,n),
-                    Destination::MainHand(n)=>exact_place(host,&main_hand(r.body),&r.resource,n),
+                &&match &r.expected{
+                    Destination::Hand(n)=>exact_place(host,&hand(r.body),&r.resource,*n),
+                    Destination::MainHand(n)=>exact_place(host,&main_hand(r.body),&r.resource,*n),
                     Destination::StorageOnly=>true,
+                    Destination::Container{anchor,after}=>anchor.snapshot(host).is_some_and(|s|crate::storage::same(&s,after)),
                     Destination::PlayerSlot{slot,count}=>host.player(r.player.uuid())==Some(r.player)
                         &&r.player.entity().level(host)==Some(level)
-                        &&exact_place(host,&ItemPlace::PlayerSlot{player:r.player.uuid(),slot:slot as i32},&r.resource,count),
+                        &&exact_place(host,&ItemPlace::PlayerSlot{player:r.player.uuid(),slot:*slot as i32},&r.resource,*count),
                 }
         }
     }
@@ -743,6 +817,7 @@ impl Inventory{
     pub fn reset(&self){}
     pub fn total_stock(&self,host:&mut dyn ServerHost,e:EntityRef,kind:crate::construction::Material)->Option<u32>{crate::handover::stock(host,e,kind)}
     pub fn plain_logs(&self,_:&mut dyn ServerHost,_:EntityRef)->Option<u32>{None}
+    pub fn storage_request(&self,_:&mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:crate::storage_contract::Request,_:Option<&crate::storage::Anchor>,_:u64)->String{"Mira: Recipientes indisponíveis neste SDK legado.".into()}
     pub fn request(&self,_:&mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:PackRequest,_:Option<&StockOffer>,_:u64)->String{
         "Mira: Inventário persistente indisponível neste SDK legado.".into()
     }

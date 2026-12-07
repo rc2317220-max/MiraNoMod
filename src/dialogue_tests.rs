@@ -1,5 +1,6 @@
 #[path="construction.rs"] mod construction;
 #[path="dialogue.rs"] mod dialogue;
+#[path="storage_contract.rs"] mod storage_contract;
 #[path="materials.rs"] mod materials;
 #[path="handover_contract.rs"] mod handover_contract;
 #[path="work.rs"] mod work;

@@ -27,6 +27,8 @@ mod pickup;
 mod mining;
 mod building;
 mod pack;
+mod storage;
+mod storage_contract;
 use brain::{Mode,Intent,Threat,Request,Decision};
 use mod_api::*;
 use std::{collections::HashMap, sync::Mutex, ops::ControlFlow, time::{Duration, Instant}};
@@ -77,6 +79,7 @@ struct PendingDialogue{
     ticket:Option<handover::Ticket>,
     stock_offer:Option<pack::StockOffer>,
     anchor:Option<building::Anchor>,
+    container:Option<storage::Anchor>,
 }
 impl Default for MiraMod{
     fn default()->Self{
@@ -159,7 +162,7 @@ fn safe_ground(host:&dyn Host,level:LevelRef,pos:[i32;3])->bool{
 }
 /// Initial dialogue supports only already-integrated modes on a nearby, owned
 /// body. Unknown/ambiguous requests cannot execute physical skills.
-fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:dialogue::Intent,ticket:Option<&handover::Ticket>,stock_offer:Option<&pack::StockOffer>,anchor:Option<&building::Anchor>)->String{
+fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:dialogue::Intent,ticket:Option<&handover::Ticket>,stock_offer:Option<&pack::StockOffer>,anchor:Option<&building::Anchor>,container:Option<&storage::Anchor>)->String{
     use dialogue::Intent as D;
     let Some(e)=nearby_owned(host,p,6.) else {
         return "Sistema Mira: nenhum corpo vinculado disponível por perto.".into();
@@ -170,6 +173,10 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
         D::Work(request)=>return agent.request_work(host,p,e,request),
         D::MarkBuild=>return agent.mark_build(host,p,e,anchor),
         D::ExecuteBuild|D::ExecuteBuildWithGather=>return agent.begin_build(host,p,e,intent==D::ExecuteBuildWithGather),
+        D::Storage(request)=>{
+            if !agent.ready_for_work(host,e)||agent.has_work(e){return "Mira: Preciso terminar minha tarefa e estar em segurança antes de acessar um recipiente.".into();}
+            return agent.pack.storage_request(host,p,e,request,container,agent.clock_ms());
+        },
         D::Pack(request)=>{
             if request!=materials::PackRequest::Status&&(!agent.ready_for_work(host,e)||agent.has_work(e)){return "Mira: Preciso terminar minha tarefa e estar em segurança antes de mover itens da mochila.".into();}
             return agent.pack.request(host,p,e,request,stock_offer,agent.clock_ms());
@@ -197,7 +204,7 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
             let Some(outcome)=agent.with_context(host,p,e,|c|c.apply(request)) else{return "Mira: Não consegui confirmar nosso contexto.".into();};
             let query=|q:Q,host:&mut dyn ServerHost|->String{
                 let intent=match q{Q::Status=>D::Status,Q::Survey(s)=>D::Survey(s),Q::Recall(s)=>D::Recall(s),Q::Project=>D::Language(language::Request::Review),Q::Task=>D::Work(work::Request::Status)};
-                handle_dialogue(agent,host,p,intent,None,None,None)
+                handle_dialogue(agent,host,p,intent,None,None,None,None)
             };
             return match outcome{
                 O::Ready(d)=>project_summary(agent,host,e,d),
@@ -262,6 +269,7 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
     }
     let req=match intent{D::Follow=>Request::Follow,D::Stay=>Request::Stay,D::Autonomous=>Request::Free,_=>unreachable!()};
     let Some((o,_))=perception::observe(host,e,l) else{return "Mira: Não consegui verificar se estou em segurança.".into();};
+    if !agent.ready_for_work(host,e){return "Mira: Preciso estabilizar minha situação antes de mudar meu objetivo de movimento.".into();}
     match brain::decide_request(req,true,&o){
         Decision::Accept(m)=>{
             if agent.work_issued(e)||agent.pack.pending_for(e){return "Mira: Preciso confirmar a operação atual antes de mudar meu objetivo de movimento.".into();}
@@ -486,9 +494,10 @@ impl MiraMod {
         let mut guard=self.runtime.lock().unwrap_or_else(|e|e.into_inner());
         let rt=guard.entry(e).or_default();
         if rt.plan_level!=Some(level)||rt.last_sample.is_some_and(|t|tick<t){
+            let first_sample=rt.plan_level.is_none()&&rt.last_sample.is_none();
             rt.plan_level=Some(level);rt.commitment=None;rt.last_execution=None;rt.last_danger=None;
             rt.last_threat=None;rt.pressure=brain::Pressure::default();rt.contact=None;rt.last_seen=None;rt.travel.clear();
-            rt.pending=None;rt.next_plan=tick;rt.alerts.clear();rt.last_defense=None;
+            if !first_sample{rt.pending=None;}rt.next_plan=tick;rt.alerts.clear();rt.last_defense=None;
         }
         rt.last_sample=Some(tick);
         // Only the authoritative post-damage event records an attacker.
@@ -546,7 +555,7 @@ impl MiraMod {
         let danger=sensors.danger(o.health_fraction(),recent.is_some());
         let safe=danger==survival::Danger::None;
         let mode=mode(host,e);
-        // Reassess every tick; expensive navigation is throttled. A new hit
+        // Reassess every five ticks; expensive navigation is throttled. A new hit
         // or changed live danger bypasses the throttle.
         let c=brain::choose_stable(mode,&o,prior,now,20);
         let execution=brain::executable(mode,&o,c);
@@ -749,7 +758,7 @@ impl Hooks for MiraMod {
                 .take_matching(self.clock_ms(),4,|d|d.level==event.level);
             for d in pending{
                 if host.player(d.player.uuid())!=Some(d.player)||d.player.entity().level(host)!=Some(event.level){continue;}
-                let line=handle_dialogue(self,host,d.player,d.intent,d.ticket.as_ref(),d.stock_offer.as_ref(),d.anchor.as_ref());
+                let line=handle_dialogue(self,host,d.player,d.intent,d.ticket.as_ref(),d.stock_offer.as_ref(),d.anchor.as_ref(),d.container.as_ref());
                 if let Some(e)=nearby_owned(host,d.player,6.){
                     let tone=if matches!(d.intent,dialogue::Intent::Greeting|dialogue::Intent::Attention){voice::Tone::Social}else{voice::Tone::Normal};
                     self.private_reply(host,d.player,e,&line,tone);
@@ -822,7 +831,13 @@ impl Hooks for MiraMod {
             };
             Some(anchor)
         }else{None};
-        let pending=PendingDialogue{player:p,level,intent,ticket,stock_offer,anchor};
+        let container=if let dialogue::Intent::Storage(request)=intent{
+            let Some(container)=nearby_owned(host,p,3.).and_then(|e|storage::capture(host,p,e,request.container))else{
+                event.replies.push(Text::literal("Mira: Olhe diretamente para um recipiente simples, acessível e próximo de nós, sem bloqueios."));return Flow::Continue;
+            };
+            Some(container)
+        }else{None};
+        let pending=PendingDialogue{player:p,level,intent,ticket,stock_offer,anchor,container};
         if !self.dialogue_pending.lock().unwrap_or_else(|e|e.into_inner())
             .insert(p.uuid(),pending,self.clock_ms(),3000){
             event.replies.push(Text::literal("Mira: Ainda tenho um pedido pendente seu."));
