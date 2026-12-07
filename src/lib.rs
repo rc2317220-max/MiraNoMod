@@ -12,6 +12,7 @@ mod crafting_plan;
 mod identity;
 mod body;
 mod survival;
+mod defense;
 mod alerts;
 mod perception;
 mod handover_contract;
@@ -48,6 +49,7 @@ struct Runtime {
     last_execution:Option<Intent>,
     last_danger:Option<survival::Danger>,
     alerts:alerts::Alerts,
+    last_defense:Option<i64>,
 }
 struct MiraMod {
     runtime:Mutex<HashMap<EntityRef,Runtime>>,
@@ -353,7 +355,7 @@ impl MiraMod {
         let building={let mut w=self.building.lock().unwrap_or_else(|e|e.into_inner());if w.as_ref().is_some_and(|j|j.body==e){w.take()}else{None}};
         let cancelled=pickup.is_some()||mining.is_some()||building.is_some();
         if let Some(j)=building{if j.issued()&&host.player(j.player.uuid())==Some(j.player){reply(host,j.player,"Mira: A construção foi interrompida com uma colocação ainda sem confirmação.");}}
-        if let Some(mut j)=mining{j.clear(host);}
+        if let Some(mut j)=mining{if j.issued()&&host.player(j.player.uuid())==Some(j.player){reply(host,j.player,"Mira: A mineração foi interrompida com uma quebra ainda sem confirmação. Não repetirei a ação.");}j.clear(host);}
         if cancelled{if let Some(m)=host.mob(e){let _=m.stop(host);}}
         cancelled
     }
@@ -465,7 +467,7 @@ impl MiraMod {
         let rt=guard.entry(e).or_default();
         if rt.plan_level!=Some(level)||rt.last_sample.is_some_and(|t|tick<t){
             rt.plan_level=Some(level);rt.commitment=None;rt.last_execution=None;rt.last_danger=None;
-            rt.last_threat=None;rt.hits=0;rt.next_plan=tick;rt.alerts.clear();
+            rt.last_threat=None;rt.hits=0;rt.next_plan=tick;rt.alerts.clear();rt.last_defense=None;
         }
         rt.last_sample=Some(tick);
         // Only the authoritative post-damage event records an attacker.
@@ -530,6 +532,39 @@ impl MiraMod {
                 if let Some(target)=owner_pos{
                     let _=mob.look_at(host,[target[0],target[1]+1.5,target[2]]);
                     let _=mob.move_to(host,target,1.0);
+                }
+            }
+            #[cfg(not(mira_legacy_sdk_check))]
+            Intent::Defend=>{
+                // A native strike is attempted only after a real damage event, against its
+                // currently visible hostile source in melee range. No pursuit or target AI.
+                let mut handled=false;
+                if let Some(a)=attacker{
+                    let hostile=a.kind(host).and_then(|k|k.id(host)).is_some_and(|n|defense::hostile_kind(n.as_ref()));
+                    let facts=defense::Facts{
+                        confirmed_damage:recent.is_some(),hostile:hostile&&host.mob(a).is_some(),
+                        visible:l.has_line_of_sight(host,a)==Some(true),reach:l.in_melee_range(host,a)==Some(true),
+                        alive:host.living(a).and_then(|t|t.alive(host))==Some(true),
+                        same_level:a.level(host)==Some(level),same_attacker:l.last_attacker(host)==Some(a),
+                        safe_environment:sensors.danger(o.health_fraction(),false)==survival::Danger::None,
+                        health_fraction:o.health_fraction(),recent_hits:hits,
+                    };
+                    let action={
+                        let mut g=self.runtime.lock().unwrap_or_else(|e|e.into_inner());
+                        let Some(r)=g.get_mut(&e)else{return;};
+                        let action=defense::choose(facts,tick,r.last_defense);
+                        if action==defense::Action::Strike{r.last_defense=Some(tick);}
+                        action
+                    };
+                    if action!=defense::Action::Retreat{
+                        let _=mob.stop(host);
+                        if let Some(p)=a.eye_position(host){let _=mob.look_at(host,p);}
+                        handled=action==defense::Action::Hold||matches!(mob.do_hurt_target(host,a),Ok(true));
+                    }
+                }
+                if !handled{
+                    let visible=attacker.filter(|_|threat.visible).and_then(|a|a.position(host));
+                    let _=perception::flee(host,level,e,mob,visible,sensors.danger(o.health_fraction(),visible.is_some()));
                 }
             }
             Intent::Retreat|Intent::Defend|Intent::SeekAir=>{

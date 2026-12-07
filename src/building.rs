@@ -83,7 +83,7 @@ mod native{
         if !level.in_place(host)||e.level(host)!=Some(level)||e.on_ground(host)!=Some(true)||e.is_in_water(host)!=Some(false)
             ||!border(host,level,a.target)||level.entity_ticking(host,a.target)!=Some(true)
             ||!super::super::block_is_air(host,level,a.target)||state(host,a.material)!=Some(s)
-            ||level.can_survive(host,a.target,s)!=Ok(true)||level.is_unobstructed(host,a.target,s)!=Ok(true){return false;}
+            ||!matches!(level.can_survive(host,a.target,s),Ok(true))||!matches!(level.is_unobstructed(host,a.target,s),Ok(true)){return false;}
         e.eye_position(host).is_some_and(|eye|face_visible(host,e,level,eye,a.target,a.support))
     }
     fn safe_cell(host:&dyn Host,level:LevelRef,eye:[f64;3],at:Pos)->bool{
@@ -123,6 +123,7 @@ mod native{
         fn finish(&self,why:&str)->Option<String>{Some(format!("Mira: {why} {} de {} blocos do projeto foram colocados e confirmados.",self.built.len(),self.blueprint.blocks.len()))}
         fn scan(&mut self,host:&dyn Host,tick:u64)->Result<bool,String>{
             if self.cursor==0{self.snapshot=Snapshot{scope:self.uuid,now:tick,safe:true,executor:true,..Snapshot::default()};}
+            let expected_state=state(host,self.material).ok_or_else(||"O material deixou de ser um bloco simples suportado.".to_string())?;
             let end=(self.cursor+128).min(self.survey.len());
             for &p in &self.survey[self.cursor..end]{
                 let required=self.blueprint.blocks.contains_key(&p)||self.blueprint.clearance.contains(&p);
@@ -134,7 +135,7 @@ mod native{
                 let facts=host.block_states();
                 let air=facts.is_air(state)==Some(true);
                 let own=self.built.contains(&p);
-                let expected=state.block().id(host)==Some(crate::materials::kind_id(self.material));
+                let expected=state==expected_state&&facts.collision_is_full_block(state)==Some(true);
                 if required&&((own&&!expected)||(!own&&!air)){return Err(format!("Encontrei uma alteração ou obstáculo em {:?}. Não vou sobrescrever.",p));}
                 let cell=if air{Cell::Air}else if expected&&facts.collision_is_full_block(state)==Some(true){Cell::Block(self.material)}
                     else if facts.collision_is_full_block(state)==Some(true){Cell::Solid}else{Cell::Obstruction};
@@ -152,7 +153,7 @@ mod native{
         }
         fn faces(&mut self,host:&dyn Host,actor:[f64;3],eye:[f64;3],s:BlockState){
             for p in self.outstanding(actor).into_iter().filter(|p|super::super::dist(eye,center(*p))<=3.9).take(64){
-                if self.level.is_unobstructed(host,p,s)!=Ok(true)||self.level.can_survive(host,p,s)!=Ok(true){continue;}
+                if !matches!(self.level.is_unobstructed(host,p,s),Ok(true))||!matches!(self.level.can_survive(host,p,s),Ok(true)){continue;}
                 for support in construction::neighbors(p){
                     if face_visible(host,self.body,self.level,eye,p,support){
                         self.snapshot.reachable_faces.insert((p,support));
@@ -170,7 +171,7 @@ mod native{
                 for dy in [0,1,-1]{for dx in -2..=2{for dz in -2..=2{
                     let (Some(x),Some(y),Some(z))=(target[0].checked_add(dx),feet[1].checked_add(dy),target[2].checked_add(dz))else{continue;};
                     let at=[x,y,z];
-                    if at==feet||(x==target[0]&&z==target[2]&&y<=target[1]&&target[1]-y<=1)||!safe_cell(host,level,eye,at){continue;}
+                    if at==feet||(x==target[0]&&z==target[2]&&y<=target[1]&&i64::from(target[1])-i64::from(y)<=1)||!safe_cell(host,level,eye,at){continue;}
                     let from=[f64::from(x)+0.5,f64::from(y)+height,f64::from(z)+0.5];
                     if supports.iter().any(|&s|face_visible(host,body,level,from,target,s))&&seen.insert(at){
                         candidates.push((super::super::dist(pos,from),at));
@@ -200,7 +201,6 @@ mod native{
                     _=>return self.finish("Não consegui confirmar a última colocação. Não vou repeti-la."),
                 }
             }
-            if self.built.len()==self.blueprint.blocks.len(){return self.finish("Terminei a construção.");}
             if !safe||self.expired(now)||self.body.uuid(host)!=Some(self.uuid)||!mining::authorized(host,self.player,self.body,self.level)
                 ||!mining::local_rules(host,self.level){return self.finish("Interrompi a construção por segurança, prazo ou autorização.");}
             let Some(tick)=self.level.game_time(host).and_then(|t|u64::try_from(t).ok())else{return self.finish("Tempo do mundo indisponível.");};

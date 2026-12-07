@@ -7,3 +7,4 @@
 
 #[path="resources.rs"] mod resources;
 #[path="crafting_plan.rs"] mod crafting_plan;
+#[path="defense.rs"] mod defense;
