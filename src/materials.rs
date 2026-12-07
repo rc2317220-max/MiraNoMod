@@ -22,14 +22,17 @@ impl Transfer {
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PackRequest { Status, Store, Take(Material,u32) }
+pub enum PackRequest { Status, Store, Take(Material,u32), Deliver(Material,u32) }
 pub fn parse_pack(s:&str)->Option<PackRequest>{
     match s{
         "o que você tem na mochila"|"como está seu inventário"|"mostre seu inventário"=>return Some(PackRequest::Status),
         "guarde os materiais na mochila"|"guarde os materiais da sua mão"=>return Some(PackRequest::Store),
         _=>{}
     }
-    let s=s.strip_prefix("retire ")?.strip_suffix(" da mochila")?;
+    let (s,deliver)=if let Some(s)=s.strip_prefix("retire "){(s,false)}
+        else if let Some(s)=s.strip_prefix("me entregue ").or_else(||s.strip_prefix("me dê ")){(s,true)}
+        else{return None;};
+    let s=s.strip_suffix(" da mochila")?;
     for (idx,_) in s.match_indices(' '){
         let kind=match &s[idx+1..]{
             "tábua de carvalho"|"tábuas de carvalho"=>Material::Oak,
@@ -37,7 +40,7 @@ pub fn parse_pack(s:&str)->Option<PackRequest>{
             _=>continue
         };
         let n=crate::language::number(&s[..idx])?;
-        return (1..=64).contains(&n).then_some(PackRequest::Take(kind,n));
+        return (1..=64).contains(&n).then_some(if deliver{PackRequest::Deliver(kind,n)}else{PackRequest::Take(kind,n)});
     }
     None
 }
@@ -100,6 +103,11 @@ mod tests {
         for s in ["não guarde os materiais na mochila","retire 0 pedregulho da mochila","retire 65 pedregulhos da mochila","retire 15 diamantes da mochila","retire 15 pedregulhos do baú","retire 15 pedregulhos da mochila e jogue fora"]{
             assert_eq!(parse_pack(s),None);
         }
+    }
+    #[test]fn delivery_requires_exact_explicit_source(){
+        assert_eq!(parse_pack("me entregue quinze pedregulhos da mochila"),Some(PackRequest::Deliver(Material::Cobble,15)));
+        assert_eq!(parse_pack("me dê 64 tábuas de carvalho da mochila"),Some(PackRequest::Deliver(Material::Oak,64)));
+        for s in ["me entregue 65 pedregulhos da mochila","me entregue 0 pedregulho da mochila","me entregue 15 pedregulhos","não me entregue 15 pedregulhos da mochila","me entregue 15 pedregulhos do baú"]{assert_eq!(parse_pack(s),None);}
     }
     #[test]fn merged_counts_exhaustive(){
         for s in 1..=64 {for d in 0..=64 {for n in 1..=s {

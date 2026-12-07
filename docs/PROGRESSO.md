@@ -111,3 +111,7 @@ Próximo item concreto: F00 — localizar e completar arquivos R08 faltantes, co
 
 ## R08 — etapa 3: estoque de construção conectado à mochila
 - Estimativa, comparação de materiais e adaptação ao orçamento real passam a consultar mão secundária e attachment de inventário em conjunto. Estoque ilegível ou movimentação pendente não é convertido em zero; resposta indica ausência de confirmação. No SDK legado, somente a mão secundária é observada. Contagem por tipo de material não autoriza colocação e não substitui validação dos componentes/estado de bloco no executor.
+
+## R08 — etapa 4: entrega direta de materiais da mochila
+- Pedido `@Mira, me entregue quinze pedregulhos da mochila` (ou `me dê 64 tábuas de carvalho da mochila`) retira a quantidade exata de uma variante compatível, inclusive de múltiplos slots, e tenta inseri-la no slot selecionado do proprietário. Mesma dimensão, sobrevivência, alcance, identidade, estoque e slot revalidados dentro da transação. Sem entrega parcial ou substituição de componentes. Recibo posterior observa a mochila e o slot real do jogador, sem repetir escrita incerta.
+- Teste de parser adicional e extensão do teste de endereçamento. Não executados nesta sessão: ambiente sem rustc e DNS direto GitHub indisponível. Operações nativas ainda não compiladas nem testadas no mundo.

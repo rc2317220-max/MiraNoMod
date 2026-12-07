@@ -135,6 +135,8 @@ mod tests {
         use crate::{materials::PackRequest,construction::Material};
         assert_eq!(parse("@Mira, guarde os materiais na mochila"),Some(Intent::Pack(PackRequest::Store)));
         assert_eq!(parse("@Mira, retire quinze pedregulhos da mochila"),Some(Intent::Pack(PackRequest::Take(Material::Cobble,15))));
+        assert_eq!(parse("@Mira, me entregue quinze pedregulhos da mochila"),Some(Intent::Pack(PackRequest::Deliver(Material::Cobble,15))));
+        assert_eq!(parse("me entregue quinze pedregulhos da mochila"),None);
         assert_eq!(parse("guarde os materiais na mochila"),None);
         assert_eq!(parse("@Mira, não guarde os materiais na mochila"),Some(Intent::Clarify));
     }

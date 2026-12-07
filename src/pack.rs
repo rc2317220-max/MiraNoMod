@@ -13,15 +13,16 @@ mod native {
     #[derive(Default)]
     pub struct Inventory{key:Mutex<Option<Key>>,pending:Mutex<Option<Receipt>>}
     struct Receipt{player:PlayerRef,body:EntityRef,uuid:u128,level:LevelRef,tick:i64,deadline:u64,
-        after:Contents,resource:ItemResource,hand_count:u32,line:String}
+        after:Contents,resource:ItemResource,expected:Destination,line:String}
+    enum Destination{Hand(u32),PlayerSlot{slot:usize,count:u32}}
     fn hand(e:EntityRef)->ItemPlace{ItemPlace::Equipment{entity:e.id(),slot:EquipmentSlot::OffHand}}
     fn read(key:&Key,host:&mut dyn ServerHost,e:EntityRef)->Option<Contents>{
         let list=key.get_existing(host,Holder::Entity(e.id()),|v|v.cloned()).ok()?.unwrap_or_default();
         if list.iter().any(|(&i,(_,n))|i>=SLOTS||*n==0||*n>64){return None;}
         Some(list)
     }
-    fn exact_hand(host:&mut dyn ServerHost,e:EntityRef,r:&ItemResource,n:u32)->bool{
-        match handover::read_place(host,&hand(e)){
+    fn exact_place(host:&mut dyn ServerHost,place:&ItemPlace,r:&ItemResource,n:u32)->bool{
+        match handover::read_place(host,place){
             Some(None)=>n==0,
             Some(Some(s))=>s.count()==n&&n>0&&ItemResource::of(&s)==*r,
             None=>false,
@@ -97,6 +98,9 @@ mod native {
             let place=hand(e);
             let Some(held)=handover::read_place(host,&place)else{return "Mira: Não consegui verificar minha mão.".into();};
             let slots=AttachedItems::new(&key,Holder::Entity(e.id()),SLOTS,64,|_|true);
+            if let PackRequest::Deliver(kind,n)=request{
+                return self.deliver(host,p,e,&key,before,kind,n,now);
+            }
             let (store,res,n,hand_after,after,changes,line)=match request{
                 PackRequest::Store=>{
                     let Some(s)=held.as_ref()else{return "Mira: Minha mão secundária está vazia.".into();};
@@ -121,7 +125,7 @@ mod native {
                     let Some((after,changes))=withdraw(&before,&res,n)else{return "Mira: Não tenho essa quantidade compatível na mochila.".into();};
                     (false,res,n,total,after,changes,format!("Mira: Retirei {n} blocos; agora tenho {total} na mão."))
                 }
-                PackRequest::Status=>unreachable!(),
+                PackRequest::Status|PackRequest::Deliver(_,_)=>unreachable!(),
             };
             let result=host.transaction(|host,tx|->Result<(),()>{
                 if !authorized(host,p,e)||e.uuid(host)!=Some(uuid)||e.level(host)!=Some(level)
@@ -134,11 +138,54 @@ mod native {
                     for &(i,c) in &changes{if slots.extract_at(host,tx,i,&res,c).map_err(|_|())?!=c{return Err(());}}
                     if place.insert(host,tx,&res,n).map_err(|_|())?!=n{return Err(());}
                 }
-                if read(&key,host,e).as_ref()!=Some(&after)||!exact_hand(host,e,&res,hand_after){return Err(());}Ok(())
+                if read(&key,host,e).as_ref()!=Some(&after)||!exact_place(host,&place,&res,hand_after){return Err(());}Ok(())
             });
             if result.is_err(){return "Mira: A transação foi recusada. Não vou repeti-la automaticamente.".into();}
-            *self.pending.lock().unwrap_or_else(|e|e.into_inner())=Some(Receipt{player:p,body:e,uuid,level,tick,deadline:now.saturating_add(5000),after,resource:res,hand_count:hand_after,line});
+            *self.pending.lock().unwrap_or_else(|e|e.into_inner())=Some(Receipt{player:p,body:e,uuid,level,tick,deadline:now.saturating_add(5000),after,resource:res,expected:Destination::Hand(hand_after),line});
             "Mira: Vou conferir a transferência da mochila no próximo tick.".into()
+        }
+        /// An explicit handover from storage to the owner, with no intermediate
+        /// item entity, no partial delivery and no substitution of components.
+        fn deliver(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,key:&Key,before:Contents,kind:Material,n:u32,now:u64)->String{
+            if !(1..=64).contains(&n){return "Mira: Quantidade inválida.".into();}
+            let Some(level)=e.level(host).filter(|l|l.in_place(host))else{return "Mira: Mundo indisponível.".into();};
+            let Some(tick)=level.game_time(host)else{return "Mira: Tempo indisponível.".into();};
+            let Some(uuid)=e.uuid(host)else{return "Mira: Identidade indisponível.".into();};
+            let Some(slot)=p.selected_slot(host).filter(|&n|n<9)else{return "Mira: Selecione um espaço da barra rápida.".into();};
+            let place=ItemPlace::PlayerSlot{player:p.uuid(),slot:slot as i32};
+            let Some(held)=handover::read_place(host,&place)else{return "Mira: Não consegui verificar sua mão.".into();};
+            let resource=if let Some(stack)=&held{
+                let r=ItemResource::of(stack);
+                if material(host,&r)!=Some(kind){return "Mira: Sua mão contém outro item.".into();}
+                r
+            }else{
+                let mut candidates=before.values().filter(|(r,_)|material(host,r)==Some(kind));
+                let Some((r,_))=candidates.next()else{return "Mira: Não tenho esse material na mochila.".into();};
+                if candidates.any(|(s,_)|s!=r){return "Mira: Tenho variantes diferentes; segure o material que deseja receber.".into();}
+                r.clone()
+            };
+            let Some((after,changes))=withdraw(&before,&resource,n)else{return "Mira: Não tenho a quantidade exata dessa variante.".into();};
+            let slots=AttachedItems::new(key,Holder::Entity(e.id()),SLOTS,64,|_|true);
+            let count=held.as_ref().map_or(0,|s|s.count());
+            let limit=slots.capacity(host,0,Some(&resource)).min(64);
+            let Some(total)=count.checked_add(n).filter(|&v|v<=limit)else{return "Mira: Não há espaço suficiente na sua mão.".into();};
+            let result=host.transaction(|host,tx|->Result<(),()>{
+                if !authorized(host,p,e)||e.uuid(host)!=Some(uuid)||e.level(host)!=Some(level)
+                    ||p.selected_slot(host)!=Some(slot)||read(key,host,e).as_ref()!=Some(&before)
+                    ||!handover::read_place(host,&place).is_some_and(|s|handover::same(&held,&s)){return Err(());}
+                for &(i,c) in &changes{
+                    if slots.extract_at(host,tx,i,&resource,c).map_err(|_|())?!=c{return Err(());}
+                }
+                if place.insert(host,tx,&resource,n).map_err(|_|())?!=n{return Err(());}
+                if read(key,host,e).as_ref()!=Some(&after)||!exact_place(host,&place,&resource,total){return Err(());}
+                Ok(())
+            });
+            if result.is_err(){return "Mira: Não consegui entregar os materiais; a transação foi recusada.".into();}
+            *self.pending.lock().unwrap_or_else(|e|e.into_inner())=Some(Receipt{
+                player:p,body:e,uuid,level,tick,deadline:now.saturating_add(5000),after,resource,
+                expected:Destination::PlayerSlot{slot,count:total},line:format!("Mira: Entreguei {n} blocos de {}.",kind.label())
+            });
+            "Mira: Estou conferindo a entrega.".into()
         }
         pub fn reconcile(&self,host:&mut dyn ServerHost,level:LevelRef,tick:i64,now:u64){
             let pending={
@@ -149,7 +196,12 @@ mod native {
             let confirmed=r.level==level&&tick>r.tick&&r.body.uuid(host)==Some(r.uuid)&&r.body.level(host)==Some(level)
                 &&super::super::body::registered(host,r.body)
                 &&self.key().is_some_and(|k|read(&k,host,r.body).as_ref()==Some(&r.after))
-                &&exact_hand(host,r.body,&r.resource,r.hand_count);
+                &&match r.expected{
+                    Destination::Hand(n)=>exact_place(host,&hand(r.body),&r.resource,n),
+                    Destination::PlayerSlot{slot,count}=>host.player(r.player.uuid())==Some(r.player)
+                        &&r.player.entity().level(host)==Some(level)
+                        &&exact_place(host,&ItemPlace::PlayerSlot{player:r.player.uuid(),slot:slot as i32},&r.resource,count),
+                };
             if host.player(r.player.uuid())==Some(r.player){
                 super::super::reply(host,r.player,if confirmed{&r.line}else{"Mira: Não consegui confirmar a transferência. Confira os itens; não repetirei automaticamente."});
             }
