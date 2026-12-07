@@ -46,3 +46,7 @@ Próximo item concreto: F00 — localizar e completar arquivos R08 faltantes, co
 - ZIP R08 íntegro localmente: 17 OBJ, 4498 faces, índices válidos, atlas 512x512; importação GitHub ainda pendente. Hash fixado no CI.
 - Núcleo de identidade persistente: UUID proprietário/corpo, schema, leitura inválida bloqueia criação, registro existente ou vínculo legado impede duplicação. Ainda não conectado à persistência no main.
 - Próximo gate: adaptar despertar ao AttachmentDescriptor/AttachmentKey do pin, validar com SDK correto e executar testes de persistência e spawn em mundo descartável. Manter F00/F01 abertos.
+
+## Persistência do primeiro despertar
+- Registro em disco por mundo implementado em identity.rs, mantendo o núcleo anterior. Reserva exclusiva antecede a criação de corpo; tentativa interrompida permanece reservada e impede repetição. Só o hook inicial de mundo novo poderá habilitar o registro.
+- Execução local final: cérebro 20/20, diálogo 10/10, identidade 21/21 (11 anteriores + 10 testes de sistema de arquivos). Total 51/51. Rust 1.99.1; validação não é in-game. Integração F01 ainda precisa do adaptador de UI e spawn.
