@@ -51,3 +51,7 @@ A revisão documental V3.0 permanece normativa. A migração de comunicação po
 - `@Mira, planeje uma casa de madeira 7x5`: calcula quantidade de blocos; não constrói no mundo nesta revisão.
 - A árvore remota mantém o contrato do SDK-alvo. O pacote local R03 inclui R02 experimental ainda não reconciliada. Ver `docs/PROGRESSO.md`.
 - Teste do parser: `rustc --edition=2024 --test src/dialogue_tests.rs` ou `bash scripts/test-core.sh`.
+
+## R04 — percepção e materiais
+- O main contém contratos quantitativos de materiais e candidato de sensor visual baseado no primeiro hit do raycast. `@Mira, procure madeira` / `@Mira, procure pedra` consultam apenas a direção atual e recursos visíveis, sem mineração.
+- Transferência nativa e estoque da mão secundária estão na árvore local R04 completa, ainda não integrados ao main. Consulte docs/PROGRESSO.md. Nenhuma validação oficial/in-game nesta revisão.

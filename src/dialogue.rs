@@ -5,7 +5,7 @@ const MENTION: &str = "@Mira";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Intent {
-    Attention, Greeting, Follow, Stay, Autonomous, Status, Build(crate::construction::Design), Clarify,
+    Attention, Greeting, Follow, Stay, Autonomous, Status, Survey(crate::materials::Search), Build(crate::construction::Design), Clarify,
 }
 
 fn identifier(c: char) -> bool {
@@ -61,7 +61,7 @@ pub fn parse(raw: &str) -> Option<Intent> {
         "faça o que quiser" | "pode fazer o que quiser" => Intent::Autonomous,
         "como você está" | "como voce esta" | "quanto de vida você tem" |
         "qual é sua vida" | "qual seu estado" => Intent::Status,
-        _ => crate::construction::Design::parse(words).map_or(Intent::Clarify, Intent::Build),
+        _ => crate::materials::Search::parse(words).map(Intent::Survey).or_else(||crate::construction::Design::parse(words).map(Intent::Build)).unwrap_or(Intent::Clarify),
     })
 }
 

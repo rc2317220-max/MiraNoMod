@@ -4,6 +4,9 @@ mod visual;
 mod dialogue;
 mod construction;
 mod resources;
+mod materials;
+mod handover_contract;
+mod survey;
 mod identity;
 mod body;
 use brain::{Mode,Intent,Observation,Threat,Request,Decision};
@@ -108,6 +111,7 @@ fn handle_dialogue(host:&mut dyn ServerHost,p:PlayerRef,intent:dialogue::Intent)
     match intent{
         D::Attention=>return "Mira: Estou aqui. De que você precisa?".into(),
         D::Greeting=>return "Mira: Olá! Como posso ajudar?".into(),
+        D::Survey(goal)=>return survey::observe(host,e,goal),
         D::Build(design)=>return construction::Blueprint::summary(design)
             .map(|s|format!("Mira: {s}")).unwrap_or_else(||"Mira: Não consegui calcular esse projeto.".into()),
         D::Clarify=>return "Mira: Ainda não consigo interpretar esse pedido com segurança. Pode reformular?".into(),

@@ -1,0 +1,100 @@
+//! Bounded PT-BR material transfer requests. No inventory mutations.
+use crate::construction::Material;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Transfer {
+    Tool { give: bool },
+    Material { give: bool, kind: Material, count: u32 },
+}
+impl Transfer {
+    pub fn give(self)->bool {
+        match self { Self::Tool{give}|Self::Material{give,..}=>give }
+    }
+    pub fn count(self)->u32 {
+        match self { Self::Tool{..}=>1,Self::Material{count,..}=>count }
+    }
+    pub fn admits(self,id:&str,available:u32)->bool {
+        match self {
+            Self::Tool{..}=>available==1&&crate::handover_contract::tool(id),
+            Self::Material{kind,count,..}=>count>0&&count<=64&&available>=count
+                &&available<=64&&kind_id(kind)==id,
+        }
+    }
+}
+pub fn kind_id(k:Material)->&'static str {
+    match k { Material::Oak=>"minecraft:oak_planks",Material::Cobble=>"minecraft:cobblestone" }
+}
+pub fn parse(s:&str)->Option<Transfer> {
+    let (verb,rest)=s.split_once(' ')?;
+    let give=match verb {"pegue"|"pega"|"receba"=>true,"devolva"|"devolve"=>false,_=>return None};
+    // Explicit offer from the held slot only; never infer a permission to harvest.
+    let rest=if give {rest.strip_suffix(" da minha mão")?} else {rest};
+    let (qty,name)=rest.split_once(' ')?;
+    let count=if !qty.is_empty()&&qty.len()<=2&&qty.bytes().all(|b|b.is_ascii_digit()){
+        qty.parse::<u32>().ok()?
+    }else{match qty {"um"|"uma"=>1,"dois"|"duas"=>2,"três"|"tres"=>3,"quatro"=>4,
+        "cinco"=>5,"seis"=>6,"sete"=>7,"oito"=>8,"nove"=>9,"dez"=>10,"quinze"=>15,_=>return None}};
+    if !(1..=64).contains(&count){return None;}
+    let kind=match name {
+        "tábua de carvalho"|"tábuas de carvalho"|"tabua de carvalho"|"tabuas de carvalho"=>Material::Oak,
+        "pedregulho"|"pedregulhos"=>Material::Cobble,_=>return None,
+    };
+    Some(Transfer::Material{give,kind,count})
+}
+/// Expected counts after moving exactly n; destination must have been empty.
+/// Returns None for invalid or insufficient quantities.
+pub fn conservation(source:u32,destination:u32,n:u32)->Option<(u32,u32)> {
+    if n==0||n>64||source>64||destination!=0||source<n{return None;}
+    Some((source-n,n))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]fn explicit_give(){assert_eq!(parse("pegue 15 tábuas de carvalho da minha mão"),Some(Transfer::Material{give:true,kind:Material::Oak,count:15}));}
+    #[test]fn exact_return(){assert_eq!(parse("devolva quinze pedregulhos"),Some(Transfer::Material{give:false,kind:Material::Cobble,count:15}));}
+    #[test]fn no_implicit_permission(){for x in ["pegue 15 pedregulhos","pegue 15 pedregulhos do baú","não pegue 15 pedregulhos da minha mão"]{assert_eq!(parse(x),None);}}
+    #[test]fn refuses_ambiguous(){for x in ["pegue 0 pedregulhos da minha mão","pegue 65 pedregulhos da minha mão","pegue 15 pedras da minha mão","pegue 15 pedregulhos e 2 tábuas da minha mão","devolva -1 pedregulho","devolva 1.5 pedregulho","devolva 1 stack"]{assert_eq!(parse(x),None);}}
+    #[test]fn exact_id(){let t=parse("devolva 15 pedregulhos").unwrap();assert!(t.admits("minecraft:cobblestone",16));assert!(!t.admits("minecraft:stone",16));assert!(!t.admits("minecraft:cobblestone",14));}
+    #[test]fn split_conserves(){for s in 1..=64{for n in 1..=s{let (a,b)=conservation(s,0,n).unwrap();assert_eq!(a+b,s);assert_eq!(b,n);}}}
+    #[test]fn invalid_counts(){for (s,d,n) in [(10,1,5),(10,0,11),(10,0,0),(65,0,1),(64,0,65),(0,0,1)]{assert_eq!(conservation(s,d,n),None);}}
+    #[test]fn tool_unchanged(){let t=Transfer::Tool{give:true};assert!(t.admits("minecraft:iron_axe",1));assert!(!t.admits("minecraft:iron_axe",2));assert!(!t.admits("minecraft:oak_planks",1));}
+}
+
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum Search { Wood, Stone }
+impl Search {
+    pub fn parse(s:&str)->Option<Self>{
+        match s{
+            "procure madeira"|"procure carvalho"|"tem madeira por aqui"|"você vê madeira" =>Some(Self::Wood),
+            "procure pedra"|"tem pedra por aqui"|"você vê pedra" =>Some(Self::Stone),
+            _=>None,
+        }
+    }
+    pub fn matches(self,id:&str)->bool{
+        match self{Self::Wood=>matches!(id,"minecraft:oak_log"|"minecraft:oak_wood"),
+            Self::Stone=>matches!(id,"minecraft:stone"|"minecraft:cobblestone")}
+    }
+    pub fn label(self)->&'static str{match self{Self::Wood=>"carvalho",Self::Stone=>"pedra"}}
+}
+/// A 75-degree horizontal and 50-degree vertical sample of the current field of view.
+/// All 25 rays have the same maximum length; first hits only.
+pub fn rays(eye:[f64;3],yaw:f64,pitch:f64)->Option<Vec<[f64;3]>>{
+    if !eye.iter().all(|x|x.is_finite())||!yaw.is_finite()||!pitch.is_finite(){return None;}
+    let mut out=Vec::with_capacity(25);
+    for dy in [-37.5,-18.75,0.,18.75,37.5] {
+        for dp in [-25.,-12.5,0.,12.5,25.] {
+            let y=(yaw+dy).to_radians();
+            let p=(pitch+dp).clamp(-89.,89.).to_radians();
+            out.push([eye[0]-8.*y.sin()*p.cos(),eye[1]-8.*p.sin(),eye[2]+8.*y.cos()*p.cos()]);
+        }
+    }
+    Some(out)
+}
+#[cfg(test)]
+mod survey_tests{
+    use super::*;
+    #[test]fn range_and_count(){let eye=[0.,64.,0.];let a=rays(eye,0.,0.).unwrap();assert_eq!(a.len(),25);for t in a{let d=t.into_iter().zip(eye).map(|(x,y)|(x-y).powi(2)).sum::<f64>().sqrt();assert!((d-8.).abs()<1e-9);}}
+    #[test]fn facing_matches_minecraft(){let a=rays([0.;3],90.,0.).unwrap();assert!((a[12][0]+8.).abs()<1e-9);assert!(a[12][2].abs()<1e-9);}
+    #[test]fn invalid_pose_refused(){assert!(rays([0.;3],f64::NAN,0.).is_none());assert!(rays([0.,f64::INFINITY,0.],0.,0.).is_none());}
+    #[test]fn exact_observation(){assert!(Search::Wood.matches("minecraft:oak_log"));assert!(!Search::Wood.matches("minecraft:oak_planks"));assert!(!Search::Stone.matches("minecraft:diamond_ore"));assert!(Search::parse("não procure madeira").is_none());}
+}
