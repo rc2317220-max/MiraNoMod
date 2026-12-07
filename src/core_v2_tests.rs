@@ -7,3 +7,4 @@
 #[path = "dialogue.rs"] mod dialogue;
 #[path = "language/mod.rs"] mod language;
 #[path = "personality/mod.rs"] mod personality;
+#[path = "voice/mod.rs"] mod voice;
