@@ -7,6 +7,7 @@ use std::ops::ControlFlow;
 pub struct Pickup {
     pub body:EntityRef, pub player:PlayerRef, pub level:LevelRef,
     target:EntityRef, target_uuid:u128, body_uuid:u128, stack:ItemStack,
+    destination:Option<ItemStack>, take:u32, left:u32, total:u32,
     pub job:work::Job, issued_tick:Option<i64>,nav:navigation::Navigator,
 }
 fn available(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,level:LevelRef)->bool{
@@ -33,7 +34,8 @@ fn slot(e:EntityRef)->ItemPlace{ItemPlace::Equipment{entity:e.id(),slot:Equipmen
 impl Pickup{
     pub fn start(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,kind:Material,now:u64)->Option<Self>{
         let level=e.level(host)?;
-        if !available(host,p,e,level)||handover::read_place(host,&slot(e))?.is_some(){return None;}
+        if !available(host,p,e,level){return None;}
+        let destination=handover::read_place(host,&slot(e))?;
         let pos=e.position(host)?;
         // Collect handles only inside the visitor; do not mutate or project stacks in a live walk.
         let mut candidates=Vec::new();
@@ -46,19 +48,20 @@ impl Pickup{
         for target in candidates{
             let Some(stack)=offered(host,p,e,target,level)else{continue;};
             if stack.item().id(host)!=Some(materials::kind_id(kind)){continue;}
+            let Some((take,left,total))=materials::pickup_counts(stack.count(),destination.as_ref().map_or(0,|s|s.count()),destination.as_ref().is_none_or(|s|handover::compatible(&stack,s)))else{continue;};
             let Some(uuid)=target.uuid(host).filter(|n|*n!=0)else{continue;};
             let Some(at)=target.position(host)else{continue;};
             let d=super::dist(pos,at);
-            if best.as_ref().is_none_or(|(old,_,_,_)|d<*old){best=Some((d,target,uuid,stack));}
+            if best.as_ref().is_none_or(|(old,_,_,_,_,_,_)|d<*old){best=Some((d,target,uuid,stack,take,left,total));}
         }
-        let (_,target,target_uuid,stack)=best?;
-        Some(Self{body:e,player:p,level,target,target_uuid,body_uuid:e.uuid(host)?,stack,job:work::Job::new(now),issued_tick:None,nav:navigation::Navigator::default()})
+        let (_,target,target_uuid,stack,take,left,total)=best?;
+        Some(Self{body:e,player:p,level,target,target_uuid,body_uuid:e.uuid(host)?,stack,destination,take,left,total,job:work::Job::new(now),issued_tick:None,nav:navigation::Navigator::default()})
     }
     pub fn status(&self)->&'static str{match self.job.state{work::State::Approach=>"Estou me aproximando dos materiais.",work::State::Issued=>"Estou verificando a transferência.",work::State::Complete=>"A coleta foi confirmada.",work::State::Stopped=>"Interrompi a tarefa.",work::State::Uncertain=>"Não consegui confirmar a coleta."}}
     fn unchanged(&self,host:&mut dyn ServerHost)->bool{
         self.body.uuid(host)==Some(self.body_uuid)&&self.target.uuid(host)==Some(self.target_uuid)
             &&offered(host,self.player,self.body,self.target,self.level).is_some_and(|s|handover::same(&Some(self.stack.clone()),&Some(s)))
-            &&matches!(handover::read_place(host,&slot(self.body)),Some(None))
+            &&handover::read_place(host,&slot(self.body)).is_some_and(|s|handover::same(&self.destination,&s))
     }
     fn at_item(&self,host:&dyn Host)->bool{
         self.body.position(host).zip(self.target.position(host)).is_some_and(|(a,b)|super::dist(a,b)<=1.0)
@@ -86,12 +89,14 @@ impl Pickup{
             let _=mob.stop(host);
             let Some(tick)=self.level.game_time(host)else{return Some("Mira: A confirmação da coleta foi interrompida; não repetirei a operação.".into());};
             if tick<=issued{return None;}
-            let src=ItemPlace::ItemEntity{id:self.target.id()};let dst=slot(self.body);let n=self.stack.count();
+            let src=ItemPlace::ItemEntity{id:self.target.id()};let dst=slot(self.body);let n=self.take;
             let same_body=self.body.uuid(host)==Some(self.body_uuid)&&super::body::registered(host,self.body);
-            let empty=if self.target.uuid(host)==Some(self.target_uuid){src.amount(host)==0}else{host.entity_residency(self.target)==EntityResidency::Gone};
-            let exact=same_body&&handover::matches_count(host,&dst,&self.stack,n);
-            self.job.receipt(true,empty,exact);
-            return Some(if self.job.state==work::State::Complete{format!("Mira: Recolhi {n} blocos. Estão na minha mão secundária.")}else{"Mira: A coleta não foi confirmada no tick seguinte. Confira os materiais; não repetirei automaticamente.".into()});
+            let source_exact=if self.target.uuid(host)==Some(self.target_uuid){
+                self.target.level(host)==Some(self.level)&&handover::matches_count(host,&src,&self.stack,self.left)
+            }else{self.left==0&&host.entity_residency(self.target)==EntityResidency::Gone};
+            let exact=same_body&&self.body.level(host)==Some(self.level)&&handover::matches_count(host,&dst,&self.stack,self.total);
+            self.job.receipt(true,source_exact,exact);
+            return Some(if self.job.state==work::State::Complete{format!("Mira: Recolhi {n} blocos; agora tenho {} na mão secundária. Deixei {} da pilha original no chão.",self.total,self.left)}else{"Mira: A coleta não foi confirmada no tick seguinte. Confira os materiais; não repetirei automaticamente.".into()});
         }
         let authorized=available(host,self.player,self.body,self.level);
         let target_same=authorized&&self.unchanged(host);
@@ -109,13 +114,13 @@ impl Pickup{
             },
             work::Decision::Collect=>{
                 let _=mob.stop(host);
-                let src=ItemPlace::ItemEntity{id:self.target.id()};let dst=slot(self.body);let n=self.stack.count();
+                let src=ItemPlace::ItemEntity{id:self.target.id()};let dst=slot(self.body);let n=self.take;
                 let Some(tick)=self.level.game_time(host)else{return Some("Mira: Não consegui confirmar o tempo do mundo; não vou transferir os itens.".into());};
                 let result=host.transaction(|host,tx|->Result<(),()>{
                     if !available(host,self.player,self.body,self.level)||!self.unchanged(host)||!self.at_item(host){return Err(());}
                     let resource=ItemResource::of(&self.stack);
                     if src.extract(host,tx,&resource,n).map_err(|_|())?!=n||dst.insert(host,tx,&resource,n).map_err(|_|())?!=n{return Err(());}
-                    if src.amount(host)!=0||!handover::matches_count(host,&dst,&self.stack,n){return Err(());}
+                    if !handover::matches_count(host,&src,&self.stack,self.left)||!handover::matches_count(host,&dst,&self.stack,self.total){return Err(());}
                     Ok(())
                 });
                 if result.is_err(){self.job.receipt(false,false,false);return Some("Mira: A coleta não foi confirmada. Confira os materiais; não repetirei automaticamente.".into());}

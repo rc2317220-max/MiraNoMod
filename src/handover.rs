@@ -38,6 +38,17 @@ pub(crate) fn same(expected:&Option<ItemStack>,actual:&Option<ItemStack>)->bool{
         _=>false,
     }
 }
+pub(crate) fn compatible(a:&ItemStack,b:&ItemStack)->bool{
+    a.same_item(b)&&a.same_components(b)
+}
+fn transfer_counts(spec:Transfer,source:&ItemStack,destination:&Option<ItemStack>)->Option<(u32,u32)>{
+    let d=destination.as_ref().map_or(0,|s|s.count());
+    match spec{
+        Transfer::Tool{..}=>materials::conservation(source.count(),d,1),
+        Transfer::Material{count,..}=>materials::merge_counts(source.count(),d,count,
+            destination.as_ref().is_none_or(|s|compatible(source,s))),
+    }
+}
 fn equipment(e:EntityRef,spec:Transfer)->ItemPlace{
     ItemPlace::Equipment{entity:e.id(),slot:match spec{
         Transfer::Tool{..}=>EquipmentSlot::MainHand,
@@ -58,7 +69,7 @@ pub fn capture(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,spec:Transfer)->
     let body=read_place(host,&equipment(e,spec))?;
     let (src,dst)=if spec.give(){(&player,&body)}else{(&body,&player)};
     let stack=src.as_ref()?;
-    if dst.is_some()||!spec.admits(stack.item().id(host)?,stack.count()){return None;}
+    if !spec.admits(stack.item().id(host)?,stack.count())||transfer_counts(spec,stack,dst).is_none(){return None;}
     Some(Ticket{slot,player,body,body_uuid:e.uuid(host)?,spec})
 }
 impl Ticket {
@@ -82,12 +93,13 @@ pub fn move_tool(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,ticket:&Ticket
     let Some(before)=project(host,src) else{return "Mira: Não encontrei o item.".into();};
     let Some(id)=before.item().id(host).map(str::to_owned) else{return "Mira: Não reconheci o item.".into();};
     let n=spec.count();
-    let Some((left,received))=materials::conservation(before.count(),dst.amount(host),n) else{return "Mira: A quantidade é insuficiente ou a mão de destino está ocupada.".into();};
+    let Some(destination)=read_place(host,dst)else{return "Mira: Não consegui ler o destino.".into();};
+    let Some((left,received))=transfer_counts(spec,&before,&destination) else{return "Mira: Quantidade insuficiente ou pilha de destino incompatível/cheia.".into();};
     if !spec.admits(&id,before.count()){return "Mira: O item não corresponde ao pedido.".into();}
     let result=host.transaction(|host,tx|->Result<(),()>{
         if !eligible(host,p,e)||!ticket.still_valid(host,p,e){return Err(());}
         let now=project(host,src).ok_or(())?;
-        if now.count()!=before.count()||!now.same_item(&before)||!now.same_components(&before)||dst.amount(host)!=0{return Err(());}
+        if now.count()!=before.count()||!compatible(&now,&before)||!read_place(host,dst).is_some_and(|v|same(&destination,&v)){return Err(());}
         let resource=ItemResource::of(&now);
         if src.extract(host,tx,&resource,n).map_err(|_|())?!=n{return Err(());}
         if dst.insert(host,tx,&resource,n).map_err(|_|())?!=n{return Err(());}

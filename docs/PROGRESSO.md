@@ -98,3 +98,8 @@ Próximo item concreto: F00 — localizar e completar arquivos R08 faltantes, co
 
 ## R07 — importação de recursos gráficos
 - Publicados os 17 OBJ e o atlas R08 de 512×512, sem alteração de bytes; 17 descritores de modelo reconciliados com a árvore local. Os 41 arquivos runtime de assets têm manifesto Git em evidence/r07/asset-hashes.json. A arte editável Blender/GLB permanece no ZIP integral, não é necessária para carregar os OBJ. Nenhuma validação de renderização dentro do jogo ou compilação ARM64 foi realizada. SDK alvo e ações físicas continuam pendentes.
+
+## R08 — etapa 1: acumulação física de materiais (candidato)
+- Handover e coleta nativos agora admitem pilhas de materiais com item e componentes idênticos. Coleta parcial até 64, preservando o restante na entidade original. Ferramentas continuam exigindo destino vazio. Snapshot dos dois lados e confirmação de contagens exatas, sem repetição automática de escrita incerta.
+- Três testes Rust novos (conservação exaustiva, limites e coleta parcial), ainda não executados: ambiente desta sessão sem rustc e DNS GitHub direto indisponível. Nenhuma promoção de versão, teste in-game ou validação do SDK.
+- Próximo: confirmar inserção em pilhas ocupadas e durabilidade do recibo no SDK Preview 8; inventário persistente e executor legítimo de mineração/colocação offline continuam abertos.

@@ -326,7 +326,7 @@ impl MiraMod {
             work::Request::Collect(kind)=>{
                 if !self.ready_for_work(host,e){return "Mira: Ainda não confirmei condições seguras para trabalhar.".into();}
                 if self.work.lock().unwrap_or_else(|e|e.into_inner()).is_some(){return "Mira: Já tenho uma tarefa ativa.".into();}
-                let Some(j)=pickup::Pickup::start(host,p,e,kind,self.clock_ms())else{return "Mira: Não encontrei uma pilha oferecida, visível e disponível, ou minha mão secundária não está livre. Esta coleta só está disponível ao anfitrião.".into();};
+                let Some(j)=pickup::Pickup::start(host,p,e,kind,self.clock_ms())else{return "Mira: Não encontrei uma pilha oferecida, visível e disponível, ou minha mão secundária está cheia ou contém itens incompatíveis. Esta coleta só está disponível ao anfitrião.".into();};
                 let mut w=self.work.lock().unwrap_or_else(|e|e.into_inner());
                 if w.is_some(){return "Mira: Já tenho uma tarefa ativa.".into();}
                 *w=Some(j);"Mira: Vou tentar recolher a pilha que observei.".into()
@@ -589,7 +589,7 @@ impl Hooks for MiraMod {
         };
         let ticket=if let Some(spec)=transfer{
             let Some(t)=nearby_owned(host,p,3.).and_then(|e|handover::capture(host,p,e,spec)) else{
-                event.replies.push(Text::literal("Mira: Não consegui confirmar o corpo, os itens, a quantidade ou uma mão de destino vazia. Precisamos estar perto e em segurança."));
+                event.replies.push(Text::literal("Mira: Não consegui confirmar o corpo, os itens, a quantidade ou espaço compatível na mão de destino. Precisamos estar perto e em segurança."));
                 return Flow::Continue;
             };
             Some(t)

@@ -49,6 +49,20 @@ pub fn conservation(source:u32,destination:u32,n:u32)->Option<(u32,u32)> {
     if n==0||n>64||source>64||destination!=0||source<n{return None;}
     Some((source-n,n))
 }
+/// Plan an exact merge of identical material stacks. The native insert remains
+/// authoritative for component-specific capacity; a refusal rolls back both slots.
+pub fn merge_counts(source:u32,destination:u32,n:u32,compatible:bool)->Option<(u32,u32)> {
+    if source==0||source>64||destination>64||n==0||n>source
+        ||(destination!=0&&!compatible){return None;}
+    let total=destination.checked_add(n)?;
+    (total<=64).then_some((source-n,total))
+}
+/// Pick up as much as fits without destroying the remainder.
+pub fn pickup_counts(source:u32,destination:u32,compatible:bool)->Option<(u32,u32,u32)> {
+    let n=source.min(64u32.checked_sub(destination)?);
+    let (left,total)=merge_counts(source,destination,n,compatible)?;
+    Some((n,left,total))
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -59,6 +73,26 @@ mod tests {
     #[test]fn exact_id(){let t=parse("devolva 15 pedregulhos").unwrap();assert!(t.admits("minecraft:cobblestone",16));assert!(!t.admits("minecraft:stone",16));assert!(!t.admits("minecraft:cobblestone",14));}
     #[test]fn split_conserves(){for s in 1..=64{for n in 1..=s{let (a,b)=conservation(s,0,n).unwrap();assert_eq!(a+b,s);assert_eq!(b,n);}}}
     #[test]fn invalid_counts(){for (s,d,n) in [(10,1,5),(10,0,11),(10,0,0),(65,0,1),(64,0,65),(0,0,1)]{assert_eq!(conservation(s,d,n),None);}}
+    #[test]fn merged_counts_exhaustive(){
+        for s in 1..=64 {for d in 0..=64 {for n in 1..=s {
+            let result=merge_counts(s,d,n,true);
+            assert_eq!(result.is_some(),d+n<=64);
+            if let Some((left,total))=result{assert_eq!(left+total,s+d);}
+        }}}
+    }
+    #[test]fn partial_pickup_preserves_remainder(){
+        assert_eq!(pickup_counts(32,48,true),Some((16,16,64)));
+        assert_eq!(pickup_counts(16,48,true),Some((16,0,64)));
+        assert_eq!(pickup_counts(16,64,true),None);
+        assert_eq!(pickup_counts(16,1,false),None);
+        assert_eq!(pickup_counts(16,0,false),Some((16,0,16)));
+    }
+    #[test]fn refuses_invalid_merge(){
+        for (s,d,n) in [(0,0,0),(65,0,1),(1,65,1),(1,0,2),(1,0,0),(u32::MAX,1,1)]{
+            assert_eq!(merge_counts(s,d,n,true),None);
+        }
+        assert_eq!(merge_counts(12,1,1,false),None);
+    }
     #[test]fn tool_unchanged(){let t=Transfer::Tool{give:true};assert!(t.admits("minecraft:iron_axe",1));assert!(!t.admits("minecraft:iron_axe",2));assert!(!t.admits("minecraft:oak_planks",1));}
 }
 
