@@ -137,6 +137,9 @@ mod tests {
         assert_eq!(parse("@Mira, retire quinze pedregulhos da mochila"),Some(Intent::Pack(PackRequest::Take(Material::Cobble,15))));
         assert_eq!(parse("@Mira, me entregue quinze pedregulhos da mochila"),Some(Intent::Pack(PackRequest::Deliver(Material::Cobble,15))));
         assert_eq!(parse("me entregue quinze pedregulhos da mochila"),None);
+        assert_eq!(parse("@Mira, fabrique 16 tábuas de carvalho"),Some(Intent::Pack(PackRequest::CraftPlanks(16))));
+        assert_eq!(parse("fabrique 16 tábuas de carvalho"),None);
+        assert_eq!(parse("@Mira, receba dois troncos de carvalho da minha mão"),Some(Intent::Pack(PackRequest::ReceiveLogs(2))));
         assert_eq!(parse("guarde os materiais na mochila"),None);
         assert_eq!(parse("@Mira, não guarde os materiais na mochila"),Some(Intent::Clarify));
     }

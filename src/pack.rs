@@ -14,7 +14,7 @@ mod native {
     pub struct Inventory{key:Mutex<Option<Key>>,pending:Mutex<Option<Receipt>>}
     struct Receipt{player:PlayerRef,body:EntityRef,uuid:u128,level:LevelRef,tick:i64,deadline:u64,
         after:Contents,resource:ItemResource,expected:Destination,line:String}
-    enum Destination{Hand(u32),PlayerSlot{slot:usize,count:u32}}
+    enum Destination{Hand(u32),PlayerSlot{slot:usize,count:u32},StorageOnly}
     fn hand(e:EntityRef)->ItemPlace{ItemPlace::Equipment{entity:e.id(),slot:EquipmentSlot::OffHand}}
     fn read(key:&Key,host:&mut dyn ServerHost,e:EntityRef)->Option<Contents>{
         let list=key.get_existing(host,Holder::Entity(e.id()),|v|v.cloned()).ok()?.unwrap_or_default();
@@ -27,6 +27,9 @@ mod native {
             Some(Some(s))=>s.count()==n&&n>0&&ItemResource::of(&s)==*r,
             None=>false,
         }
+    }
+    fn is_log(host:&dyn Host,r:&ItemResource)->bool{
+        r.to_stack(1).is_some_and(|s|s.item().id(host)==Some("minecraft:oak_log"))
     }
     fn material(host:&dyn Host,r:&ItemResource)->Option<Material>{
         let s=r.to_stack(1)?;
@@ -79,7 +82,7 @@ mod native {
             if !super::super::body::registered(host,e){return None;}
             let stored=read(&key,host,e)?;
             let mut total=handover::stock(host,e,kind)?;
-            for (r,n) in stored.values(){if material(host,r)?==kind{total=total.checked_add(*n)?;}}
+            for (r,n) in stored.values(){if material(host,r)==Some(kind){total=total.checked_add(*n)?;}else if material(host,r).is_none()&&!is_log(host,r){return None;}}
             Some(total)
         }
         pub fn request(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,request:PackRequest,now:u64)->String{
@@ -88,9 +91,9 @@ mod native {
             if self.pending.lock().unwrap_or_else(|e|e.into_inner()).is_some(){return "Mira: Estou verificando uma transferência da mochila.".into();}
             let Some(before)=read(&key,host,e)else{return "Mira: Não consegui ler a mochila; não vou sobrescrevê-la.".into();};
             if request==PackRequest::Status{
-                let(mut oak,mut cobble,mut other)=(0u32,0u32,0u32);
-                for (r,n) in before.values(){match material(host,r){Some(Material::Oak)=>oak+=*n,Some(Material::Cobble)=>cobble+=*n,None=>other+=*n}}
-                return format!("Mira: Mochila: {}/36 espaços ocupados; {oak} tábuas de carvalho, {cobble} pedregulhos e {other} outros itens. A mão secundária é separada.",before.len());
+                let(mut oak,mut cobble,mut logs,mut other)=(0u32,0u32,0u32,0u32);
+                for (r,n) in before.values(){match material(host,r){Some(Material::Oak)=>oak+=*n,Some(Material::Cobble)=>cobble+=*n,None if is_log(host,r)=>logs+=*n,None=>other+=*n}}
+                return format!("Mira: Mochila: {}/36 espaços ocupados; {oak} tábuas de carvalho, {cobble} pedregulhos, {logs} troncos de carvalho e {other} outros itens. A mão secundária é separada.",before.len());
             }
             let Some(level)=e.level(host).filter(|l|l.in_place(host))else{return "Mira: Mundo indisponível.".into();};
             let Some(tick)=level.game_time(host)else{return "Mira: Tempo do mundo indisponível.".into();};
@@ -98,6 +101,8 @@ mod native {
             let place=hand(e);
             let Some(held)=handover::read_place(host,&place)else{return "Mira: Não consegui verificar minha mão.".into();};
             let slots=AttachedItems::new(&key,Holder::Entity(e.id()),SLOTS,64,|_|true);
+            if let PackRequest::ReceiveLogs(n)=request{return self.receive_logs(host,p,e,&key,before,n,now);}
+            if let PackRequest::CraftPlanks(n)=request{return self.craft_planks(host,p,e,&key,before,n,now);}
             if let PackRequest::Deliver(kind,n)=request{
                 return self.deliver(host,p,e,&key,before,kind,n,now);
             }
@@ -125,7 +130,7 @@ mod native {
                     let Some((after,changes))=withdraw(&before,&res,n)else{return "Mira: Não tenho essa quantidade compatível na mochila.".into();};
                     (false,res,n,total,after,changes,format!("Mira: Retirei {n} blocos; agora tenho {total} na mão."))
                 }
-                PackRequest::Status|PackRequest::Deliver(_,_)=>unreachable!(),
+                PackRequest::Status|PackRequest::Deliver(_,_)|PackRequest::ReceiveLogs(_)|PackRequest::CraftPlanks(_)=>unreachable!(),
             };
             let result=host.transaction(|host,tx|->Result<(),()>{
                 if !authorized(host,p,e)||e.uuid(host)!=Some(uuid)||e.level(host)!=Some(level)
@@ -143,6 +148,75 @@ mod native {
             if result.is_err(){return "Mira: A transação foi recusada. Não vou repeti-la automaticamente.".into();}
             *self.pending.lock().unwrap_or_else(|e|e.into_inner())=Some(Receipt{player:p,body:e,uuid,level,tick,deadline:now.saturating_add(5000),after,resource:res,expected:Destination::Hand(hand_after),line});
             "Mira: Vou conferir a transferência da mochila no próximo tick.".into()
+        }
+        fn receive_logs(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,key:&Key,before:Contents,n:u32,now:u64)->String{
+            if !(1..=64).contains(&n){return "Mira: Quantidade inválida.".into();}
+            let Some(level)=e.level(host).filter(|l|l.in_place(host))else{return "Mira: Mundo indisponível.".into();};
+            let Some(tick)=level.game_time(host)else{return "Mira: Tempo indisponível.".into();};
+            let Some(uuid)=e.uuid(host)else{return "Mira: Identidade indisponível.".into();};
+            let Some(slot)=p.selected_slot(host).filter(|&s|s<9)else{return "Mira: Selecione os troncos.".into();};
+            let place=ItemPlace::PlayerSlot{player:p.uuid(),slot:slot as i32};
+            let Some(Some(stack))=handover::read_place(host,&place)else{return "Mira: Não encontrei os troncos na sua mão.".into();};
+            let resource=ItemResource::of(&stack);
+            if !is_log(host,&resource)||stack.count()<n||stack.count()>64{return "Mira: Preciso da quantidade solicitada de troncos de carvalho.".into();}
+            let slots=AttachedItems::new(key,Holder::Entity(e.id()),SLOTS,64,|_|true);
+            let Some((after,changes))=deposit(host,&slots,&before,&resource,n)else{return "Mira: Não tenho espaço suficiente.".into();};
+            let left=stack.count()-n;
+            let result=host.transaction(|host,tx|->Result<(),()>{
+                if !authorized(host,p,e)||e.uuid(host)!=Some(uuid)||e.level(host)!=Some(level)
+                    ||p.selected_slot(host)!=Some(slot)||read(key,host,e).as_ref()!=Some(&before)
+                    ||!exact_place(host,&place,&resource,stack.count()){return Err(());}
+                if place.extract(host,tx,&resource,n).map_err(|_|())?!=n{return Err(());}
+                for &(i,c) in &changes{if slots.insert_at(host,tx,i,&resource,c).map_err(|_|())?!=c{return Err(());}}
+                if read(key,host,e).as_ref()!=Some(&after)||!exact_place(host,&place,&resource,left){return Err(());}Ok(())
+            });
+            if result.is_err(){return "Mira: A entrega dos troncos foi recusada; não repetirei.".into();}
+            *self.pending.lock().unwrap_or_else(|e|e.into_inner())=Some(Receipt{
+                player:p,body:e,uuid,level,tick,deadline:now.saturating_add(5000),after,resource,
+                expected:Destination::PlayerSlot{slot,count:left},line:format!("Mira: Recebi {n} troncos de carvalho.")
+            });
+            "Mira: Estou conferindo os troncos recebidos.".into()
+        }
+        /// A bounded 2x2 craft. Only the engine's live oak-planks recipe is
+        /// admitted; consume every real input and insert every output in one
+        /// journal. This is not the player menu/take/advancement hook path.
+        fn craft_planks(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,key:&Key,before:Contents,n:u32,now:u64)->String{
+            if !(4..=64).contains(&n)||n%4!=0{return "Mira: Posso fabricar de 4 a 64 tábuas, em múltiplos de quatro.".into();}
+            let Some(level)=e.level(host).filter(|l|l.in_place(host))else{return "Mira: Mundo indisponível.".into();};
+            let Some(tick)=level.game_time(host)else{return "Mira: Tempo indisponível.".into();};
+            let Some(uuid)=e.uuid(host)else{return "Mira: Identidade indisponível.".into();};
+            let batches=n/4;
+            let Some((resource,_))=before.values().find(|(r,_)|is_log(host,r))else{return "Mira: Não tenho troncos de carvalho na mochila.".into();};
+            let resource=resource.clone();
+            let Some((after_input,extractions))=withdraw(&before,&resource,batches)else{return "Mira: Não tenho troncos compatíveis suficientes.".into();};
+            let Some(input)=resource.to_stack(1)else{return "Mira: Não consegui ler o tronco.".into();};
+            let Ok(kind)=Identifier::parse("minecraft:crafting")else{return "Mira: Receita indisponível.".into();};
+            let grid=RecipeInput::Crafting{width:2,height:2,slots:vec![Some(input),None,None,None]};
+            let Ok(Some(matched))=level.recipe_for(host,&kind,&grid)else{return "Mira: A receita não está disponível neste mundo.".into();};
+            if matched.recipe.namespace()!="minecraft"||matched.recipe.path()!="oak_planks"
+                ||matched.output.item().id(host)!=Some("minecraft:oak_planks")||matched.output.count()!=4
+                ||matched.remainders.len()!=4||matched.remainders.iter().any(Option::is_some){
+                return "Mira: A receita foi modificada ou possui sobras; esta fabricação ainda não é suportada.".into();
+            }
+            let out=ItemResource::of(&matched.output);
+            let slots=AttachedItems::new(key,Holder::Entity(e.id()),SLOTS,64,|_|true);
+            let Some((after,insertions))=deposit(host,&slots,&after_input,&out,n)else{return "Mira: Não tenho espaço para as tábuas.".into();};
+            let result=host.transaction(|host,tx|->Result<(),()>{
+                if !authorized(host,p,e)||e.uuid(host)!=Some(uuid)||e.level(host)!=Some(level)
+                    ||read(key,host,e).as_ref()!=Some(&before){return Err(());}
+                // A changed recipe, output component or remainder aborts everything.
+                if level.recipe_for(host,&kind,&grid).ok().flatten().as_ref()!=Some(&matched){return Err(());}
+                for &(i,c) in &extractions{if slots.extract_at(host,tx,i,&resource,c).map_err(|_|())?!=c{return Err(());}}
+                if read(key,host,e).as_ref()!=Some(&after_input){return Err(());}
+                for &(i,c) in &insertions{if slots.insert_at(host,tx,i,&out,c).map_err(|_|())?!=c{return Err(());}}
+                if read(key,host,e).as_ref()!=Some(&after){return Err(());}Ok(())
+            });
+            if result.is_err(){return "Mira: A fabricação foi recusada; não repetirei automaticamente.".into();}
+            *self.pending.lock().unwrap_or_else(|e|e.into_inner())=Some(Receipt{
+                player:p,body:e,uuid,level,tick,deadline:now.saturating_add(5000),after,resource:out,
+                expected:Destination::StorageOnly,line:format!("Mira: Fabriquei {n} tábuas de carvalho usando {batches} troncos.")
+            });
+            "Mira: Estou conferindo o resultado da fabricação.".into()
         }
         /// An explicit handover from storage to the owner, with no intermediate
         /// item entity, no partial delivery and no substitution of components.
@@ -198,6 +272,7 @@ mod native {
                 &&self.key().is_some_and(|k|read(&k,host,r.body).as_ref()==Some(&r.after))
                 &&match r.expected{
                     Destination::Hand(n)=>exact_place(host,&hand(r.body),&r.resource,n),
+                    Destination::StorageOnly=>true,
                     Destination::PlayerSlot{slot,count}=>host.player(r.player.uuid())==Some(r.player)
                         &&r.player.entity().level(host)==Some(level)
                         &&exact_place(host,&ItemPlace::PlayerSlot{player:r.player.uuid(),slot:slot as i32},&r.resource,count),

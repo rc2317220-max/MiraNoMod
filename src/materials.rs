@@ -22,12 +22,18 @@ impl Transfer {
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PackRequest { Status, Store, Take(Material,u32), Deliver(Material,u32) }
+pub enum PackRequest { Status, Store, Take(Material,u32), Deliver(Material,u32), ReceiveLogs(u32), CraftPlanks(u32) }
 pub fn parse_pack(s:&str)->Option<PackRequest>{
     match s{
         "o que você tem na mochila"|"como está seu inventário"|"mostre seu inventário"=>return Some(PackRequest::Status),
         "guarde os materiais na mochila"|"guarde os materiais da sua mão"=>return Some(PackRequest::Store),
         _=>{}
+    }
+    if let Some(n)=s.strip_prefix("receba ").and_then(|s|s.strip_suffix(" troncos de carvalho da minha mão").or_else(||s.strip_suffix(" tronco de carvalho da minha mão"))).and_then(crate::language::number){
+        return (1..=64).contains(&n).then_some(PackRequest::ReceiveLogs(n));
+    }
+    if let Some(n)=s.strip_prefix("fabrique ").and_then(|s|s.strip_suffix(" tábuas de carvalho")).and_then(crate::language::number){
+        return (4..=64).contains(&n).then_some(n).filter(|n|n%4==0).map(PackRequest::CraftPlanks);
     }
     let (s,deliver)=if let Some(s)=s.strip_prefix("retire "){(s,false)}
         else if let Some(s)=s.strip_prefix("me entregue ").or_else(||s.strip_prefix("me dê ")){(s,true)}
@@ -103,6 +109,11 @@ mod tests {
         for s in ["não guarde os materiais na mochila","retire 0 pedregulho da mochila","retire 65 pedregulhos da mochila","retire 15 diamantes da mochila","retire 15 pedregulhos do baú","retire 15 pedregulhos da mochila e jogue fora"]{
             assert_eq!(parse_pack(s),None);
         }
+    }
+    #[test]fn craft_requests_are_bounded(){
+        assert_eq!(parse_pack("receba dez troncos de carvalho da minha mão"),Some(PackRequest::ReceiveLogs(10)));
+        assert_eq!(parse_pack("fabrique sessenta e quatro tábuas de carvalho"),Some(PackRequest::CraftPlanks(64)));
+        for s in ["fabrique 0 tábuas de carvalho","fabrique 5 tábuas de carvalho","fabrique 68 tábuas de carvalho","receba 65 troncos de carvalho da minha mão","receba 2 troncos de carvalho do baú","não fabrique 4 tábuas de carvalho"]{assert_eq!(parse_pack(s),None);}
     }
     #[test]fn delivery_requires_exact_explicit_source(){
         assert_eq!(parse_pack("me entregue quinze pedregulhos da mochila"),Some(PackRequest::Deliver(Material::Cobble,15)));
