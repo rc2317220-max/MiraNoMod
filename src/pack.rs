@@ -17,7 +17,7 @@ pub fn capture_stock(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,request:Pa
 #[cfg(not(mira_legacy_sdk_check))]
 mod native {
     use super::*;
-    use crate::{construction::Material,handover};
+    use crate::{construction::Material,handover,crafting_plan};
     use std::sync::Mutex;
     const SLOTS:usize=36;
     type Contents=StackList<ItemResource>;
@@ -27,6 +27,12 @@ mod native {
     struct Receipt{player:PlayerRef,body:EntityRef,uuid:u128,level:LevelRef,tick:i64,deadline:u64,
         after:Contents,resource:ItemResource,expected:Destination,line:String}
     enum Destination{Hand(u32),MainHand(u32),PlayerSlot{slot:usize,count:u32},StorageOnly}
+    struct Stage{
+        before:Contents,after:Contents,grid:RecipeInput,matched:RecipeMatch,
+        station:bool,extracts:Vec<(usize,ItemResource,u32)>,inserts:Vec<(usize,u32)>,out:ItemResource,
+    }
+    struct HandStage{resource:ItemResource,changes:Vec<(usize,u32)>,after:Contents}
+    struct Prepared{stow:Option<HandStage>,stages:Vec<Stage>,equip:Option<HandStage>,after:Contents,line:String}
     fn main_hand(e:EntityRef)->ItemPlace{ItemPlace::Equipment{entity:e.id(),slot:EquipmentSlot::MainHand}}
     fn hand(e:EntityRef)->ItemPlace{ItemPlace::Equipment{entity:e.id(),slot:EquipmentSlot::OffHand}}
     fn read(key:&Key,host:&mut dyn ServerHost,e:EntityRef)->Option<Contents>{
@@ -98,7 +104,10 @@ mod native {
             if !super::super::body::registered(host,e){return None;}
             let stored=read(&key,host,e)?;
             let mut total=handover::stock(host,e,kind)?;
-            for (r,n) in stored.values(){if material(host,r)==Some(kind){total=total.checked_add(*n)?;}else if material(host,r).is_none()&&!is_log(host,r)&&!item_is(host,r,CraftProduct::Sticks.output_id())&&!item_is(host,r,CraftProduct::Table.output_id())&&!r.to_stack(1).and_then(|s|s.item().id(host)).is_some_and(crate::handover_contract::tool){return None;}}
+            for (r,n) in stored.values(){
+                let stack=r.to_stack(1)?;
+                if stack.item().id(host)?==crate::materials::kind_id(kind){total=total.checked_add(*n)?;}
+            }
             Some(total)
         }
         pub fn request(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,request:PackRequest,offer:Option<&StockOffer>,now:u64)->String{
@@ -124,6 +133,9 @@ mod native {
             if let Some((id,n))=request.receive_spec(){
                 let Some(offer)=offer else{return "Mira: Não consegui confirmar a oferta inicial de materiais.".into();};
                 return self.receive_stock(host,p,e,&key,before,id,n,offer,now);
+            }
+            if matches!(request,PackRequest::PrepareMining|PackRequest::PrepareKit){
+                return self.prepare_tools(host,p,e,&key,before,request==PackRequest::PrepareMining,now);
             }
             if let PackRequest::CraftPlanks(n)=request{return self.craft(host,p,e,&key,before,CraftProduct::Planks,n,now);}
             if let PackRequest::CraftOther(product,n)=request{return self.craft(host,p,e,&key,before,product,n,now);}
@@ -155,7 +167,7 @@ mod native {
                     let Some((after,changes))=withdraw(&before,&res,n)else{return "Mira: Não tenho essa quantidade compatível na mochila.".into();};
                     (false,res,n,total,after,changes,format!("Mira: Retirei {n} blocos; agora tenho {total} na mão."))
                 }
-                PackRequest::Status|PackRequest::Deliver(_,_)|PackRequest::ReceiveLogs(_)|PackRequest::ReceiveMaterial(_,_)|PackRequest::CraftPlanks(_)|PackRequest::CraftOther(_,_)|PackRequest::DeliverCrafted(_,_)|PackRequest::Equip(_)|PackRequest::StowTool=>unreachable!(),
+                PackRequest::Status|PackRequest::Deliver(_,_)|PackRequest::ReceiveLogs(_)|PackRequest::ReceiveMaterial(_,_)|PackRequest::CraftPlanks(_)|PackRequest::CraftOther(_,_)|PackRequest::DeliverCrafted(_,_)|PackRequest::Equip(_)|PackRequest::StowTool|PackRequest::PrepareMining|PackRequest::PrepareKit=>unreachable!(),
             };
             let result=host.transaction(|host,tx|->Result<(),()>{
                 if !authorized(host,p,e)||e.uuid(host)!=Some(uuid)||e.level(host)!=Some(level)
@@ -206,61 +218,172 @@ mod native {
             });
             "Mira: Estou conferindo os materiais recebidos.".into()
         }
-        /// Bounded 2x2 crafting against the live engine recipe matcher.
-        /// No player menu, advancement hook or simulated output.
+        fn stock(host:&dyn Host,contents:&Contents)->Option<crate::resources::Stock>{
+            let mut stock=crate::resources::Stock::new();
+            for (r,n) in contents.values(){
+                let stack=r.to_stack(1)?;let id=stack.item().id(host)?;
+                if let Some(key)=crafting_plan::key(id){
+                    let total=stock.entry(key).or_default();*total=total.checked_add(*n)?;
+                }
+            }
+            Some(stock)
+        }
+        fn variants(host:&dyn Host,contents:&Contents,id:&str,n:u32)->Vec<ItemResource>{
+            let mut result=Vec::new();
+            for (r,_) in contents.values(){
+                if item_is(host,r,id)&&!result.contains(r)&&withdraw(contents,r,n).is_some(){result.push(r.clone());}
+            }
+            result
+        }
+        /// Preflight one concrete recipe against the engine and a projected inventory.
+        /// Try alternative component variants, rather than blindly accepting the first.
+        fn stage(host:&mut dyn ServerHost,level:LevelRef,slots:&AttachedItems,before:&Contents,step:crafting_plan::Step)->Option<Stage>{
+            let product=step.product;let n=step.count;let (primary_count,stick_count)=product.ingredients(n)?;
+            let kind=Identifier::parse("minecraft:crafting").ok()?;
+            let side=if product.station(){3}else{2};
+            let mut budget=128;
+            for primary in Self::variants(host,before,product.input_id(),primary_count){
+                let Some(input)=primary.to_stack(1)else{continue;};
+                let Some((after_primary,first))=withdraw(before,&primary,primary_count)else{continue;};
+                let variants=if stick_count==0{vec![None]}else{
+                    Self::variants(host,&after_primary,"minecraft:stick",stick_count).into_iter().map(Some).collect()
+                };
+                for secondary in variants{
+                    if budget==0{return None;}budget-=1;
+                    let (after_input,second,stick)=if let Some(r)=&secondary{
+                        let Some((after,changes))=withdraw(&after_primary,r,stick_count)else{continue;};
+                        let Some(stack)=r.to_stack(1)else{continue;};
+                        (after,changes,Some(stack))
+                    }else{(after_primary.clone(),Vec::new(),None)};
+                    let grid=RecipeInput::Crafting{width:side,height:side,slots:product.pattern().into_iter()
+                        .map(|role|match role{1=>Some(input.clone()),2=>stick.clone(),_=>None}).collect()};
+                    let Ok(Some(matched))=level.recipe_for(host,&kind,&grid)else{continue;};
+                    if matched.recipe.namespace()!="minecraft"||matched.recipe.path()!=product.recipe()
+                        ||matched.output.item().id(host)!=Some(product.output_id())||matched.output.count()!=product.yield_count()
+                        ||matched.remainders.len()!=(side*side) as usize||matched.remainders.iter().any(Option::is_some){continue;}
+                    let out=ItemResource::of(&matched.output);
+                    let Some((after,inserts))=deposit(host,slots,&after_input,&out,n)else{continue;};
+                    let mut extracts:Vec<_>=first.iter().map(|&(i,c)|(i,primary.clone(),c)).collect();
+                    if let Some(r)=secondary{extracts.extend(second.into_iter().map(|(i,c)|(i,r.clone(),c)));}
+                    return Some(Stage{before:before.clone(),after,grid,matched,station:product.station(),extracts,inserts,out});
+                }
+            }
+            None
+        }
+        fn stages(host:&mut dyn ServerHost,level:LevelRef,slots:&AttachedItems,base:&Contents,steps:&[crafting_plan::Step])->Option<(Vec<Stage>,Contents)>{
+            let mut stages=Vec::new();let mut current=base.clone();
+            for &step in steps{
+                let s=Self::stage(host,level,slots,&current,step)?;
+                current=s.after.clone();stages.push(s);
+            }
+            Some((stages,current))
+        }
+        /// Preflight and atomically manufacture prerequisites and requested output.
         fn craft(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,key:&Key,before:Contents,product:CraftProduct,n:u32,now:u64)->String{
-            let Some((inputs,sticks))=product.ingredients(n)else{return format!("Mira: Quantidade inválida para {}; cada lote rende {}.",product.label(),product.yield_count());};
             let Some(level)=e.level(host).filter(|l|l.in_place(host))else{return "Mira: Mundo indisponível.".into();};
+            let Some(stock)=Self::stock(host,&before)else{return "Mira: Não consegui ler meus ingredientes.".into();};
+            let station=crate::survey::crafting_station(host,e,level);
+            if product.station()&&station.is_none(){return "Mira: Preciso ver uma bancada real a até três blocos dos meus olhos.".into();}
+            let Ok(steps)=crafting_plan::more(&stock,product,n,station.is_some())else{
+                return "Mira: Não encontrei ingredientes suficientes para fabricar isso, inclusive considerando receitas intermediárias.".into();
+            };
+            let slots=AttachedItems::new(key,Holder::Entity(e.id()),SLOTS,64,|_|true);
+            let Some((stages,after))=Self::stages(host,level,&slots,&before,&steps)else{
+                return "Mira: Não consegui validar a sequência de receitas, as variantes ou a capacidade da mochila. Não consumi ingredientes.".into();
+            };
+            let line=format!("Mira: Fabriquei {n} {} em {} etapas, incluindo os ingredientes intermediários necessários.",product.label(),stages.len());
+            let prepared=Prepared{stow:None,stages,equip:None,after,line};
+            self.commit_prepared(host,p,e,key,before,level,station,None,prepared,now)
+        }
+        /// A goal selects a feasible tier, reuses owned tools, produces missing
+        /// prerequisites and optionally equips the pickaxe. No digging implied.
+        fn prepare_tools(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,key:&Key,before:Contents,mining:bool,now:u64)->String{
+            let Some(level)=e.level(host).filter(|l|l.in_place(host))else{return "Mira: Mundo indisponível.".into();};
+            let station=crate::survey::crafting_station(host,e,level);
+            let slots=AttachedItems::new(key,Holder::Entity(e.id()),SLOTS,64,|_|true);
+            let held=if mining{
+                let Some(held)=handover::read_place(host,&main_hand(e))else{return "Mira: Não consegui ler minha ferramenta.".into();};
+                held
+            }else{None};
+            if mining&&held.as_ref().is_some_and(|s|s.count()==1&&s.item().id(host).is_some_and(|id|
+                crate::handover_contract::tool(id)&&id.ends_with("_pickaxe"))){
+                return "Mira: Já tenho uma picareta equipada. Ainda não posso minerar fisicamente nesta revisão.".into();
+            }
+            let stow=if let Some(s)=&held{
+                if s.count()!=1||!s.item().id(host).is_some_and(crate::handover_contract::tool){
+                    return "Mira: Minha mão principal tem um item que não posso guardar automaticamente.".into();
+                }
+                let resource=ItemResource::of(s);
+                let Some((after,changes))=deposit(host,&slots,&before,&resource,1)else{return "Mira: Não há espaço para guardar minha ferramenta atual.".into();};
+                Some(HandStage{resource,changes,after})
+            }else{None};
+            let base=stow.as_ref().map_or(&before,|s|&s.after);
+            let Some(stock)=Self::stock(host,base)else{return "Mira: Não consegui ler meu estoque.".into();};
+            for stone in [true,false]{
+                let kit=crafting_plan::kit(stone);
+                let goals=if mining{vec![(kit[0],1)]}else{kit.into_iter().map(|p|(p,1)).collect()};
+                let Ok(steps)=crafting_plan::ensure(&stock,&goals,station.is_some())else{continue;};
+                let Some((stages,mut after))=Self::stages(host,level,&slots,base,&steps)else{continue;};
+                let equip=if mining{
+                    let Some(resource)=Self::variants(host,&after,kit[0].output_id(),1).into_iter().next()else{continue;};
+                    let Some((next,changes))=withdraw(&after,&resource,1)else{continue;};
+                    after=next;
+                    Some(HandStage{resource,changes,after:after.clone()})
+                }else{None};
+                let tier=if stone{"pedra"}else{"madeira"};
+                if !mining&&stages.is_empty(){return format!("Mira: Já tenho picareta, machado e pá de {tier} na mochila.");}
+                let line=if mining{format!("Mira: Preparei e equipei uma picareta de {tier}. A mineração física ainda não está disponível.")}
+                    else{format!("Mira: Preparei meu kit de {tier}: picareta, machado e pá na mochila.")};
+                let prepared=Prepared{stow,stages,equip,after,line};
+                return self.commit_prepared(host,p,e,key,before,level,station,held.as_ref(),prepared,now);
+            }
+            if station.is_none(){"Mira: Não encontrei um conjunto viável. Preciso de ferramentas prontas ou de uma bancada visível e ingredientes.".into()}
+            else{"Mira: Não encontrei uma combinação viável de ingredientes, receitas e espaço para preparar as ferramentas. Não consumi itens.".into()}
+        }
+        /// One outer native journal for the entire sequence. A failed later
+        /// step cannot leave the previous recipes or equipment movements committed.
+        fn commit_prepared(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,key:&Key,before:Contents,level:LevelRef,
+            station:Option<[i32;3]>,held:Option<&ItemStack>,prepared:Prepared,now:u64)->String{
             let Some(tick)=level.game_time(host)else{return "Mira: Tempo indisponível.".into();};
             let Some(uuid)=e.uuid(host)else{return "Mira: Identidade indisponível.".into();};
-            let station=if product.station(){
-                let Some(at)=crate::survey::crafting_station(host,e,level)else{return "Mira: Preciso ver uma bancada de trabalho a até três blocos dos meus olhos.".into();};
-                Some(at)
-            }else{None};
-            let Some((resource,after_primary,extractions))=before.values().filter(|(r,_)|item_is(host,r,product.input_id()))
-                .find_map(|(r,_)|withdraw(&before,r,inputs).map(|(after,changes)|(r.clone(),after,changes)))
-                else{return format!("Mira: Preciso de {inputs} unidades compatíveis do ingrediente na mochila.");};
-            let Some(input)=resource.to_stack(1)else{return "Mira: Não consegui ler o ingrediente.".into();};
-            let (after_input,secondary,secondary_extractions,stick_stack)=if sticks>0{
-                let Some((r,after,changes))=after_primary.values().filter(|(r,_)|item_is(host,r,"minecraft:stick"))
-                    .find_map(|(r,_)|withdraw(&after_primary,r,sticks).map(|(a,c)|(r.clone(),a,c)))
-                    else{return format!("Mira: Preciso de {sticks} gravetos compatíveis na mochila.");};
-                let Some(stack)=r.to_stack(1)else{return "Mira: Não consegui ler os gravetos.".into();};
-                (after,Some(r),changes,Some(stack))
-            }else{(after_primary.clone(),None,Vec::new(),None)};
             let Ok(kind)=Identifier::parse("minecraft:crafting")else{return "Mira: Receita indisponível.".into();};
-            let side=if product.station(){3}else{2};
-            let grid=RecipeInput::Crafting{width:side,height:side,slots:product.pattern().into_iter().map(|role|match role{1=>Some(input.clone()),2=>stick_stack.clone(),_=>None}).collect()};
-            let Ok(Some(matched))=level.recipe_for(host,&kind,&grid)else{return "Mira: A receita não está disponível neste mundo.".into();};
-            if matched.recipe.namespace()!="minecraft"||matched.recipe.path()!=product.recipe()
-                ||matched.output.item().id(host)!=Some(product.output_id())||matched.output.count()!=product.yield_count()
-                ||matched.remainders.len()!=(side*side) as usize||matched.remainders.iter().any(Option::is_some){
-                return "Mira: A receita foi modificada ou possui sobras; esta fabricação ainda não é suportada.".into();
-            }
-            let out=ItemResource::of(&matched.output);
             let slots=AttachedItems::new(key,Holder::Entity(e.id()),SLOTS,64,|_|true);
-            let Some((after,insertions))=deposit(host,&slots,&after_input,&out,n)else{return "Mira: Não tenho espaço para o resultado da fabricação.".into();};
+            let place=main_hand(e);
+            let touches_hand=prepared.stow.is_some()||prepared.equip.is_some();
+            let expected_hand=held.cloned();
             let result=host.transaction(|host,tx|->Result<(),()>{
                 if !authorized(host,p,e)||e.uuid(host)!=Some(uuid)||e.level(host)!=Some(level)
                     ||read(key,host,e).as_ref()!=Some(&before){return Err(());}
-                if let Some(at)=station{if crate::survey::crafting_station(host,e,level)!=Some(at){return Err(());}}
-                // A changed recipe, output component or remainder aborts everything.
-                if level.recipe_for(host,&kind,&grid).ok().flatten().as_ref()!=Some(&matched){return Err(());}
-                for &(i,c) in &extractions{if slots.extract_at(host,tx,i,&resource,c).map_err(|_|())?!=c{return Err(());}}
-                if read(key,host,e).as_ref()!=Some(&after_primary){return Err(());}
-                if let Some(r)=&secondary{
-                    for &(i,c) in &secondary_extractions{if slots.extract_at(host,tx,i,r,c).map_err(|_|())?!=c{return Err(());}}
+                if touches_hand&&!handover::read_place(host,&place).is_some_and(|s|handover::same(&expected_hand,&s)){return Err(());}
+                if let Some(s)=&prepared.stow{
+                    if place.extract(host,tx,&s.resource,1).map_err(|_|())?!=1{return Err(());}
+                    for &(i,n) in &s.changes{if slots.insert_at(host,tx,i,&s.resource,n).map_err(|_|())?!=n{return Err(());}}
+                    if read(key,host,e).as_ref()!=Some(&s.after)||!exact_place(host,&place,&s.resource,0){return Err(());}
                 }
-                if read(key,host,e).as_ref()!=Some(&after_input){return Err(());}
-                for &(i,c) in &insertions{if slots.insert_at(host,tx,i,&out,c).map_err(|_|())?!=c{return Err(());}}
-                if read(key,host,e).as_ref()!=Some(&after){return Err(());}Ok(())
+                for stage in &prepared.stages{
+                    if read(key,host,e).as_ref()!=Some(&stage.before){return Err(());}
+                    if stage.station&&(station.is_none()||crate::survey::crafting_station(host,e,level)!=station){return Err(());}
+                    if level.recipe_for(host,&kind,&stage.grid).ok().flatten().as_ref()!=Some(&stage.matched){return Err(());}
+                    for (i,r,n) in &stage.extracts{if slots.extract_at(host,tx,*i,r,*n).map_err(|_|())?!=*n{return Err(());}}
+                    for &(i,n) in &stage.inserts{if slots.insert_at(host,tx,i,&stage.out,n).map_err(|_|())?!=n{return Err(());}}
+                    if read(key,host,e).as_ref()!=Some(&stage.after){return Err(());}
+                }
+                if let Some(s)=&prepared.equip{
+                    for &(i,n) in &s.changes{if slots.extract_at(host,tx,i,&s.resource,n).map_err(|_|())?!=n{return Err(());}}
+                    if place.insert(host,tx,&s.resource,1).map_err(|_|())?!=1{return Err(());}
+                    if !exact_place(host,&place,&s.resource,1){return Err(());}
+                }
+                if read(key,host,e).as_ref()!=Some(&prepared.after){return Err(());}Ok(())
             });
-            if result.is_err(){return "Mira: A fabricação foi recusada; não repetirei automaticamente.".into();}
+            if result.is_err(){return "Mira: A sequência de fabricação ou equipamento foi recusada. Não vou repeti-la automaticamente.".into();}
+            let (resource,expected)=if let Some(s)=&prepared.equip{(s.resource.clone(),Destination::MainHand(1))}
+                else if let Some(s)=prepared.stages.last(){(s.out.clone(),Destination::StorageOnly)}
+                else{return "Mira: Não consegui identificar a operação; confira a mochila.".into();};
             *self.pending.lock().unwrap_or_else(|e|e.into_inner())=Some(Receipt{
-                player:p,body:e,uuid,level,tick,deadline:now.saturating_add(5000),after,resource:out,
-                expected:Destination::StorageOnly,line:format!("Mira: Fabriquei {n} {} usando {inputs} unidades do ingrediente principal e {sticks} gravetos.",product.label())
+                player:p,body:e,uuid,level,tick,deadline:now.saturating_add(5000),after:prepared.after,
+                resource,expected,line:prepared.line
             });
-            "Mira: Estou conferindo o resultado da fabricação.".into()
+            "Mira: Estou conferindo a sequência completa no próximo tick.".into()
         }
         /// Move a physical tool between the backpack and the actual main hand.
         /// Occupied hands require an explicit stow first, never replace by ID.

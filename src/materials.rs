@@ -22,7 +22,7 @@ impl Transfer {
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PackRequest { Status, Store, Take(Material,u32), Deliver(Material,u32), ReceiveLogs(u32), ReceiveMaterial(Material,u32), CraftPlanks(u32), CraftOther(CraftProduct,u32), DeliverCrafted(CraftProduct,u32), Equip(CraftProduct), StowTool }
+pub enum PackRequest { Status, Store, Take(Material,u32), Deliver(Material,u32), ReceiveLogs(u32), ReceiveMaterial(Material,u32), CraftPlanks(u32), CraftOther(CraftProduct,u32), DeliverCrafted(CraftProduct,u32), Equip(CraftProduct), StowTool, PrepareMining, PrepareKit }
 
 impl PackRequest {
     /// Explicit offers bind to the selected real source stack at chat receipt.
@@ -83,6 +83,8 @@ pub fn parse_pack(s:&str)->Option<PackRequest>{
         "o que você tem na mochila"|"como está seu inventário"|"mostre seu inventário"=>return Some(PackRequest::Status),
         "guarde os materiais na mochila"|"guarde os materiais da sua mão"=>return Some(PackRequest::Store),
         "guarde sua ferramenta na mochila"|"guarde a ferramenta na mochila"=>return Some(PackRequest::StowTool),
+        "prepare uma picareta para minerar"|"se prepare para minerar"|"prepare-se para minerar"|"prepare uma picareta"=>return Some(PackRequest::PrepareMining),
+        "prepare ferramentas para mineração"|"prepare suas ferramentas"|"prepare um kit de ferramentas"=>return Some(PackRequest::PrepareKit),
         _=>{}
     }
     if let Some(rest)=s.strip_prefix("equipe ").and_then(|s|s.strip_suffix(" da mochila")){
@@ -207,6 +209,11 @@ mod tests {
         assert_eq!(PackRequest::ReceiveLogs(8).receive_spec(),Some(("minecraft:oak_log",8)));
         assert_eq!(PackRequest::Status.receive_spec(),None);
         for s in ["receba 15 pedregulhos da minha mão","receba 15 pedregulhos do baú na mochila","receba 65 pedregulhos da minha mão na mochila","não receba 15 pedregulhos da minha mão na mochila"]{assert_eq!(parse_pack(s),None);}
+    }
+    #[test]fn autonomous_crafting_goals(){
+        assert_eq!(parse_pack("prepare uma picareta para minerar"),Some(PackRequest::PrepareMining));
+        assert_eq!(parse_pack("prepare um kit de ferramentas"),Some(PackRequest::PrepareKit));
+        for s in ["não prepare uma picareta para minerar","prepare uma picareta para minerar e destrua a casa","prepare ferramentas do baú"]{assert_eq!(parse_pack(s),None);}
     }
     #[test]fn equipment_requests_require_real_tool_and_source(){
         assert_eq!(parse_pack("equipe uma picareta de pedra da mochila"),Some(PackRequest::Equip(CraftProduct::StonePick)));

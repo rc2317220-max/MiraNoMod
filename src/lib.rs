@@ -8,6 +8,7 @@ mod voice;
 mod voice_client;
 mod construction;
 mod resources;
+mod crafting_plan;
 mod identity;
 mod body;
 mod survival;
@@ -211,7 +212,7 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
                 O::Forgot=>"Mira: Descartei o rascunho desta conversa, sem modificar o mundo.".into(),
                 O::Resource(q)=>query(q,host),
                 O::NoResource=>"Mira: De qual recurso você está falando, madeira ou pedra?".into(),
-                O::Capabilities=>"Mira: Nesta revisão posso interpretar modos de movimento, consultar meu estado, planejar casas, muros e plataformas, observar e lembrar madeira e pedra, tentar transferir ou recolher materiais oferecidos e usar a mochila experimental. Também posso tentar fabricar tábuas, gravetos e bancadas, e ferramentas de madeira e pedra perto de uma bancada real. Posso tentar equipá-las pela mochila. A mineração, a construção física e a voz no Android ainda não estão disponíveis.".into(),
+                O::Capabilities=>"Mira: Nesta revisão posso interpretar modos de movimento, consultar meu estado, planejar casas, muros e plataformas, observar e lembrar madeira e pedra, tentar transferir ou recolher materiais oferecidos e usar a mochila experimental. Também posso tentar fabricar tábuas, gravetos e bancadas, e ferramentas de madeira e pedra perto de uma bancada real. Posso tentar equipá-las pela mochila e preparar um kit ou uma picareta fabricando ingredientes intermediários. A mineração, a construção física e a voz no Android ainda não estão disponíveis.".into(),
                 O::Batch(queries)=>{
                     let mut lines=Vec::new();
                     for q in queries.into_iter().flatten(){let line=query(q,host);lines.push(line.strip_prefix("Mira: ").unwrap_or(&line).to_owned());}

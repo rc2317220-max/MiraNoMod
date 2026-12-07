@@ -4,3 +4,6 @@
 #[path="handover_contract.rs"] mod handover_contract;
 #[path="work.rs"] mod work;
 #[path="language.rs"] mod language;
+
+#[path="resources.rs"] mod resources;
+#[path="crafting_plan.rs"] mod crafting_plan;
