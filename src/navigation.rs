@@ -4,6 +4,7 @@ pub type Cell=[i32;3];
 const BUDGET:usize=120;
 fn dist(a:Cell,b:Cell)->u64{a.into_iter().zip(b).map(|(x,y)|u64::from(x.abs_diff(y))).sum()}
 fn near(a:Cell,b:Cell)->bool{dist(a,b)==1&&a[1]==b[1]}
+fn near_height(a:Cell,b:Cell,height:bool)->bool{if !height{return near(a,b);}u64::from(a[0].abs_diff(b[0]))+u64::from(a[2].abs_diff(b[2]))==1&&a[1].abs_diff(b[1])<=1}
 fn center(c:Cell)->[f64;3]{[f64::from(c[0])+0.5,f64::from(c[1]),f64::from(c[2])+0.5]}
 fn gap(a:[f64;3],b:[f64;3])->f64{(a[0]-b[0]).hypot(a[1]-b[1]).hypot(a[2]-b[2])}
 fn cell(at:[f64;3])->Option<Cell>{let at=at.map(f64::floor);at.iter().all(|v|v.is_finite()&&*v>=f64::from(i32::MIN)&&*v<=f64::from(i32::MAX)).then(||at.map(|v|v as i32))}
@@ -50,13 +51,14 @@ impl Navigator{
     }
     pub fn accepted(&mut self,at:Cell){if let Some(a)=&mut self.active{if a.cell==at{a.accepted=true;}}}
     pub fn can_retry(&self)->bool{self.failures<4}
-    pub fn plan(&mut self,at:[f64;3],goal:Cell,now:u64,mut edge:impl FnMut(Cell,Cell)->bool)->Option<Step>{
+    pub fn plan(&mut self,at:[f64;3],goal:Cell,now:u64,edge:impl FnMut(Cell,Cell)->bool)->Option<Step>{self.plan_height(at,goal,now,false,edge)}
+    pub fn plan_height(&mut self,at:[f64;3],goal:Cell,now:u64,height:bool,mut edge:impl FnMut(Cell,Cell)->bool)->Option<Step>{
         let start=cell(at)?;
         if self.last_time.is_some_and(|t|now<t){self.active=None;return None;}
         self.last_time=Some(now);self.blocked.retain(|_,t|now<*t);
         if !self.can_retry(){return None;}
         if let Some(mut a)=self.active.take(){
-            if a.cell!=start&&a.goal==goal&&near(start,a.cell)&&edge(start,a.cell){
+            if a.cell!=start&&a.goal==goal&&near_height(start,a.cell,height)&&edge(start,a.cell){
                 let d=gap(at,center(a.cell));
                 if d+0.08<a.best{a.best=d;a.last_progress=now;}
                 if now.saturating_sub(a.last_progress)<1_200{
@@ -66,7 +68,7 @@ impl Navigator{
             }
         }
         if !self.can_retry(){return None;}
-        let c=next(start,goal,false,edge,|p|if self.blocked.contains_key(&p){u32::MAX}else if self.visited.contains(&p){4}else{0})?;
+        let c=next(start,goal,height,edge,|p|if self.blocked.contains_key(&p){u32::MAX}else if self.visited.contains(&p){4}else{0})?;
         self.active=Some(Active{cell:c,goal,best:gap(at,center(c)),last_progress:now,accepted:false});
         Some(Step{cell:c,issue:true})
     }
@@ -82,6 +84,12 @@ impl Navigator{
  #[test]fn height_only_when_enabled(){assert!(next([0;3],[1,1,0],false,|_,_|true,|_|0).is_none());assert_eq!(next([0;3],[1,1,0],true,|_,p|p==[1,1,0],|_|0),Some([1,1,0]));}
  #[test]fn vertical_edge_must_be_verified(){assert!(next([0;3],[1,1,0],true,|_,p|p[1]==0,|_|0).is_none());}
  #[test]fn overflow_bounds(){assert!(next([i32::MAX,0,0],[i32::MIN,0,0],true,|_,_|true,|_|0).is_none());}
+ #[test]fn navigator_height_revalidates(){
+    let mut n=Navigator::default();let a=n.plan_height([0.5,0.,0.5],[1,1,0],0,true,|_,p|p==[1,1,0]).unwrap();
+    assert_eq!(a.cell,[1,1,0]);n.accepted(a.cell);
+    assert!(!n.plan_height([0.6,0.,0.5],[1,1,0],100,true,|_,p|p==[1,1,0]).unwrap().issue);
+    assert_eq!(n.plan_height([0.6,0.,0.5],[1,1,0],150,true,|_,_|false),None);
+ }
  #[test]fn rejected_route_changes(){let mut n=Navigator::default();let a=n.plan([0.5,0.,0.5],[3,0,0],0,flat).unwrap();n.rejected(a.cell,1);assert_eq!(n.plan([0.5,0.,0.5],[3,0,0],2,flat).unwrap().cell,[0,0,1]);}
  #[test]fn no_reissue_until_needed(){let mut n=Navigator::default();let a=n.plan([0.5,0.,0.5],[3,0,0],0,flat).unwrap();n.accepted(a.cell);assert!(!n.plan([0.6,0.,0.5],[3,0,0],500,flat).unwrap().issue);}
  #[test]fn stall_tries_another_route(){let mut n=Navigator::default();let a=n.plan([0.5,0.,0.5],[3,0,0],0,flat).unwrap();n.accepted(a.cell);let b=n.plan([0.5,0.,0.5],[3,0,0],1200,flat).unwrap();assert_ne!(a.cell,b.cell);}

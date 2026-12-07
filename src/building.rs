@@ -1,0 +1,268 @@
+//! Candidate offline building by the real mob, using a marked, finite volume.
+//! Only ordinary full-block materials; no player-attributed placement, overwrite or raw setBlock.
+use mod_api::*;
+use crate::construction::{Design,Material,Placement,Pos};
+
+#[cfg(not(mira_legacy_sdk_check))]
+mod native{
+    use super::*;
+    use crate::{construction::{self,Blueprint,Project,Snapshot,Observation,Cell,Next},navigation,pack::{Inventory,BuildReceipt},mining};
+    use std::collections::{BTreeMap,BTreeSet};
+    pub struct Anchor{level:LevelRef,body:u128,player:PlayerRef,ground:Pos,state:BlockState,origin:Pos}
+    pub struct Mark{anchor:Anchor,design:Design,deadline:u64}
+    pub struct Job{
+        pub body:EntityRef,pub player:PlayerRef,pub level:LevelRef,
+        uuid:u128,blueprint:Blueprint,project:Project,material:Material,
+        survey:Vec<Pos>,cursor:usize,snapshot:Snapshot,built:BTreeSet<Pos>,
+        receipt:Option<(Placement,BuildReceipt)>,nav:navigation::Navigator,deadline:u64,
+    }
+    fn center(p:Pos)->[f64;3]{p.map(|x|f64::from(x)+0.5)}
+    fn foot(p:[f64;3])->Option<Pos>{
+        let p=p.map(f64::floor);p.iter().all(|x|x.is_finite()&&*x>=f64::from(i32::MIN)&&*x<=f64::from(i32::MAX)).then(||p.map(|x|x as i32))
+    }
+    fn border(host:&dyn Host,level:LevelRef,p:Pos)->bool{
+        let Some([a,b,c,d])=level.world_border(host)else{return false;};
+        let x=f64::from(p[0]);let z=f64::from(p[2]);x>=a&&z>=b&&x+1.<=c&&z+1.<=d
+    }
+    pub fn state(host:&dyn Host,material:Material)->Option<BlockState>{
+        let states=host.block_states();
+        let key=states.key(crate::materials::kind_id(material))?;
+        let state=states.default_state(key).ok()?;
+        (states.collision_is_full_block(state)==Some(true)&&states.has_block_entity(state)==Some(false)).then_some(state)
+    }
+    pub fn capture(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef)->Option<Anchor>{
+        let level=e.level(host)?;
+        if !mining::authorized(host,p,e,level)||!mining::local_rules(host,level)||!crate::body::registered(host,e){return None;}
+        let pe=p.entity();let eye=pe.eye_position(host)?;let [yaw,pitch]=pe.rotation(host)?;
+        let end=*crate::materials::rays(eye,f64::from(yaw),f64::from(pitch))?.get(12)?;
+        let Ok(ClipOutcome::Hit(hit))=level.clip(host,eye,end,ClipBlock::Outline,ClipFluid::Any,CollisionContext::Entity(pe))else{return None;};
+        if hit.miss||hit.inside||hit.world_border||super::super::dist(eye,hit.location)>4.5{return None;}
+        let ground=hit.block;
+        if (hit.location[1]-(f64::from(ground[1])+1.)).abs()>0.02||level.entity_ticking(host,ground)!=Some(true){return None;}
+        let state=level.block_state(host,ground)?;
+        if host.block_states().collision_is_full_block(state)!=Some(true){return None;}
+        let origin=[ground[0],ground[1].checked_add(1)?,ground[2]];
+        if !border(host,level,origin)||!super::super::block_is_air(host,level,origin){return None;}
+        Some(Anchor{level,body:e.uuid(host)?,player:p,ground,state,origin})
+    }
+    impl Anchor{
+        fn valid(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef)->bool{
+            self.player==p&&e.uuid(host)==Some(self.body)&&mining::authorized(host,p,e,self.level)&&mining::local_rules(host,self.level)
+                &&level_ground(host,self.level,self.ground,self.state)&&border(host,self.level,self.origin)
+        }
+    }
+    fn level_ground(host:&dyn Host,level:LevelRef,p:Pos,s:BlockState)->bool{
+        level.entity_ticking(host,p)==Some(true)&&level.block_state(host,p)==Some(s)
+    }
+    impl Mark{
+        pub fn create(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,anchor:&Anchor,d:Design,now:u64)->Option<Self>{
+            if !anchor.valid(host,p,e){return None;}
+            let b=Blueprint::generate(d,anchor.body,anchor.origin)?;
+            if b.blocks.keys().chain(b.clearance.iter()).any(|&p|!border(host,anchor.level,p)){return None;}
+            Some(Self{anchor:Anchor{level:anchor.level,body:anchor.body,player:anchor.player,ground:anchor.ground,state:anchor.state,origin:anchor.origin},design:d,deadline:now.saturating_add(120_000)})
+        }
+        pub fn description(&self)->String{
+            let [x,y,z]=self.anchor.origin;
+            let count=Blueprint::generate(self.design,self.anchor.body,self.anchor.origin).map_or(0,|b|b.blocks.len());
+            format!("Mira: Marquei a origem em {x}, {y}, {z}, avançando em +X e +Z. O projeto {}×{} usará {count} blocos de {}. Ainda não alterei o terreno. Diga @Mira, execute o projeto marcado, se aprovar.",self.design.width,self.design.depth,self.design.material.label())
+        }
+        pub fn valid(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,d:Design,now:u64)->bool{
+            now<self.deadline&&d==self.design&&self.anchor.valid(host,p,e)
+        }
+    }
+    fn full(host:&dyn Host,level:LevelRef,p:Pos)->bool{
+        level.entity_ticking(host,p)==Some(true)&&level.block_state(host,p).is_some_and(|s|host.block_states().collision_is_full_block(s)==Some(true))
+    }
+    fn face_visible(host:&dyn Host,e:EntityRef,level:LevelRef,eye:[f64;3],target:Pos,support:Pos)->bool{
+        let Some((face,inner))=construction::support_face(target,support)else{return false;};
+        if !eye.iter().all(|x|x.is_finite())||super::super::dist(eye,face)>3.0||!full(host,level,support){return false;}
+        let Ok(ClipOutcome::Hit(hit))=level.clip(host,eye,inner,ClipBlock::Outline,ClipFluid::Any,CollisionContext::Entity(e))else{return false;};
+        !hit.miss&&!hit.inside&&!hit.world_border&&hit.block==support&&super::super::dist(hit.location,face)<0.04
+    }
+    pub fn valid_placement(host:&dyn Host,e:EntityRef,level:LevelRef,a:Placement,s:BlockState)->bool{
+        if !level.in_place(host)||e.level(host)!=Some(level)||e.on_ground(host)!=Some(true)||e.is_in_water(host)!=Some(false)
+            ||!border(host,level,a.target)||level.entity_ticking(host,a.target)!=Some(true)
+            ||!super::super::block_is_air(host,level,a.target)||state(host,a.material)!=Some(s)
+            ||level.can_survive(host,a.target,s)!=Ok(true)||level.is_unobstructed(host,a.target,s)!=Ok(true){return false;}
+        e.eye_position(host).is_some_and(|eye|face_visible(host,e,level,eye,a.target,a.support))
+    }
+    fn safe_cell(host:&dyn Host,level:LevelRef,eye:[f64;3],at:Pos)->bool{
+        let (Some(up),Some(down))=(at[1].checked_add(1),at[1].checked_sub(1))else{return false;};
+        let above=[at[0],up,at[2]];let floor=[at[0],down,at[2]];
+        if [at,above,floor].into_iter().any(|p|level.entity_ticking(host,p)!=Some(true))||!border(host,level,at){return false;}
+        let [x,_,z]=center(at);let y=f64::from(at[1]);
+        level.line_of_sight(host,eye,[x,y+0.9,z])==Some(true)
+            &&super::super::safe_ground(host,level,floor)&&super::super::block_is_air(host,level,at)
+            &&super::super::block_is_air(host,level,above)&&level.has_collisions(host,[x-0.31,y,z-0.31,x+0.31,y+1.95,z+0.31])==Some(false)
+    }
+    fn edge(host:&dyn Host,level:LevelRef,eye:[f64;3],from:Pos,to:Pos)->bool{
+        if !safe_cell(host,level,eye,to){return false;}
+        if to[1]>from[1]{
+            let Some(y)=from[1].checked_add(2)else{return false;};
+            if level.entity_ticking(host,[from[0],y,from[2]])!=Some(true)||!super::super::block_is_air(host,level,[from[0],y,from[2]]){return false;}
+        }else if to[1]<from[1]{
+            let Some(y)=from[1].checked_add(1)else{return false;};
+            if level.entity_ticking(host,[to[0],y,to[2]])!=Some(true)||!super::super::block_is_air(host,level,[to[0],y,to[2]]){return false;}
+        }
+        true
+    }
+    impl Job{
+        pub fn start(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,mark:Mark,now:u64)->Option<Self>{
+            if !mark.valid(host,p,e,mark.design,now)||!crate::body::registered(host,e){return None;}
+            let uuid=mark.anchor.body;let level=mark.anchor.level;
+            let blueprint=Blueprint::generate(mark.design,uuid,mark.anchor.origin)?;
+            let survey=construction::survey_cells(&blueprint);
+            if survey.len()>1400{return None;}
+            Some(Self{body:e,player:p,level,uuid,blueprint,project:Project::default(),material:mark.design.material,
+                survey,cursor:0,snapshot:Snapshot::default(),built:BTreeSet::new(),receipt:None,
+                nav:navigation::Navigator::default(),deadline:now.saturating_add(600_000)})
+        }
+        pub fn status(&self)->String{format!("Construção: {}/{} blocos colocados e confirmados. {}",self.built.len(),self.blueprint.blocks.len(),if self.issued(){"Verificando a última colocação."}else{"Verificando terreno, apoio, estoque e caminho."})}
+        pub fn issued(&self)->bool{self.receipt.is_some()}
+        pub fn expired(&self,now:u64)->bool{now>=self.deadline}
+        fn finish(&self,why:&str)->Option<String>{Some(format!("Mira: {why} {} de {} blocos do projeto foram colocados e confirmados.",self.built.len(),self.blueprint.blocks.len()))}
+        fn scan(&mut self,host:&dyn Host,tick:u64)->Result<bool,String>{
+            if self.cursor==0{self.snapshot=Snapshot{scope:self.uuid,now:tick,safe:true,executor:true,..Snapshot::default()};}
+            let end=(self.cursor+128).min(self.survey.len());
+            for &p in &self.survey[self.cursor..end]{
+                let required=self.blueprint.blocks.contains_key(&p)||self.blueprint.clearance.contains(&p);
+                let state=if border(host,self.level,p)&&self.level.entity_ticking(host,p)==Some(true){self.level.block_state(host,p)}else{None};
+                let Some(state)=state else{
+                    if required{return Err(format!("A célula {:?} não está carregada ou está fora dos limites.",p));}
+                    continue;
+                };
+                let facts=host.block_states();
+                let air=facts.is_air(state)==Some(true);
+                let own=self.built.contains(&p);
+                let expected=state.block().id(host)==Some(crate::materials::kind_id(self.material));
+                if required&&((own&&!expected)||(!own&&!air)){return Err(format!("Encontrei uma alteração ou obstáculo em {:?}. Não vou sobrescrever.",p));}
+                let cell=if air{Cell::Air}else if expected&&facts.collision_is_full_block(state)==Some(true){Cell::Block(self.material)}
+                    else if facts.collision_is_full_block(state)==Some(true){Cell::Solid}else{Cell::Obstruction};
+                self.snapshot.cells.insert(p,Observation{cell,tick,allowed:required,reachable:false});
+            }
+            self.cursor=end;
+            self.snapshot.now=tick;
+            Ok(end==self.survey.len())
+        }
+        fn outstanding(&self,at:[f64;3])->Vec<Pos>{
+            let phase=self.blueprint.blocks.iter().filter(|(p,_)|!self.built.contains(*p)).map(|(_,t)|t.phase).min();
+            let mut result:Vec<_>=self.blueprint.blocks.iter().filter(|(p,t)|!self.built.contains(*p)&&Some(t.phase)==phase).map(|(&p,_)|p).collect();
+            result.sort_by(|a,b|super::super::dist(at,center(*a)).total_cmp(&super::super::dist(at,center(*b))));
+            result
+        }
+        fn faces(&mut self,host:&dyn Host,actor:[f64;3],eye:[f64;3],s:BlockState){
+            for p in self.outstanding(actor).into_iter().filter(|p|super::super::dist(eye,center(*p))<=3.9).take(64){
+                if self.level.is_unobstructed(host,p,s)!=Ok(true)||self.level.can_survive(host,p,s)!=Ok(true){continue;}
+                for support in construction::neighbors(p){
+                    if face_visible(host,self.body,self.level,eye,p,support){
+                        self.snapshot.reachable_faces.insert((p,support));
+                        if let Some(o)=self.snapshot.cells.get_mut(&p){o.reachable=true;}
+                    }
+                }
+            }
+        }
+        fn waypoint(&mut self,host:&dyn Host,pos:[f64;3],eye:[f64;3],now:u64)->Option<navigation::Step>{
+            let feet=foot(pos)?;let height=eye[1]-pos[1];if !(0.5..=2.5).contains(&height){return None;}
+            let mut candidates=Vec::new();let mut seen=BTreeSet::new();let level=self.level;let body=self.body;
+            for target in self.outstanding(pos).into_iter().take(8){
+                let supports:Vec<_>=construction::neighbors(target).filter(|&p|full(host,level,p)).collect();
+                if supports.is_empty(){continue;}
+                for dy in [0,1,-1]{for dx in -2..=2{for dz in -2..=2{
+                    let (Some(x),Some(y),Some(z))=(target[0].checked_add(dx),feet[1].checked_add(dy),target[2].checked_add(dz))else{continue;};
+                    let at=[x,y,z];
+                    if at==feet||(x==target[0]&&z==target[2]&&y<=target[1]&&target[1]-y<=1)||!safe_cell(host,level,eye,at){continue;}
+                    let from=[f64::from(x)+0.5,f64::from(y)+height,f64::from(z)+0.5];
+                    if supports.iter().any(|&s|face_visible(host,body,level,from,target,s))&&seen.insert(at){
+                        candidates.push((super::super::dist(pos,from),at));
+                    }
+                    if candidates.len()>=24{break;}
+                }if candidates.len()>=24{break;}}if candidates.len()>=24{break;}}
+                if candidates.len()>=24{break;}
+            }
+            candidates.sort_by(|a,b|a.0.total_cmp(&b.0));
+            self.nav.visit(pos);
+            for (_,goal) in candidates.into_iter().take(4){
+                if let Some(step)=self.nav.plan_height(pos,goal,now,true,|a,b|edge(host,level,eye,a,b)){return Some(step);}
+            }
+            None
+        }
+        pub fn tick(&mut self,host:&mut dyn ServerHost,pack:&Inventory,mob:MobRef,now:u64,safe:bool)->Option<String>{
+            if let Some((placement,receipt))=&self.receipt{
+                match pack.verify_build(host,receipt){
+                    None if !self.expired(now)=>return None,
+                    Some(true)=>{
+                        let Some(tick)=self.level.game_time(host).and_then(|t|u64::try_from(t).ok())else{return self.finish("O tempo do mundo não pôde ser verificado.");};
+                        let mut s=Snapshot{scope:self.uuid,now:tick,..Snapshot::default()};
+                        s.cells.insert(placement.target,Observation{cell:Cell::Block(placement.material),tick,allowed:true,reachable:true});
+                        if !self.project.confirm(&s,self.uuid,Some(1)){return self.finish("O recibo não corresponde ao plano.");}
+                        self.built.insert(placement.target);self.receipt=None;self.cursor=0;self.nav=navigation::Navigator::default();
+                    }
+                    _=>return self.finish("Não consegui confirmar a última colocação. Não vou repeti-la."),
+                }
+            }
+            if self.built.len()==self.blueprint.blocks.len(){return self.finish("Terminei a construção.");}
+            if !safe||self.expired(now)||self.body.uuid(host)!=Some(self.uuid)||!mining::authorized(host,self.player,self.body,self.level)
+                ||!mining::local_rules(host,self.level){return self.finish("Interrompi a construção por segurança, prazo ou autorização.");}
+            let Some(tick)=self.level.game_time(host).and_then(|t|u64::try_from(t).ok())else{return self.finish("Tempo do mundo indisponível.");};
+            match self.scan(host,tick){Ok(false)=>return None,Err(line)=>return self.finish(&line),Ok(true)=>{}}
+            let Some(pos)=self.body.position(host)else{return self.finish("Minha posição não pôde ser confirmada.");};
+            let Some(actor)=foot(pos)else{return self.finish("Minha posição é inválida.");};
+            let Some(eye)=self.body.eye_position(host)else{return self.finish("Minha visão não pôde ser confirmada.");};
+            let Some(s)=state(host,self.material)else{return self.finish("O material deixou de ser um bloco simples suportado.");};
+            self.snapshot.stock=pack.plain_stock(host,self.body,self.material).map(|n|BTreeMap::from([(self.material,n)]));
+            self.faces(host,pos,eye,s);
+            let next=self.project.next(&self.blueprint,&self.snapshot,actor);
+            match next{
+                Next::Place(a)=>{
+                    if !valid_placement(host,self.body,self.level,a,s){self.cursor=0;return None;}
+                    let _=mob.stop(host);let _=mob.look_at(host,center(a.target));
+                    if !self.project.begin(&self.blueprint,&self.snapshot,actor,a){return self.finish("O plano mudou antes da colocação.");}
+                    match pack.place_build(host,self.player,self.body,self.level,a,s){
+                        Ok(receipt)=>self.receipt=Some((a,receipt)),
+                        Err(line)=>return self.finish(&line),
+                    }
+                }
+                Next::Approach=>{
+                    let Some(step)=self.waypoint(host,pos,eye,now)else{return self.finish("Não encontrei caminho seguro para a próxima face de apoio.");};
+                    if step.issue{
+                        let [x,y,z]=step.cell;let at=[f64::from(x)+0.5,f64::from(y),f64::from(z)+0.5];
+                        if mob.move_to_path(host,vec![PathNode::new(at)],0.85).is_ok(){self.nav.accepted(step.cell);}
+                        else{self.nav.rejected(step.cell,now);if !self.nav.can_retry(){return self.finish("Esgotei as tentativas de navegação.");}}
+                    }
+                }
+                Next::Need(_,n)=>return self.finish(&format!("Ainda faltam {n} blocos simples na mochila ou mão secundária.")),
+                Next::StockUnknown=>return self.finish("Não consegui verificar os materiais."),
+                Next::Unsupported=>return self.finish("Não encontrei apoio real para a próxima fase."),
+                Next::Complete=>return self.finish("Projeto verificado."),
+                Next::Conflict(p)|Next::Permission(p)|Next::Survey(p)=>return self.finish(&format!("Não consegui confirmar a célula {:?}.",p)),
+                _=>return self.finish("O plano não permite outra colocação segura."),
+            }
+            self.cursor=0;None
+        }
+    }
+}
+#[cfg(not(mira_legacy_sdk_check))]
+pub use native::{Anchor,Mark,Job,capture,valid_placement};
+
+#[cfg(mira_legacy_sdk_check)]
+pub struct Anchor;
+#[cfg(mira_legacy_sdk_check)]
+pub struct Mark;
+#[cfg(mira_legacy_sdk_check)]
+pub fn capture(_: &mut dyn ServerHost,_:PlayerRef,_:EntityRef)->Option<Anchor>{None}
+#[cfg(mira_legacy_sdk_check)]
+impl Mark{
+    pub fn create(_: &mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:&Anchor,_:Design,_:u64)->Option<Self>{None}
+    pub fn description(&self)->String{"Construção indisponível no SDK legado.".into()}
+    pub fn valid(&self,_:&mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:Design,_:u64)->bool{false}
+}
+#[cfg(mira_legacy_sdk_check)]
+pub struct Job{pub body:EntityRef,pub player:PlayerRef,pub level:LevelRef}
+#[cfg(mira_legacy_sdk_check)]
+impl Job{
+    pub fn start(_: &mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:Mark,_:u64)->Option<Self>{None}
+    pub fn status(&self)->String{"Construção indisponível.".into()}
+    pub fn issued(&self)->bool{false}
+    pub fn expired(&self,_:u64)->bool{true}
+    pub fn tick(&mut self,_:&mut dyn ServerHost,_:&crate::pack::Inventory,_:MobRef,_:u64,_:bool)->Option<String>{Some("Mira: Construção indisponível.".into())}
+}

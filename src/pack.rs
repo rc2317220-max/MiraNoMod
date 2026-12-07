@@ -38,6 +38,10 @@ mod native {
         after:Contents,tool:Option<ItemStack>,count:u32,
     }
     impl MineReceipt{pub fn count(&self)->u32{self.count}}
+    pub struct BuildReceipt{
+        body:EntityRef,uuid:u128,level:LevelRef,tick:i64,at:[i32;3],state:BlockState,
+        after:Contents,offhand:Option<ItemStack>,
+    }
     fn main_hand(e:EntityRef)->ItemPlace{ItemPlace::Equipment{entity:e.id(),slot:EquipmentSlot::MainHand}}
     fn hand(e:EntityRef)->ItemPlace{ItemPlace::Equipment{entity:e.id(),slot:EquipmentSlot::OffHand}}
     fn read(key:&Key,host:&mut dyn ServerHost,e:EntityRef)->Option<Contents>{
@@ -57,6 +61,9 @@ mod native {
     }
     fn item_is(host:&dyn Host,r:&ItemResource,id:&str)->bool{
         r.to_stack(1).is_some_and(|s|s.item().id(host)==Some(id))
+    }
+    fn plain(host:&dyn Host,r:&ItemResource,kind:Material)->bool{
+        r.to_stack(1).is_some_and(|s|s.item().id(host)==Some(crate::materials::kind_id(kind))&&s.same_components(&ItemStack::of(s.item())))
     }
     fn material(host:&dyn Host,r:&ItemResource)->Option<Material>{
         let s=r.to_stack(1)?;
@@ -477,6 +484,67 @@ mod native {
             });
             "Mira: Estou conferindo a entrega.".into()
         }
+        pub fn plain_stock(&self,host:&mut dyn ServerHost,e:EntityRef,kind:Material)->Option<u32>{
+            if self.pending_for(e){return None;}
+            let key=self.key()?;let stored=read(&key,host,e)?;
+            let mut total=0u32;
+            for (r,n) in stored.values(){
+                r.to_stack(1)?;
+                if plain(host,r,kind){total=total.checked_add(*n)?;}
+            }
+            if let Some(s)=handover::read_place(host,&hand(e))?{
+                if plain(host,&ItemResource::of(&s),kind){total=total.checked_add(s.count())?;}
+            }
+            Some(total)
+        }
+        /// Native Level.place_block, with separate explicit survival, support,
+        /// obstruction and item conservation gates. Plain full blocks only.
+        pub fn place_build(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,level:LevelRef,a:crate::construction::Placement,state:BlockState)->Result<BuildReceipt,String>{
+            let Some(key)=self.key()else{return Err("Inventário indisponível.".into());};
+            if self.pending_for(e){return Err("Outra transferência está pendente.".into());}
+            let Some(before)=read(&key,host,e)else{return Err("Não consegui ler a mochila.".into());};
+            let Some(uuid)=e.uuid(host)else{return Err("Identidade indisponível.".into());};
+            let Some(tick)=level.game_time(host)else{return Err("Tempo indisponível.".into());};
+            let place=hand(e);
+            let Some(held)=handover::read_place(host,&place)else{return Err("Não consegui ler a mão secundária.".into());};
+            let slots=AttachedItems::new(&key,Holder::Entity(e.id()),SLOTS,64,|_|true);
+            let use_hand=held.as_ref().is_some_and(|s|plain(host,&ItemResource::of(s),a.material));
+            let (resource,after,changes,expected_hand)=if use_hand{
+                let stack=held.as_ref().unwrap();let resource=ItemResource::of(stack);
+                let left=stack.count().checked_sub(1).ok_or_else(||"Pilha inválida.".to_string())?;
+                let expected=if left==0{None}else{Some(resource.to_stack(left).ok_or_else(||"Pilha inválida.".to_string())?)};
+                (resource,before.clone(),Vec::new(),expected)
+            }else{
+                let Some((r,after,changes))=before.values().filter(|(r,_)|plain(host,r,a.material))
+                    .find_map(|(r,_)|withdraw(&before,r,1).map(|(after,changes)|(r.clone(),after,changes)))
+                    else{return Err("Não tenho um bloco simples compatível.".into());};
+                (r,after,changes,held.clone())
+            };
+            let result=host.transaction(|host,tx|->Result<(),()>{
+                if !crate::mining::authorized(host,p,e,level)||!crate::mining::local_rules(host,level)||!crate::body::registered(host,e)
+                    ||e.uuid(host)!=Some(uuid)||!crate::building::valid_placement(host,e,level,a,state)
+                    ||read(&key,host,e).as_ref()!=Some(&before)
+                    ||!handover::read_place(host,&place).is_some_and(|s|handover::same(&held,&s)){return Err(());}
+                if use_hand{
+                    if place.extract(host,tx,&resource,1).map_err(|_|())?!=1{return Err(());}
+                }else{
+                    for &(i,n) in &changes{if slots.extract_at(host,tx,i,&resource,n).map_err(|_|())?!=n{return Err(());}}
+                }
+                if !level.place_block(host,a.target,state,true).map_err(|_|())?{return Err(());}
+                if level.block_state(host,a.target)!=Some(state)||read(&key,host,e).as_ref()!=Some(&after)
+                    ||!handover::read_place(host,&place).is_some_and(|s|handover::same(&expected_hand,&s)){return Err(());}Ok(())
+            });
+            if result.is_err(){return Err("A colocação ou o consumo não foram confirmados; não vou repetir a operação.".into());}
+            Ok(BuildReceipt{body:e,uuid,level,tick,at:a.target,state,after,offhand:expected_hand})
+        }
+        pub fn verify_build(&self,host:&mut dyn ServerHost,r:&BuildReceipt)->Option<bool>{
+            let Some(tick)=r.level.game_time(host)else{return Some(false);};if tick==r.tick{return None;}
+            Some(tick>r.tick&&r.level.in_place(host)&&r.body.level(host)==Some(r.level)
+                &&r.body.uuid(host)==Some(r.uuid)&&crate::body::registered(host,r.body)
+                &&r.level.block_state(host,r.at)==Some(r.state)
+                &&self.key().is_some_and(|k|read(&k,host,r.body).as_ref()==Some(&r.after))
+                &&handover::read_place(host,&hand(r.body)).is_some_and(|s|handover::same(&r.offhand,&s)))
+        }
         /// Native Level.destroyBlock with Mira as loot/event source. The body
         /// is not a player; player-specific permission hooks are not claimed.
         /// Journal block, native loot, tool durability and inventory together.
@@ -490,7 +558,7 @@ mod native {
             let slots=AttachedItems::new(&key,Holder::Entity(e.id()),SLOTS,64,|_|true);
             let mut receipt=None;
             let result=host.transaction(|host,tx|->Result<(),()>{
-                if !crate::mining::authorized(host,p,e,level)||!crate::mining::local_rules(host,level)
+                if !crate::mining::authorized(host,p,e,level)||!crate::mining::local_rules(host,level)||!crate::body::registered(host,e)
                     ||e.uuid(host)!=Some(uuid)||!crate::mining::valid(host,p,e,level,target)||!crate::mining::reachable(host,e,level,target)
                     ||read(&key,host,e).as_ref()!=Some(&before)
                     ||!crate::mining::tool_and_speed(host,e,level,target).is_some_and(|(actual,_)|handover::same(tool,&actual)){return Err(());}
@@ -562,7 +630,7 @@ mod native {
     }
 }
 #[cfg(not(mira_legacy_sdk_check))]
-pub use native::{Inventory,MineReceipt};
+pub use native::{Inventory,MineReceipt,BuildReceipt};
 #[cfg(mira_legacy_sdk_check)]
 #[derive(Default)]
 pub struct Inventory;

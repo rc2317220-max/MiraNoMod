@@ -20,7 +20,7 @@ mod native{
             ||p.is_creative(host)!=Some(false)||p.is_spectator(host)!=Some(false)
             ||p.has_infinite_materials(host)!=Some(false)||p.entity().level(host)!=Some(level)
             ||e.level(host)!=Some(level)||!level.in_place(host)||super::super::owner(host,e)!=Some(p.uuid())
-            ||!crate::body::registered(host,e){return false;}
+            ||!super::super::is_mira(host,e){return false;}
         let (Some(a),Some(b))=(e.position(host),p.entity().position(host))else{return false;};
         let Some(l)=host.living(e)else{return false;};
         super::super::dist(a,b)<=8.&&l.alive(host)==Some(true)&&l.item_use_remaining(host)==Some(0)
@@ -44,7 +44,9 @@ mod native{
         let d=super::super::dist(from,hit.location);d.is_finite().then_some(d)
     }
     fn supports(at:[i32;3],pos:[f64;3])->bool{
-        foot(pos).is_none_or(|p|p[0]==at[0]&&p[2]==at[2]&&p[1].checked_sub(1)==Some(at[1]))
+        foot(pos).is_none_or(|p|p[1].checked_sub(1)==Some(at[1])
+            &&pos[0]+0.32>f64::from(at[0])&&pos[0]-0.32<f64::from(at[0])+1.
+            &&pos[2]+0.32>f64::from(at[2])&&pos[2]-0.32<f64::from(at[2])+1.)
     }
     fn gravity(id:&str)->bool{
         matches!(id,"minecraft:sand"|"minecraft:red_sand"|"minecraft:gravel"|"minecraft:anvil"|"minecraft:chipped_anvil"|"minecraft:damaged_anvil"|"minecraft:dragon_egg"|"minecraft:suspicious_sand"|"minecraft:suspicious_gravel")||id.ends_with("_concrete_powder")
@@ -117,7 +119,7 @@ mod native{
     impl Job{
         pub fn start(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,kind:MineKind,goal:u32,now:u64)->Option<Self>{
             let level=e.level(host)?;
-            if !(1..=16).contains(&goal)||!authorized(host,p,e,level)||!local_rules(host,level){return None;}
+            if !(1..=16).contains(&goal)||!authorized(host,p,e,level)||!local_rules(host,level)||!crate::body::registered(host,e){return None;}
             let target=select(host,p,e,level,kind)?;
             let (tool,_)=tool_and_speed(host,e,level,target)?;
             Some(Self{body:e,player:p,level,uuid:e.uuid(host)?,kind,goal,done:0,loot:0,deadline:now.saturating_add(90_000),
@@ -161,7 +163,7 @@ mod native{
             }
             let Some((tool,fraction))=tool_and_speed(host,self.body,self.level,t)else{return self.finish(host,"Perdi a ferramenta ou a dureza do bloco não pôde ser confirmada.");};
             if !handover::same(&self.tool,&tool){return self.finish(host,"Minha ferramenta mudou durante a mineração.");}
-            let tick=self.level.game_time(host).and_then(|t|u64::try_from(t).ok())?;
+            let Some(tick)=self.level.game_time(host).and_then(|t|u64::try_from(t).ok())else{return self.finish(host,"O tempo do mundo não pôde ser confirmado.");};
             if !reachable(host,self.body,self.level,t){
                 self.dig=Dig::default();self.clear(host);
                 if tick%5!=0{return None;}

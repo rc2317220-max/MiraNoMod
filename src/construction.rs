@@ -103,9 +103,24 @@ pub enum Next { Pause, WrongScope, Disabled, Survey(Pos), Conflict(Pos), Permiss
 pub struct Project {attempts:BTreeMap<Pos,u8>,pending:Option<Pending>}
 #[derive(Clone,Copy,Debug)]
 struct Pending { action:Placement, scope:u128, issued:u64 }
-fn neighbors(p:Pos)->impl Iterator<Item=Pos>{
+pub fn neighbors(p:Pos)->impl Iterator<Item=Pos>{
     [[0,-1,0],[-1,0,0],[1,0,0],[0,0,-1],[0,0,1],[0,1,0]].into_iter()
         .filter_map(move |d|Some([p[0].checked_add(d[0])?,p[1].checked_add(d[1])?,p[2].checked_add(d[2])?]))
+}
+/// Center of the face on the support, and an endpoint just inside it.
+/// Only adjacent cells admit a face; the native ray must still hit it.
+pub fn support_face(target:Pos,support:Pos)->Option<([f64;3],[f64;3])>{
+    let delta=target.into_iter().zip(support).map(|(a,b)|i64::from(a)-i64::from(b)).collect::<Vec<_>>();
+    if delta.iter().map(|d|d.abs()).sum::<i64>()!=1{return None;}
+    let face=std::array::from_fn(|i|f64::from(support[i])+0.5+delta[i] as f64*0.5);
+    let inner=std::array::from_fn(|i|face[i]-delta[i] as f64*0.015);
+    Some((face,inner))
+}
+/// Unique, bounded survey cells, including potential supports.
+pub fn survey_cells(b:&Blueprint)->Vec<Pos>{
+    let mut set:BTreeSet<_>=b.blocks.keys().chain(b.clearance.iter()).copied().collect();
+    for &p in b.blocks.keys(){set.extend(neighbors(p));}
+    set.into_iter().collect()
 }
 impl Project {
     pub fn next(&self,b:&Blueprint,s:&Snapshot,actor:Pos)->Next{
@@ -178,6 +193,25 @@ impl Project {
     }
 }
 
+#[cfg(test)]
+mod physical_geometry_tests{
+    use super::*;
+    #[test]fn exact_support_face(){
+        assert_eq!(support_face([0,1,0],[0,0,0]),Some(([0.5,1.,0.5],[0.5,0.985,0.5])));
+        assert_eq!(support_face([1,0,0],[0,0,0]),Some(([1.,0.5,0.5],[0.985,0.5,0.5])));
+        assert_eq!(support_face([1,1,0],[0,0,0]),None);
+        assert_eq!(support_face([i32::MAX,0,0],[i32::MIN,0,0]),None);
+    }
+    #[test]fn bounded_unique_survey(){
+        let d=Design{shape:Shape::Shelter,material:Material::Oak,width:12,depth:12};
+        let b=Blueprint::generate(d,1,[0;3]).unwrap();
+        let cells=survey_cells(&b);
+        assert!(cells.len()<=1400);
+        assert!(cells.windows(2).all(|w|w[0]<w[1]));
+        assert!(b.blocks.keys().all(|p|cells.binary_search(p).is_ok()));
+        assert!(b.clearance.iter().all(|p|cells.binary_search(p).is_ok()));
+    }
+}
 #[cfg(test)]
 mod tests{
     use super::*;

@@ -5,7 +5,7 @@ const MENTION: &str = "@Mira";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Intent {
-    Attention, Greeting, Follow, Stay, Autonomous, Status, ReceiveTool, ReturnTool, Transfer(crate::materials::Transfer), Pack(crate::materials::PackRequest), Survey(crate::materials::Search), Recall(crate::materials::Search), Work(crate::work::Request), Build(crate::construction::Design), Language(crate::language::Request), Clarify,
+    Attention, Greeting, Follow, Stay, Autonomous, Status, ReceiveTool, ReturnTool, Transfer(crate::materials::Transfer), Pack(crate::materials::PackRequest), Survey(crate::materials::Search), Recall(crate::materials::Search), Work(crate::work::Request), Build(crate::construction::Design), MarkBuild, ExecuteBuild, Language(crate::language::Request), Clarify,
 }
 
 fn identifier(c: char) -> bool {
@@ -68,6 +68,8 @@ pub fn parse(raw: &str) -> Option<Intent> {
         "pegue minha ferramenta" | "pega minha ferramenta" |
         "pegue a ferramenta da minha mão" | "receba a ferramenta da minha mão" => Intent::ReceiveTool,
         "devolva minha ferramenta" | "devolve minha ferramenta" => Intent::ReturnTool,
+        "marque o local do projeto" | "marque a construção onde estou olhando" => Intent::MarkBuild,
+        "execute o projeto marcado" | "construa o projeto marcado" => Intent::ExecuteBuild,
         _ => crate::materials::parse_pack(words).map(Intent::Pack).or_else(||crate::materials::parse(words).map(Intent::Transfer)).or_else(||crate::materials::Search::parse(words).map(Intent::Survey)).or_else(||crate::materials::Search::recall(words).map(Intent::Recall)).or_else(||crate::work::parse(words).map(Intent::Work)).or_else(||crate::construction::Design::parse(words).map(Intent::Build)).or_else(||crate::language::parse(words).map(Intent::Language)).unwrap_or(Intent::Clarify),
     })
 }
@@ -75,6 +77,13 @@ pub fn parse(raw: &str) -> Option<Intent> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn construction_confirmation_is_explicit(){
+        assert_eq!(parse("@Mira, marque o local do projeto"),Some(Intent::MarkBuild));
+        assert_eq!(parse("@Mira, execute o projeto marcado"),Some(Intent::ExecuteBuild));
+        assert_eq!(parse("execute o projeto marcado"),None);
+        assert_ne!(parse("@Mira, não execute o projeto marcado"),Some(Intent::ExecuteBuild));
+        assert_ne!(parse("@Mira, construa uma casa de madeira 7x5"),Some(Intent::ExecuteBuild));
+    }
     #[test] fn case_sensitive() {
         for s in ["Mira, me siga", "@mira, me siga", "@MIRA", "@Mjra", "oi pessoal"] {
             assert_eq!(parse(s), None, "{s}");
