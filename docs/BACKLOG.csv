@@ -92,8 +92,8 @@ F10 Release,REL-04,Teste prolongado,"Reload, death, memória, inventário e prog
 F10 Release,REL-05,Pacote e versão,"SMOD, logs, checksums e matriz atualizada",Pendente de validação/implementação específica
 V3 Fase 00,BASE-01,Importação R08 completa,OBJ e texturas e arquivos editáveis presentes e validados,Pendente
 V3 Fase 00,BASE-02,Auditoria de SDK e capacidades Preview 8,Pin autenticado e matriz de APIs e hooks por revisão,Pendente
-V3 Fase 02,CHAT-01,Filtro de menção literal @Mira,"Case-sensitive; fronteiras; ignorar @mira e @Mira123 e mensagens sem menção",Pendente
-V3 Fase 02,CHAT-02,Remover comandos legados,"Sem registro /mira ou aliases; sem comandos de debug ou recovery",Pendente
+V3 Fase 02,CHAT-01,Filtro de menção literal @Mira,"Case-sensitive; fronteiras; ignorar @mira e @Mira123 e mensagens sem menção",Candidato escrito; teste pendente
+V3 Fase 02,CHAT-02,Remover comandos legados,"Sem registro /mira ou aliases; sem comandos de debug ou recovery",Candidato escrito; teste pendente
 V3 Fase 02,CHAT-03,Contexto e audiência,"UUID; toda confirmação exige @Mira; sem autoacionamento e vazamento",Pendente
 V3 Fase 02,LANG-01,Gramática e léxico PT-BR,"Gírias, erros após menção, números, negação, pronomes, paráfrases",Pendente
 V3 Fase 02,LANG-02,Intenções compostas e restrições,"192 pedras e conversão parcial; depósito e entrega exata; área protegida",Pendente
@@ -102,7 +102,7 @@ V3 Fase 03,VOICE-02,Áudio PCM e espacial,"Validar API da revisão; posição e 
 V3 Fase 03,VOICE-03,Fila e desempenho de voz,"Latência, cache limitado, interrupção e sem bloquear tick",Pendente
 V3 Fase 04,TASK-01,Primeira coleta física completa,"Receber ferramenta, coletar 15, entregar exatamente ao solicitante",Pendente
 V3 Fase 04,TASK-02,Fila e reservas,"Pedido concorrente, cancelamento, logout, excedente e entrega",Pendente
-V3 Fase 05,TOKEN-01,Receita shaped 3.0,"4 ferro 2 redstone 2 ametista 1 ouro; único item novo",Pendente
+V3 Fase 05,TOKEN-01,Receita shaped 3.0,"4 ferro 2 redstone 2 ametista 1 ouro; único item novo",Candidato escrito; teste pendente
 V3 Fase 05,TOKEN-02,Recuperação idempotente,"1 ou 3 Tokens; falha de spawn e reload; sem cópia ou perda",Pendente
 V3 Fase 05,BODY-04,Autorreparo com ferro,"Até +4 HP, consumo, duração, interrupção e equilíbrio",Pendente
 V3 Fase 06,MEM-01,Memória espacial e semântica,"Coordenadas e dimensão, fonte, confiança, TTL, correção",Pendente

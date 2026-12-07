@@ -82,7 +82,7 @@ pub fn choose(mode: Mode, o: &Observation) -> Intent {
     }
     if o.hunger.is_some_and(|h|h<=6) { return if o.food {Intent::Eat} else {Intent::SeekShelter}; }
     if mode == Mode::Stay { return Intent::Idle; }
-    if o.owner_visible && o.distance_to_owner.is_finite() && o.distance_to_owner>3.0 {
+    if mode == Mode::Follow && o.owner_visible && o.distance_to_owner.is_finite() && o.distance_to_owner>3.0 {
         return Intent::Follow;
     }
     Intent::Idle
@@ -191,6 +191,7 @@ mod tests {
  #[test]fn low_health_refuses_follow(){let o=Observation{health:3.,..Default::default()};assert_eq!(decide_request(Request::Follow,true,&o),Decision::Adapt(Intent::Retreat));}
  #[test]fn refuses_loot(){assert!(matches!(decide_request(Request::LootPrivate,true,&Observation::default()),Decision::Refuse(_)));}
  #[test]fn untrusted_cannot_order(){assert!(matches!(decide_request(Request::Stay,false,&Observation::default()),Decision::Refuse(_)));}
+ #[test]fn autonomous_does_not_follow_owner(){let o=Observation{owner_visible:true,distance_to_owner:8.,..Default::default()};assert_eq!(choose(Mode::Autonomous,&o),Intent::Idle);}
  #[test]fn follow_standoff(){let o=Observation{owner_visible:true,distance_to_owner:4.,..Default::default()};assert_eq!(choose(Mode::Follow,&o),Intent::Follow);assert_eq!(choose(Mode::Stay,&o),Intent::Idle);}
  #[test]fn no_chest_without_permission(){let goal=Goal{present:0,absent:HUNGRY};assert_eq!(plan(HUNGRY|SAFE|CHEST_FOOD_OBSERVED|CHEST_REACHABLE,goal,&SKILLS,&ALL,100),Err(PlanError::Unreachable));}
  #[test]fn goap_chest_chain(){let goal=Goal{present:0,absent:HUNGRY};assert_eq!(plan(HUNGRY|SAFE|CHEST_AUTH|CHEST_FOOD_OBSERVED|CHEST_REACHABLE,goal,&SKILLS,&ALL,100),Ok(vec![SkillId::MoveChest,SkillId::TakeFood,SkillId::Eat]));}

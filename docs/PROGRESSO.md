@@ -26,3 +26,12 @@ R01: 19 testes de núcleo registrados historicamente; não reexecutados nesta re
 V3.0: revisão normativa exclusivamente documental. O código legado (comandos /mira, receita antiga do Token, ausência de voz e de recuperação completa) não foi modificado. Nenhum teste novo ou implementação de gameplay declarada.
 
 Próximo item concreto: F00 — localizar e completar arquivos R08 faltantes, conferir SDK/pin, auditar src/lib.rs e template de entidade, mapear operações reais de jogador, chat e áudio; registrar evidência antes de migrar corpo e comandos.
+
+## Migração inicial de comunicação (candidato, sem build)
+- Removido registro de todos os comandos do mod e instruções de uso legadas.
+- Adicionado filtro literal case-sensitive e gramática limitada; só server_chat de jogador autenticado, resposta privada, sem leitura/persistência de chat não endereçado além do filtro, sem contexto completo.
+- Corrigido modo autônomo que seguia o dono indevidamente; confirmação de tags de modo; ambiguidade de dois corpos próximos recusada.
+- Receita Token shaped V3.0. Desativado vínculo/spawn legado pelo Token; recuperação e primeiro despertar UI ainda não implementados. Não consome Token. Identidades existentes preservadas.
+- Confirmado no fonte do pin que server_chat existe e oferece replies privadas; geração das assinaturas e build não verificados. PCM nativo confirmado na fonte; TTS não implementado.
+- Testes adicionados (10 diálogo, 1 cérebro), não executados: terminal indisponível. Nenhum gate F00/F01/F02/F03 concluído.
+- Próximo item concreto: completar importação R08, autenticar SDK, rodar baseline e testes da migração, verificar corpo e UI de despertar; depois validar chat real e contexto.

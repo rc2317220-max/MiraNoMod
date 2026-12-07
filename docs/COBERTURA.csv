@@ -32,9 +32,9 @@ Emergência,"Lava, fogo, queda, falta de ar",Núcleo testado,Fatos ambientais n�
 Fome,"Fome, saturação, alimentação",Núcleo testado,Sem fome/saturação persistentes reais
 Progressão,"Equipamentos, chefes, metas de longo prazo",Pendente,Planejador hierárquico e conhecimento versionado
 Equilíbrio,"Sem rede/LLM, sem ataques não autorizados, sem teleporte",Código inspecionado + testes,Entidade de base zombie ainda tem efeitos herdados; não equivale a jogador
-Chat V3.0,"Menção literal @Mira e ausência de comandos",Pendente,"Filtro case-sensitive; ignorar demais mensagens; remover comandos existentes"
-Linguagem V3.0,"Gramática semântica PT-BR e contexto",Pendente,"Não apenas regex; quantidades e intenções compostas; respostas fundamentadas"
-Voz V3.0,"TTS feminino offline e PCM espacial",Pendente,"Confirmar SDK; modelo e licença; filas, cache, desempenho e audiência"
+Chat V3.0,"Menção literal @Mira e ausência de comandos",Candidato em código sem build,"Registro removido; filtro, gramática inicial e server_chat escritos; testes e integração pendentes"
+Linguagem V3.0,"Gramática semântica PT-BR e contexto",Candidato inicial sem build,"Somente frases completas de modos/estado; quantidades, contexto e intenções compostas pendentes"
+Voz V3.0,"TTS feminino offline e PCM espacial",Fonte do pin consultada,"open_audio_stream e StreamPlacement::Entity documentados no pin; SDK/binário, voz, licença e execução pendentes"
 Recuperação V3.0,"HP zero, incapacitação, 1 Token ou 3 Tokens",Pendente,"Preservar identidade e memória; sem recriar itens ou clone"
 Memória longa V3.0,"Locais, relações, fatos, estratégias",Pendente,"Schema, migração, backup, TTL e fonte"
 Engenharia V3.0,"Geração paramétrica de farms e diagnóstico",Pendente,"Farm física com produção medida; módulos não presumidos funcionais"

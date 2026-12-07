@@ -48,3 +48,9 @@ por esta primeira versão. A animação é procedural: não é uma biblioteca de
 - `docs/COBERTURA.csv`: estados separados entre teste de núcleo, API e pendência.
 
 Sem build ARM64, sem teste no mundo, sem `.smod` oficial nesta rodada.
+
+## Adendo V3.0 — chat e áudio na revisão fixada
+- [server_chat (vocab)](https://github.com/starling-client/starling/blob/7a34d592d5da792abe8a003eaab564f2711a83fb/crates/sunrise-mod-vocab/src/hooks/server_chat.rs): player_id, UUID, raw_text, message, replies, cancel. Comandos excluídos; resposta de sistema privada ao remetente. Preservar mensagem normal e spam limit, Flow::Continue.
+- [server_chat (gameplay)](https://github.com/starling-client/starling/blob/7a34d592d5da792abe8a003eaab564f2711a83fb/crates/sunrise-gameplay/src/game/native_hooks/server_chat.rs): confirma entrega privada de replies. Não usar chat_recipient como entrada, pois inclui comandos e entrega por destinatário.
+- [AudioClientHost](https://github.com/starling-client/starling/blob/7a34d592d5da792abe8a003eaab564f2711a83fb/crates/sunrise-mod-vocab/src/host/audio.rs) e [guia PCM](https://github.com/starling-client/starling/blob/7a34d592d5da792abe8a003eaab564f2711a83fb/docs/modding/src/how-to/client/audio-streams.md): PCM i16, StreamSpec, áudio mono espacial com Entity, stream handle retido, leitura não bloqueante. Sem necessidade de microfone. Fonte confirma capacidade de reprodução, não síntese de voz nem execução em APK.
+- Assinatura Rust gerada do hook server_chat ainda exige check contra SDK autenticado. O candidato de comunicação não foi compilado nesta rodada.

@@ -2,7 +2,7 @@
 
 Companheira artificial autônoma para Minecraft, em Rust, destinada a Starling/Sunrise Preview 8.
 
-**Especificação vigente: [Plano Diretor V3.0](docs/PLANO_DIRETOR.md).** O código remoto ainda é R01 / 0.1.0-alpha.1, não uma implementação da 3.0 nem SMOD validado. A árvore remota está parcialmente importada: recursos OBJ, texturas e fontes artísticas R08 ainda precisam ser importados do pacote integral.
+**Especificação vigente: [Plano Diretor V3.0](docs/PLANO_DIRETOR.md).** O código remoto é uma migração experimental da R01 para o contrato V3.0, ainda sem SMOD validado. A árvore remota está parcialmente importada: recursos OBJ, texturas e fontes artísticas R08 ainda precisam ser importados do pacote integral.
 
 ## Produto-alvo
 - Inteligência simbólica própria, 100% offline, sem LLM nem API externa.
@@ -12,16 +12,19 @@ Companheira artificial autônoma para Minecraft, em Rust, destinada a Starling/S
 
 ## Legado R01 e migração
 - `src/brain.rs`: decisões, sobrevivência, propriedade, GOAP limitado e memória.
-- `src/lib.rs`: entidade provisória, Token de vínculo, modos, navegação e retirada.
+- `src/lib.rs`: entidade provisória, modos, navegação, retirada e candidato de hook server_chat.
+- `src/dialogue.rs`: primeiro filtro literal e gramática restrita, ainda sem contexto ou tarefas compostas.
 - `src/visual.rs`: renderizador R08 com animação procedural inicial.
 - `assets/` e `data/`: declarações e recursos parciais.
-- Comandos /mira, receita de cobre e uso do Token para vínculo inicial são comportamento legado a substituir; não são parte do plano 3.0.
+- Registro de comandos e criação por Token removidos do código nesta migração; receita shaped V3.0 adicionada. Recuperação e primeiro despertar pela interface ainda indisponíveis, portanto não há caminho de criação de um novo corpo nesta revisão. Vínculos anteriores não são apagados.
 - Não há reativação, TTS ou cobertura integral de habilidades comprovada. Não utilizar em mundo importante.
 
 ## Evidências e reprodução
 ```sh
 rustc --edition=2024 --test src/brain.rs -o /tmp/mira-brain-tests
 /tmp/mira-brain-tests
+rustc --edition=2024 --test src/dialogue.rs -o /tmp/mira-dialogue-tests
+/tmp/mira-dialogue-tests
 cargo sunrise-mod check
 cargo sunrise-mod build
 ```
@@ -35,4 +38,4 @@ cargo sunrise-mod build
 - [Protocolo](AGENTS.md) — regras de implementação e comprovação.
 - [Fontes](docs/FONTES.md), [Preview 8](docs/PREVIEW8.md), [pins](config/versions.env), [repositório](docs/REPOSITORIO.md).
 
-Nenhum código ou asset foi alterado pela revisão de planejamento V3.0.
+A revisão documental V3.0 permanece normativa. A migração de comunicação posterior altera código; compilação/teste do candidato ainda pendentes.
