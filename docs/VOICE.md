@@ -16,3 +16,18 @@ Fontes consultadas:
 - https://github.com/supertone-oss-archive/supertonic/issues/146
 - https://github.com/supertone-oss-archive/supertonic
 Status: pesquisa técnica; runtime e modelo ainda não selecionados/licenciados, sem TTS implementado ou testado.
+
+## Atualização ia-offline-v2 (2026-12-07) — núcleo de voz, sem voz real
+Implementado em `src/voice/` (puro, testado fora do jogo): normalização PT-BR, G2P próprio por regras, fila com prioridade/interrupção, worker em thread com blocos PCM mono i16 e contrapressão, efeito "doce e robótica" (`SweetRobot`) e interface trocável de motores.
+
+Licenças verificadas nesta sessão (registrar SHA256 quando o arquivo for baixado; nada foi baixado nem vai para o Git):
+- Sherpa-ONNX: Apache-2.0. A linha 2.x removeu eSpeak NG e piper-phonemize do código; o texto deve chegar como fonemas ou via léxico. Fonte: https://github.com/k2-fsa/sherpa-onnx/blob/master/LICENSE e https://k2-fsa.github.io/sherpa/onnx/faqs/update-v1.x-to-v2.x-espeak-ng.html
+- eSpeak NG: GPL-3.0 (piper-phonemize herda). Decisão: não usar como reserva no SMOD; o G2P próprio substitui a fonemização. Fonte: issue citada na página acima e COPYING do eSpeak NG.
+- Piper pt_BR faber medium: dataset CC0 (OHF-Voice/voice-datasets), mas o model card atual diz "finetuned from hifi_tts_92" (Hi-Fi TTS, leitora 92). A licença do modelo base e da voz derivada ainda precisa de conferência antes de empacotar. Fonte: https://huggingface.co/rhasspy/piper-voices/blob/42301ec547bc2939386cf0ae9f9050ca05b1d3af/pt/pt_BR/faber/medium/MODEL_CARD
+- `PiperSherpa` exige `license_verified = true` e o arquivo do modelo; sem isso devolve `LicenseUnverified`/`ModelMissing`. O binding nativo não está ligado: devolve `NotLinked`. Nunca finge fala.
+
+Compatibilidade do G2P próprio com o mapa de fonemas (`phoneme_id_map`) do modelo Piper: não verificada; precisa de teste com o modelo real.
+
+Reserva atual: sintetizador de formantes próprio (Klatt simplificado). Transcrição automática de uma frase de teste não reconheceu as palavras (ver evidence/2026-12-07-ia-offline-v2.md): é robótica, mas não inteligível. Não chamar de voz funcional.
+
+Status: F03 continua aberto. Próximo item: ligar Sherpa-ONNX 2.x no cliente, testar faber/cadu/jeff com o G2P próprio, ouvir e medir.
