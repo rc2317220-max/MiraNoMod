@@ -1,0 +1,81 @@
+rustc  --edition=2024 --crate-type cdylib --emit=metadata against recovered SDK
+error[E0599]: no variant, associated function, or constant named `Any` found for enum `mod_api::ClipFluid` in the current scope
+  --> src/survey.rs:47:69
+   |
+47 |         match level.clip(host,eye,end,ClipBlock::Outline,ClipFluid::Any,CollisionContext::Entity(e)){
+   |                                                                     ^^^ variant, associated function, or constant not found in `mod_api::ClipFluid`
+
+error[E0433]: cannot find type `CollisionContext` in this scope
+  --> src/survey.rs:47:73
+   |
+47 |         match level.clip(host,eye,end,ClipBlock::Outline,ClipFluid::Any,CollisionContext::Entity(e)){
+   |                                                                         ^^^^^^^^^^^^^^^^ use of undeclared type `CollisionContext`
+   |
+help: a trait with a similar name exists
+   |
+47 -         match level.clip(host,eye,end,ClipBlock::Outline,ClipFluid::Any,CollisionContext::Entity(e)){
+47 +         match level.clip(host,eye,end,ClipBlock::Outline,ClipFluid::Any,CriterionContext::Entity(e)){
+   |
+
+error[E0061]: this method takes 5 arguments but 6 arguments were supplied
+  --> src/survey.rs:47:21
+   |
+47 |         match level.clip(host,eye,end,ClipBlock::Outline,ClipFluid::Any,CollisionContext::Entity(e)){
+   |                     ^^^^                                                --------------------------- unexpected argument #6
+   |
+note: method defined here
+  --> /home/runner/work/sunrise/sunrise/target/prebuilt/x86_64-unknown-linux-gnu/release/build/sunrise-mod-vocab-a9983429419168f0/out/mod_api_generated_host.rs:2176:7
+help: remove the extra argument
+   |
+47 -         match level.clip(host,eye,end,ClipBlock::Outline,ClipFluid::Any,CollisionContext::Entity(e)){
+47 +         match level.clip(host,eye,end,ClipBlock::Outline,ClipFluid::Any){
+   |
+
+error[E0308]: mismatched types
+  --> src/survey.rs:48:13
+   |
+47 |         match level.clip(host,eye,end,ClipBlock::Outline,ClipFluid::Any,CollisionContext::Entity(e)){
+   |               -------------------------------------------------------------------------------------- this expression has type `Option<ClipHit>`
+48 |             Ok(ClipOutcome::Hit(hit)) if !hit.miss&&!hit.inside&&!hit.world_border=>{
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Option<ClipHit>`, found `Result<_, _>`
+   |
+   = note: expected enum `Option<ClipHit>`
+              found enum `std::result::Result<_, _>`
+
+error[E0308]: mismatched types
+  --> src/survey.rs:59:13
+   |
+47 |         match level.clip(host,eye,end,ClipBlock::Outline,ClipFluid::Any,CollisionContext::Entity(e)){
+   |               -------------------------------------------------------------------------------------- this expression has type `Option<ClipHit>`
+...
+59 |             Ok(ClipOutcome::Miss)=>{},
+   |             ^^^^^^^^^^^^^^^^^^^^^ expected `Option<ClipHit>`, found `Result<_, _>`
+   |
+   = note: expected enum `Option<ClipHit>`
+              found enum `std::result::Result<_, _>`
+
+error[E0609]: no field `subject` on type `&mut mod_api::EntityJoinLevelEvent<'_>`
+   --> src/lib.rs:480:35
+    |
+480 |             let entity=Some(event.subject);
+    |                                   ^^^^^^^ unknown field
+    |
+    = note: available fields are: `dimension`, `entity`, `kind`, `pos`, `loaded_from_disk`, `cancelled`
+
+error[E0433]: cannot find type `ClipOutcome` in this scope
+  --> src/survey.rs:59:16
+   |
+59 |             Ok(ClipOutcome::Miss)=>{},
+   |                ^^^^^^^^^^^ use of undeclared type `ClipOutcome`
+
+error[E0433]: cannot find type `ClipOutcome` in this scope
+  --> src/survey.rs:48:16
+   |
+48 |             Ok(ClipOutcome::Hit(hit)) if !hit.miss&&!hit.inside&&!hit.world_border=>{
+   |                ^^^^^^^^^^^ use of undeclared type `ClipOutcome`
+
+error: aborting due to 8 previous errors
+
+Some errors have detailed explanations: E0061, E0308, E0433, E0599, E0609.
+For more information about an error, try `rustc --explain E0061`.
+exit=1

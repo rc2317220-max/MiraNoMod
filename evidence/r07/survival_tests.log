@@ -1,0 +1,27 @@
+
+running 22 tests
+test alerts::tests::flicker_does_not_reset ... ok
+test alerts::tests::repeated_danger_debounced ... ok
+test alerts::tests::no_danger_no_alert ... ok
+test alerts::tests::new_hazard_immediate ... ok
+test alerts::tests::reset_allows_new_world ... ok
+test survival::tests::air_preempts_threat ... ok
+test survival::tests::away_from_threat ... ok
+test survival::tests::fall_sensor ... ok
+test survival::tests::bounded_scan ... ok
+test survival::tests::fallback_order_and_limit ... ok
+test survival::tests::fall_preempts_fire ... ok
+test survival::tests::fire_preempts_attack ... ok
+test survival::tests::healthy ... ok
+test survival::tests::invalid_sensor ... ok
+test survival::tests::lava_preempts_attack ... ok
+test survival::tests::low_hp ... ok
+test survival::tests::nan_refused ... ok
+test survival::tests::nearest_dry_site ... ok
+test survival::tests::no_approaching_threat ... ok
+test survival::tests::no_downward_cliff ... ok
+test survival::tests::no_far_site ... ok
+test survival::tests::unsafe_sites_refused ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

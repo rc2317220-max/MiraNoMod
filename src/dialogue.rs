@@ -5,7 +5,7 @@ const MENTION: &str = "@Mira";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Intent {
-    Attention, Greeting, Follow, Stay, Autonomous, Status, ReceiveTool, ReturnTool, Transfer(crate::materials::Transfer), Survey(crate::materials::Search), Recall(crate::materials::Search), Work(crate::work::Request), Build(crate::construction::Design), Clarify,
+    Attention, Greeting, Follow, Stay, Autonomous, Status, ReceiveTool, ReturnTool, Transfer(crate::materials::Transfer), Survey(crate::materials::Search), Recall(crate::materials::Search), Work(crate::work::Request), Build(crate::construction::Design), Language(crate::language::Request), Clarify,
 }
 
 fn identifier(c: char) -> bool {
@@ -50,13 +50,17 @@ pub fn parse(raw: &str) -> Option<Intent> {
     let words = normalized.as_str();
     let words = words.strip_prefix("por favor, ").or_else(|| words.strip_prefix("por favor ")).unwrap_or(words);
     let words = words.strip_suffix(", por favor").or_else(|| words.strip_suffix(" por favor")).unwrap_or(words);
+    // Politeness is stripped only at a known leading request boundary;
+    // negations, quoted phrases and other clauses remain in the grammar.
+    let words=["quero que você ","quero que voce ","você poderia ","voce poderia ","por gentileza, ","por gentileza "]
+        .iter().find_map(|prefix|words.strip_prefix(prefix)).unwrap_or(words);
     Some(match words {
         "" => Intent::Attention,
         "oi" | "olá" | "ola" | "bom dia" | "boa tarde" | "boa noite" => Intent::Greeting,
         "me siga" | "me segue" | "siga-me" | "me acompanhe" | "me acompanha" |
-        "vem comigo" | "venha comigo" | "pode me seguir" | "você pode me seguir" => Intent::Follow,
+        "vem comigo" | "venha comigo" | "pode me seguir" | "você pode me seguir" | "me seguir" | "me acompanhar" => Intent::Follow,
         "fique aqui" | "fica aqui" | "espere aqui" | "espera aqui" |
-        "pode ficar aqui" | "pare de me seguir" | "não me siga" => Intent::Stay,
+        "pode ficar aqui" | "ficar aqui" | "pare de me seguir" | "pare de me acompanhar" | "não me siga" => Intent::Stay,
         "fique à vontade" | "fica à vontade" | "pode agir por conta própria" |
         "faça o que quiser" | "pode fazer o que quiser" => Intent::Autonomous,
         "como você está" | "como voce esta" | "quanto de vida você tem" |
@@ -64,7 +68,7 @@ pub fn parse(raw: &str) -> Option<Intent> {
         "pegue minha ferramenta" | "pega minha ferramenta" |
         "pegue a ferramenta da minha mão" | "receba a ferramenta da minha mão" => Intent::ReceiveTool,
         "devolva minha ferramenta" | "devolve minha ferramenta" => Intent::ReturnTool,
-        _ => crate::materials::parse(words).map(Intent::Transfer).or_else(||crate::materials::Search::parse(words).map(Intent::Survey)).or_else(||crate::materials::Search::recall(words).map(Intent::Recall)).or_else(||crate::work::parse(words).map(Intent::Work)).or_else(||crate::construction::Design::parse(words).map(Intent::Build)).unwrap_or(Intent::Clarify),
+        _ => crate::materials::parse(words).map(Intent::Transfer).or_else(||crate::materials::Search::parse(words).map(Intent::Survey)).or_else(||crate::materials::Search::recall(words).map(Intent::Recall)).or_else(||crate::work::parse(words).map(Intent::Work)).or_else(||crate::construction::Design::parse(words).map(Intent::Build)).or_else(||crate::language::parse(words).map(Intent::Language)).unwrap_or(Intent::Clarify),
     })
 }
 
@@ -145,6 +149,26 @@ mod tests {
         assert_eq!(parse("@Mira, onde você viu madeira?"),Some(Intent::Recall(crate::materials::Search::Wood)));
         assert_eq!(parse("onde você viu madeira?"),None);
         assert_eq!(parse("@Mira, procure madeira"),Some(Intent::Survey(crate::materials::Search::Wood)));
+    }
+    #[test] fn semantic_project_continuation(){
+        use crate::language::{Request as R,Outcome,Context};
+        let mut c=Context::default();
+        for (text,expected) in [("@Mira, quero construir uma casa",Outcome::NeedMaterial),("@Mira, de madeira",Outcome::NeedSize(crate::construction::Shape::Shelter))]{let Some(Intent::Language(req))=parse(text)else{panic!("{text}")};assert_eq!(c.apply(req),expected);}
+        let Some(Intent::Language(req))=parse("@Mira, sete por cinco")else{panic!()};assert!(matches!(c.apply(req),Outcome::Ready(_)));
+        assert_eq!(parse("@Mira, quanto falta?"),Some(Intent::Language(R::Review)));
+        assert_eq!(parse("sete por cinco"),None);
+    }
+    #[test] fn compound_and_polite(){
+        assert_eq!(parse("@Mira, você poderia me acompanhar?"),Some(Intent::Follow));
+        assert_eq!(parse("@Mira, quero que você fique aqui"),Some(Intent::Stay));
+        assert!(matches!(parse("@Mira, procure madeira e depois me diga como você está"),Some(Intent::Language(crate::language::Request::Batch(_)))));
+        assert_eq!(parse("@Mira, procure madeira e me siga"),Some(Intent::Clarify));
+        assert_eq!(parse("@Mira, você poderia não me seguir"),Some(Intent::Clarify));
+    }
+    #[test] fn compound_cardinal(){
+        use crate::{materials::Transfer,construction::Material};
+        assert_eq!(parse("@Mira, pegue sessenta e quatro tábuas de carvalho da minha mão"),Some(Intent::Transfer(Transfer::Material{give:true,kind:Material::Oak,count:64})));
+        assert_eq!(parse("@Mira, pegue sessenta e cinco tábuas de carvalho da minha mão"),Some(Intent::Clarify));
     }
     #[test] fn natural_modes_and_status() {
         assert_eq!(parse("@Mira, faça o que quiser"), Some(Intent::Autonomous));

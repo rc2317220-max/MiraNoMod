@@ -2,11 +2,16 @@
 mod brain;
 mod visual;
 mod dialogue;
+mod language;
+mod voice;
+#[cfg(all(target_os="linux",mira_host_voice))]
+mod voice_client;
 mod construction;
 mod resources;
 mod identity;
 mod body;
 mod survival;
+mod alerts;
 mod perception;
 mod handover_contract;
 mod handover;
@@ -38,12 +43,18 @@ struct Runtime {
     last_sample:Option<i64>,
     last_execution:Option<Intent>,
     last_danger:Option<survival::Danger>,
+    alerts:alerts::Alerts,
 }
 struct MiraMod {
     runtime:Mutex<HashMap<EntityRef,Runtime>>,
     dialogue_rate:Mutex<HashMap<u128,Instant>>,
     dialogue_pending:Mutex<pending::Queue<u128,PendingDialogue>>,
     clock:Instant,
+    context:Mutex<language::Store<(PlayerRef,LevelRef,u128)>>,
+    #[cfg(all(target_os="linux",mira_host_voice))]
+    voice_client:voice_client::ClientVoice,
+    #[cfg(all(target_os="linux",mira_host_voice))]
+    voice_serial:std::sync::atomic::AtomicU64,
     work:Mutex<Option<pickup::Pickup>>,
 }
 struct PendingDialogue{
@@ -55,7 +66,11 @@ struct PendingDialogue{
 impl Default for MiraMod{
     fn default()->Self{
         Self{runtime:Mutex::new(HashMap::new()),dialogue_rate:Mutex::new(HashMap::new()),
-            dialogue_pending:Mutex::new(pending::Queue::new(32)),clock:Instant::now(),work:Mutex::new(None)}
+            dialogue_pending:Mutex::new(pending::Queue::new(32)),clock:Instant::now(),context:Mutex::new(language::Store::new()),work:Mutex::new(None),
+            #[cfg(all(target_os="linux",mira_host_voice))]
+            voice_client:voice_client::ClientVoice::default(),
+            #[cfg(all(target_os="linux",mira_host_voice))]
+            voice_serial:std::sync::atomic::AtomicU64::new(1)}
     }
 }
 
@@ -148,18 +163,54 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
             None=>"Mira: Não consegui verificar os itens no momento do pedido.".into(),
             };
         },
-        D::Survey(goal)=>return survey::observe(host,e,goal),
-        D::Recall(goal)=>return survey::recall(host,e,goal),
+        D::Survey(goal)|D::Recall(goal)=>{
+            agent.with_context(host,p,e,|c|c.resource(goal));
+            return if matches!(intent,D::Survey(_)){survey::observe(host,e,goal)}else{survey::recall(host,e,goal)};
+        },
         D::Build(design)=>{
-            let Some(b)=construction::Blueprint::generate(design,1,[0;3]) else{return "Mira: Não consegui calcular esse projeto.".into();};
-            let n=b.blocks.len() as u32;
-            let stock=handover::stock(host,e,design.material);
-            let summary=construction::Blueprint::summary(design).unwrap_or_default();
-            let supply=match stock{
-                Some(s)=>format!(" Na minha mão secundária há {s} blocos desse material; para construir do zero faltam {}. Ainda não tenho um inventário completo.",n.saturating_sub(s)),
-                None=>" Não consegui consultar o material na minha mão secundária.".into(),
+            agent.with_context(host,p,e,|c|c.remember(design));
+            return project_summary(host,e,design);
+        },
+        D::Language(request)=>{
+            use language::{Outcome as O,Query as Q};
+            let Some(outcome)=agent.with_context(host,p,e,|c|c.apply(request)) else{return "Mira: Não consegui confirmar nosso contexto.".into();};
+            let query=|q:Q,host:&mut dyn ServerHost|->String{
+                let intent=match q{Q::Status=>D::Status,Q::Survey(s)=>D::Survey(s),Q::Recall(s)=>D::Recall(s),Q::Project=>D::Language(language::Request::Review),Q::Task=>D::Work(work::Request::Status)};
+                handle_dialogue(agent,host,p,intent,None)
             };
-            return format!("Mira: {summary}{supply}");
+            return match outcome{
+                O::Ready(d)=>project_summary(host,e,d),
+                O::Compare(a,b)=>{
+                    let counts=|d|construction::Blueprint::generate(d,1,[0;3]).map(|p|p.blocks.len()).unwrap_or(0);
+                    let (x,y)=(counts(a),counts(b));
+                    format!("Mira: O projeto atual usa {x} blocos de {}; a alternativa {} por {} usa {y} de {}. Diferença: {:+} blocos. Não alterei o projeto atual.",a.material.label(),b.width,b.depth,b.material.label(),y as i64-x as i64)
+                },
+                O::Advice(d)=>{
+                    let a=handover::stock(host,e,construction::Material::Oak);
+                    let b=handover::stock(host,e,construction::Material::Cobble);
+                    format!("Mira: {}",language::advice(d,a,b).unwrap_or_else(||"Não consegui comparar os materiais.".into()))
+                },
+                O::Fit(d,hypothetical)=>{
+                    let stock=hypothetical.or_else(||handover::stock(host,e,d.material));
+                    let Some(budget)=stock else{return "Mira: Não consegui confirmar a quantidade disponível.".into();};
+                    let Some(next)=language::fit(d,budget) else{return format!("Mira: Com {budget} blocos não consigo manter essa forma. O mínimo é {}. Posso sugerir outra estrutura, mas não alterei o projeto.",language::min_cost(d.shape));};
+                    if agent.with_context(host,p,e,|c|c.remember(next)).is_none(){return "Mira: O contexto mudou; não alterei o projeto.".into();}
+                    let qualifier=if hypothetical.is_some(){"orçamento hipotético"}else{"estoque confirmado na mão secundária"};
+                    format!("Mira: Ajustei apenas o rascunho para o {qualifier} de {budget} blocos. {}",project_summary(host,e,next).trim_start_matches("Mira: "))
+                },
+                O::NeedMaterial=>"Mira: De qual material? Posso planejar com tábuas de carvalho ou pedregulho.".into(),
+                O::NeedSize(shape)|O::InvalidSize(shape)=>format!("Mira: Preciso de dimensões válidas para esse projeto. {} Diga, por exemplo, @Mira, sete por cinco (ou 7 por 3 para muro).",match shape{construction::Shape::Shelter=>"Cada lado entre 5 e 12 blocos.",construction::Shape::Wall=>"Comprimento entre 1 e 12, altura entre 1 e 4.",construction::Shape::Platform=>"Cada lado entre 1 e 12."}),
+                O::NoProject=>"Mira: Não tenho um projeto nesta conversa. Que estrutura você quer planejar?".into(),
+                O::Forgot=>"Mira: Descartei o rascunho desta conversa, sem modificar o mundo.".into(),
+                O::Resource(q)=>query(q,host),
+                O::NoResource=>"Mira: De qual recurso você está falando, madeira ou pedra?".into(),
+                O::Capabilities=>"Mira: Nesta revisão posso interpretar modos de movimento, consultar meu estado, planejar casas, muros e plataformas, observar e lembrar madeira e pedra, e tentar transferir ou recolher materiais oferecidos. A mineração, a construção física e a voz no Android ainda não estão disponíveis.".into(),
+                O::Batch(queries)=>{
+                    let mut lines=Vec::new();
+                    for q in queries.into_iter().flatten(){let line=query(q,host);lines.push(line.strip_prefix("Mira: ").unwrap_or(&line).to_owned());}
+                    format!("Mira: {}",lines.join("\n"))
+                },
+            };
         },
         D::Clarify=>return "Mira: Ainda não consigo interpretar esse pedido com segurança. Pode reformular?".into(),
         D::Status=>{
@@ -204,6 +255,10 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
         Decision::Adapt(_)=>"Mira: Preciso cuidar da minha segurança primeiro.".into(),
     }
 }
+fn project_summary(host:&mut dyn ServerHost,e:EntityRef,d:construction::Design)->String{
+    let stock=handover::stock(host,e,d.material);
+    language::estimate(d,stock).map(|x|format!("Mira: {x}")).unwrap_or_else(||"Mira: Não consegui calcular esse projeto.".into())
+}
 fn tune_mob(host:&mut dyn ServerHost,e:EntityRef) {
     if let Some(m)=host.mob(e){
         // Remove inherited aggressive/default movement goals. Custom locomotion
@@ -223,6 +278,25 @@ fn tune_mob(host:&mut dyn ServerHost,e:EntityRef) {
     let _=e.set_custom_name(host,Some(Text::literal("Mira")));
 }
 impl MiraMod {
+    fn private_reply(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,line:&str,tone:voice::Tone){
+        reply(host,p,line);
+        #[cfg(all(target_os="linux",mira_host_voice))]
+        if body::registered(host,e){
+            let serial=self.voice_serial.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
+            voice_client::send(host,p,e,serial,line,tone);
+        }
+        #[cfg(not(all(target_os="linux",mira_host_voice)))]
+        let _=(e,tone);
+    }
+    fn with_context<R>(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,f:impl FnOnce(&mut language::Context)->R)->Option<R>{
+        let id=body::registered_identity(host,e)?;
+        let level=e.level(host)?;
+        if id.owner!=p.uuid()||p.entity().level(host)!=Some(level){return None;}
+        let key=(p,level,id.body);
+        let mut ctx=self.context.lock().unwrap_or_else(|e|e.into_inner());
+        ctx.retain(|k|k.0.uuid()!=p.uuid()||*k==key);
+        Some(ctx.with(key,self.clock_ms(),f))
+    }
     fn ready_for_work(&self,host:&dyn Host,e:EntityRef)->bool{
         let Some(level)=e.level(host)else{return false;};
         let Some(tick)=level.game_time(host)else{return false;};
@@ -295,7 +369,7 @@ impl MiraMod {
         let rt=guard.entry(e).or_default();
         if rt.plan_level!=Some(level)||rt.last_sample.is_some_and(|t|tick<t){
             rt.plan_level=Some(level);rt.commitment=None;rt.last_execution=None;rt.last_danger=None;
-            rt.last_threat=None;rt.hits=0;rt.next_plan=tick;
+            rt.last_threat=None;rt.hits=0;rt.next_plan=tick;rt.alerts.clear();
         }
         rt.last_sample=Some(tick);
         // Only the authoritative post-damage event records an attacker.
@@ -341,13 +415,17 @@ impl MiraMod {
         let execution=brain::executable(mode,&o,c);
         let settling=!brain::permits_work(c);
         let changed=prior!=Some(c)||last_execution!=Some(execution)||last_danger!=Some(danger);
-        {
+        let (alert,should_plan)={
             let mut guard=self.runtime.lock().unwrap_or_else(|e|e.into_inner());
             let Some(rt)=guard.get_mut(&e)else{return;};
             rt.commitment=Some(c);rt.last_execution=Some(execution);rt.last_danger=Some(danger);
-            if tick<next_plan&&!changed{return;}
-            rt.next_plan=tick.saturating_add(10);
-        }
+            let alert=player.and_then(|_|rt.alerts.observe(danger,tick));
+            let plan=tick>=next_plan||changed;
+            if plan{rt.next_plan=tick.saturating_add(10);}
+            (alert,plan)
+        };
+        if let (Some(p),Some(line))=(player,alert){self.private_reply(host,p,e,&format!("Mira: {line}"),voice::Tone::Alert);}
+        if !should_plan{return;}
         if self.advance_work(host,e,mob,safe,settling){return;}
         match execution {
             Intent::Follow=>{
@@ -367,7 +445,21 @@ impl MiraMod {
 }
 #[mod_api::sunrise_mod]
 impl Hooks for MiraMod {
-    fn register(&self,r:&mut dyn Registrar,_cx:&RegistrationContext){body::register(r);}
+    fn register(&self,r:&mut dyn Registrar,_cx:&RegistrationContext){
+        body::register(r);
+        #[cfg(all(target_os="linux",mira_host_voice))]
+        self.voice_client.register(r);
+    }
+    fn client_tick_post(&self,host:&mut dyn ClientHost,_event:&mut ClientTickPostEvent){
+        #[cfg(all(target_os="linux",mira_host_voice))]
+        self.voice_client.tick(host);
+        #[cfg(not(all(target_os="linux",mira_host_voice)))]
+        let _=host;
+    }
+    fn client_level_unload(&self,_host:&mut dyn ClientHost,_event:&mut ClientLevelUnloadEvent<'_>){
+        #[cfg(all(target_os="linux",mira_host_voice))]
+        self.voice_client.reset();
+    }
     fn create_spawn_position(&self,host:&mut dyn ServerHost,_event:&mut CreateSpawnPositionEvent<'_>)->Flow{
         body::initialize(host);
         Flow::Continue
@@ -377,6 +469,7 @@ impl Hooks for MiraMod {
         self.runtime.lock().unwrap_or_else(|e|e.into_inner()).clear();
         self.dialogue_rate.lock().unwrap_or_else(|e|e.into_inner()).clear();
         self.dialogue_pending.lock().unwrap_or_else(|e|e.into_inner()).clear();
+        self.context.lock().unwrap_or_else(|e|e.into_inner()).clear();
         self.work.lock().unwrap_or_else(|e|e.into_inner()).take();
     }
     fn entity_join_level(&self,host:&mut dyn ServerHost,event:&mut EntityJoinLevelEvent<'_>)->Flow{
@@ -462,7 +555,10 @@ impl Hooks for MiraMod {
             for d in pending{
                 if host.player(d.player.uuid())!=Some(d.player)||d.player.entity().level(host)!=Some(event.level){continue;}
                 let line=handle_dialogue(self,host,d.player,d.intent,d.ticket.as_ref());
-                reply(host,d.player,&line);
+                if let Some(e)=nearby_owned(host,d.player,6.){
+                    let tone=if matches!(d.intent,dialogue::Intent::Greeting|dialogue::Intent::Attention){voice::Tone::Social}else{voice::Tone::Normal};
+                    self.private_reply(host,d.player,e,&line,tone);
+                }else{reply(host,d.player,&line);}
             }
         }
         let tracked:Vec<_>=self.runtime.lock().unwrap_or_else(|e|e.into_inner()).keys().copied().collect();

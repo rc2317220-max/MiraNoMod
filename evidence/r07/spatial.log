@@ -1,0 +1,20 @@
+
+running 15 tests
+test tests::confirmed_nonresource_invalidates ... ok
+test tests::exact_classification ... ok
+test tests::invalid_coordinates_dimension ... ok
+test tests::malformed_duplicate ... ok
+test tests::observed_replacement_invalidates ... ok
+test tests::bounded_file_read ... ok
+test tests::old_hint_not_fresh ... ok
+test tests::recent_preferred_over_stale ... ok
+test tests::rewind_ignores_future ... ok
+test tests::roundtrip ... ok
+test tests::bounded_eviction ... ok
+test tests::scope ... ok
+test tests::wrong_owner_and_schema ... ok
+test tests::pending_write_does_not_replace_existing ... ok
+test tests::disk_preserves_and_rejects_corruption ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

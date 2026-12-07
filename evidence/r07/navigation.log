@@ -1,0 +1,22 @@
+
+running 17 tests
+test tests::bounded_failures ... ok
+test tests::avoidance ... ok
+test tests::direct ... ok
+test tests::height_only_when_enabled ... ok
+test tests::fresh_observation_required ... ok
+test tests::higher_cost_chooses_detour ... ok
+test tests::no_reissue_until_needed ... ok
+test tests::oscillation_no_false_progress ... ok
+test tests::overflow_bounds ... ok
+test tests::progress_renews_waypoint ... ok
+test tests::rejected_route_changes ... ok
+test tests::edge_budget ... ok
+test tests::stall_tries_another_route ... ok
+test tests::time_rewind_refused ... ok
+test tests::unknown_refused ... ok
+test tests::vertical_edge_must_be_verified ... ok
+test tests::bounded_exhaustive_small_maps ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+

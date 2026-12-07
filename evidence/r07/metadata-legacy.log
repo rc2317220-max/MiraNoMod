@@ -1,0 +1,2 @@
+rustc --cfg mira_legacy_sdk_check --edition=2024 --crate-type cdylib --emit=metadata against recovered SDK
+exit=0

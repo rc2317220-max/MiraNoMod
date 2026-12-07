@@ -18,7 +18,7 @@ Alquimia,Produzir e beber/arremessar poções,Simulação parcial,Consumo simbó
 Encantamentos,"Encantar, rebolo, bigorna, ferraria",Pendente,Menus/transações sem suporte direto no fake player
 Agricultura,"Plantar, colher e replantar",Pendente,"Permissões de ação, ferramenta, maturidade, inventário"
 Pesca,"Vara, boia, espera, recompensa",Pendente,Entidade da boia e uso contínuo
-Construção,"Minerar, colocar, construir e farms",Blueprint e planejamento testados R03,"Abrigo/muro/plataforma; percepção e colocação física ainda não integradas"
+Construção,"Minerar, colocar, construir e farms",Blueprint e adaptação de orçamento testados R07,"Abrigo/muro/plataforma, 588 casos de contagem e 1260 de orçamento; executor físico pendente"
 Redstone,"Portas, botões, alavancas, circuitos",Pendente,Interação e conhecimento de estados
 Transporte,"Barco, minecart, cavalo, burro, mula",Pendente,Fake player não monta; executor de veículo necessário
 Montarias,"Domar, equipar, alimentar",Pendente,Interação vanilla e inventários de montaria
@@ -32,9 +32,9 @@ Emergência,"Lava, fogo, queda, falta de ar",Núcleo testado e adaptador candida
 Fome,"Fome, saturação, alimentação",Núcleo testado,Sem fome/saturação persistentes reais
 Progressão,"Equipamentos, chefes, metas de longo prazo",Pendente,Planejador hierárquico e conhecimento versionado
 Equilíbrio,"Sem rede/LLM, sem ataques não autorizados, sem teleporte",Código inspecionado + testes,Entidade de base zombie ainda tem efeitos herdados; não equivale a jogador
-Chat V3.0,"Menção literal @Mira e ausência de comandos",Candidato em código sem build,"Registro removido; filtro, gramática inicial e server_chat escritos; testes e integração pendentes"
-Linguagem V3.0,"Gramática semântica PT-BR e contexto",Candidato inicial sem build,"Somente frases completas de modos/estado; quantidades, contexto e intenções compostas pendentes"
-Voz V3.0,"TTS feminino offline e PCM espacial",Fonte do pin consultada,"open_audio_stream e StreamPlacement::Entity documentados no pin; SDK/binário, voz, licença e execução pendentes"
+Chat V3.0,"Menção literal @Mira e ausência de comandos",Núcleo testado e adaptador candidato R07,"Filtro case-sensitive, fronteiras e ausência de registro de comandos verificados; runtime pendente"
+Linguagem V3.0,"Gramática semântica PT-BR e contexto",Gramática parcial R07 testada,"Rascunhos, números compostos, orçamento e consultas compostas de leitura; intenções físicas compostas e vocabulário amplo pendentes"
+Voz V3.0,"TTS feminino offline e PCM espacial",Síntese host comprovada e PCM candidato,"eSpeak Linux, 12 clipes, fila e adaptador opt-in; timbre neural, licença, Android e runtime pendentes"
 Recuperação V3.0,"HP zero, incapacitação, 1 Token ou 3 Tokens",Pendente,"Preservar identidade e memória; sem recriar itens ou clone"
 Memória longa V3.0,"Locais, relações, fatos, estratégias",Memória espacial V1 candidata R06,"256 observações históricas, persistência e leitura inválida testadas; relações, migração, recovery e runtime pendentes"
 Engenharia V3.0,"Geração paramétrica de farms e diagnóstico",Pendente,"Farm física com produção medida; módulos não presumidos funcionais"
@@ -44,3 +44,4 @@ Offline V3.0,"Cérebro, diálogo, voz, ações sem internet",Pendente,"Teste int
 Coleta R05,"Pilhas oferecidas pelo anfitrião",Candidato Rust integrado,"Transação e recibo posterior; teste de conservação no jogo pendente"
 Mineração R05,"Progresso fracionário por tick",Núcleo puro testado,"FakePlayer depende de LAN; executor offline pendente"
 Histerese R06,"Compromisso e urgência",Núcleo testado e adaptador candidato,"20 ticks provisórios; ação exige condição atual; calibração e runtime pendentes"
+Alertas R07,"Notificações privadas de perigo",Núcleo testado e adaptador candidato,"Cooldown por categoria e evento/sensor vivo; calibrar no jogo"

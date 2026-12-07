@@ -1,0 +1,20 @@
+
+running 15 tests
+test tests::clip_no_lock_or_padding ... ok
+test tests::envelope_bad ... ok
+test tests::alert_not_evicted ... ok
+test tests::envelope_roundtrip ... ok
+test tests::expiry_and_epoch ... ok
+test tests::no_silent_eviction_of_high_priority ... ok
+test tests::only_character_reply ... ok
+test tests::priority ... ok
+test tests::long_reply_complete_sentence ... ok
+test tests::real_backend_host_only ... ignored, requires /usr/bin/espeak and /usr/bin/timeout; run in local voice lab
+test tests::queue_replay_and_bound ... ok
+test tests::text_bounds ... ok
+test tests::wav_invalid ... ok
+test tests::wav_roundtrip ... ok
+test tests::worker_nonblocking_and_stale ... ok
+
+test result: ok. 14 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

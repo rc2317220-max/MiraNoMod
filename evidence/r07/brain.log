@@ -1,0 +1,36 @@
+
+running 31 tests
+test stability_tests::emergency_substitution ... ok
+test stability_tests::explicit_stay_overrides_follow ... ok
+test stability_tests::clock_rewind_resets ... ok
+test stability_tests::hidden_owner_no_motion ... ok
+test stability_tests::hysteresis_fresh_commitment_adopts_immediately ... ok
+test stability_tests::hysteresis_holds_defend_through_brief_flicker ... ok
+test stability_tests::hysteresis_never_delays_escalation ... ok
+test stability_tests::lost_threat_cannot_attack ... ok
+test stability_tests::hysteresis_releases_after_budget ... ok
+test stability_tests::oscillation_escalates_but_does_not_chase ... ok
+test tests::aggression_preempts_request ... ok
+test tests::autonomous_does_not_follow_owner ... ok
+test tests::emergency_overrides_stay ... ok
+test tests::follow_standoff ... ok
+test tests::forgiveness ... ok
+test tests::goal_already_met ... ok
+test tests::goap_chest_chain ... ok
+test tests::goap_cook ... ok
+test tests::low_health_refuses_follow ... ok
+test tests::memory_expires ... ok
+test tests::no_chest_without_permission ... ok
+test tests::no_pvp_without_confirmation ... ok
+test tests::no_unimplemented_actions ... ok
+test tests::no_unknown_health_assumption ... ok
+test tests::oxygen_priority ... ok
+test tests::planner_budget ... ok
+test tests::refuses_loot ... ok
+test tests::requires_cover_before_eating ... ok
+test tests::text_is_not_attack ... ok
+test tests::untrusted_cannot_order ... ok
+test tests::bounded_memory ... ok
+
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

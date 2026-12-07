@@ -1,0 +1,169 @@
+warning: associated items `counts` and `summary` are never used
+  --> src/construction.rs:68:12
+   |
+40 | impl Blueprint {
+   | -------------- associated items in this implementation
+...
+68 |     pub fn counts(&self)->BTreeMap<Material,u32>{
+   |            ^^^^^^
+...
+73 |     pub fn summary(d:Design)->Option<String>{
+   |            ^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: methods `give` and `count` are never used
+  --> src/materials.rs:10:12
+   |
+ 9 | impl Transfer {
+   | ------------- methods in this implementation
+10 |     pub fn give(self)->bool {
+   |            ^^^^
+...
+13 |     pub fn count(self)->u32 {
+   |            ^^^^^
+
+warning: method `label` is never used
+  --> src/materials.rs:83:12
+   |
+67 | impl Search {
+   | ----------- method in this implementation
+...
+83 |     pub fn label(self)->&'static str{match self{Self::Wood=>"carvalho",Self::Stone=>"pedra"}}
+   |            ^^^^^
+
+warning: method `remember` is never used
+   --> src/language.rs:106:12
+    |
+105 | impl Context{
+    | ------------ method in this implementation
+106 |     pub fn remember(&mut self,d:Design){self.draft=Some(Draft{shape:d.shape,material:Some(d.material),size:Some((d.width,d.depth))});}
+    |            ^^^^^^^^
+
+warning: method `retain` is never used
+   --> src/language.rs:148:12
+    |
+145 | impl<K:Eq> Store<K>{
+    | ------------------- method in this implementation
+...
+148 |     pub fn retain(&mut self,mut f:impl FnMut(&K)->bool){self.entries.retain(|(k,_,_)|f(k));}
+    |            ^^^^^^
+
+warning: function `min_cost` is never used
+   --> src/language.rs:182:8
+    |
+182 | pub fn min_cost(shape:Shape)->u32{match shape{Shape::Shelter=>96,Shape::Wall|Shape::Platform=>1}}
+    |        ^^^^^^^^
+
+warning: 6 warnings emitted
+
+
+running 105 tests
+test construction::tests::actual_completion ... ok
+test construction::tests::conserve_materials ... ok
+test construction::tests::cross_scope_confirmation_refused ... ok
+test construction::tests::disabled_executor ... ok
+test construction::tests::exact_face_required ... ok
+test construction::tests::incremental_confirmation ... ok
+test construction::tests::no_breaking ... ok
+test construction::tests::house_geometry ... ok
+test construction::tests::observed_support_only ... ok
+test construction::tests::parse_language ... ok
+test construction::tests::permission ... ok
+test construction::tests::reach_required ... ok
+test construction::tests::rejects_invalid ... ok
+test construction::tests::retry_cap ... ok
+test construction::tests::scope_and_emergency ... ok
+test construction::tests::stale_and_future ... ok
+test construction::tests::uncertain_result_stays_pending ... ok
+test construction::tests::unknown_is_not_air ... ok
+test dialogue::tests::case_sensitive ... ok
+test dialogue::tests::compound_and_polite ... ok
+test dialogue::tests::compound_cardinal ... ok
+test dialogue::tests::construction_requires_address_and_unambiguous_design ... ok
+test dialogue::tests::continuation_needs_mention ... ok
+test dialogue::tests::explicit_materials ... ok
+test dialogue::tests::explicit_tool_handover ... ok
+test dialogue::tests::identifiers_are_not_mentions ... ok
+test dialogue::tests::mention_alone ... ok
+test dialogue::tests::mention_mid_sentence ... ok
+test dialogue::tests::natural_modes_and_status ... ok
+test dialogue::tests::no_commands_or_system_prefixes ... ok
+test dialogue::tests::negation_and_compounds ... ok
+test dialogue::tests::no_unbounded_text ... ok
+test dialogue::tests::punctuation_without_space ... ok
+test dialogue::tests::recall_requires_mention ... ok
+test dialogue::tests::work_requires_mention ... ok
+test handover_contract::tests::exactly_one ... ok
+test handover_contract::tests::not_arbitrary_suffix ... ok
+test dialogue::tests::semantic_project_continuation ... ok
+test handover_contract::tests::occupied_refused ... ok
+test handover_contract::tests::vanilla_tools ... ok
+test language::tests::bounded_and_clear ... ok
+test language::tests::budget_preserves_shape ... ok
+test language::tests::budget_request_not_assumed_stock ... ok
+test construction::tests::no_overlap ... ok
+test language::tests::compare_does_not_mutate ... ok
+test language::tests::comparison_requires_complete_baseline ... ok
+test language::tests::dimensions_first ... ok
+test language::tests::estimate_truthful ... ok
+test language::tests::expiration_and_rewind ... ok
+test language::tests::flexible_slot_order ... ok
+test language::tests::forget_only_draft ... ok
+test language::tests::full_natural ... ok
+test language::tests::invalid_incomplete_draft ... ok
+test language::tests::invalid_keeps_previous ... ok
+test language::tests::isolated_sessions ... ok
+test language::tests::no_context ... ok
+test language::tests::analytical_matches_all_blueprints ... ok
+test language::tests::no_partial_or_mutating_batch ... ok
+test language::tests::numbers ... ok
+test language::tests::recommendation_grounded ... ok
+test language::tests::read_batch ... ok
+test language::tests::references ... ok
+test language::tests::slots ... ok
+test language::tests::revise_preserves ... ok
+test materials::survey_tests::exact_observation ... ok
+test materials::survey_tests::facing_matches_minecraft ... ok
+test materials::survey_tests::invalid_pose_refused ... ok
+test materials::survey_tests::range_and_count ... ok
+test materials::survey_tests::recall_is_distinct_from_scan ... ok
+test materials::tests::exact_id ... ok
+test materials::tests::exact_return ... ok
+test materials::tests::explicit_give ... ok
+test materials::tests::invalid_counts ... ok
+test materials::tests::no_implicit_permission ... ok
+test materials::tests::refuses_ambiguous ... ok
+test materials::tests::tool_unchanged ... ok
+test materials::tests::split_conserves ... ok
+test work::tests::approach_then_receipt ... ok
+test work::tests::changed_target ... ok
+test work::tests::danger ... ok
+test work::tests::detour_progress_extends_timer ... ok
+test work::tests::dig_changed_tool_or_block ... ok
+test work::tests::dig_danger ... ok
+test work::tests::dig_invalid_speed ... ok
+test work::tests::dig_resets_gap ... ok
+test work::tests::dig_waits ... ok
+test work::tests::expire ... ok
+test work::tests::expire_without_body ... ok
+test work::tests::extreme_coordinates ... ok
+test work::tests::natural_requests ... ok
+test work::tests::no_early_receipt ... ok
+test work::tests::nonfinite ... ok
+test work::tests::progress_extends_stuck_timer ... ok
+test work::tests::receipt_timeout_does_not_enable_retry ... ok
+test work::tests::route_detour ... ok
+test work::tests::route_budget ... ok
+test work::tests::route_not_vertical ... ok
+test work::tests::route_straight ... ok
+test work::tests::route_unknown ... ok
+test work::tests::stuck ... ok
+test work::tests::unauthorized ... ok
+test work::tests::uncertain_never_retries ... ok
+test work::tests::unreachable ... ok
+test language::tests::budget_search_is_optimal ... ok
+test construction::tests::complete_shelter_in_order ... ok
+
+test result: ok. 105 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+

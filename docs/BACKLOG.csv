@@ -69,16 +69,16 @@ F7 Conhecimento e projetos,KNOW-01,Registros vanilla versionados,Reload invalida
 F7 Conhecimento e projetos,KNOW-02,Propriedades e compatibilidade,Dados reais em vez de IDs fixos,Pendente de validação/implementação específica
 F7 Conhecimento e projetos,EXP-01,Biomas e estruturas,Somente descoberta e memória,Pendente de validação/implementação específica
 F7 Conhecimento e projetos,EXP-02,Mapas e bússolas,Itens e localização legítima,Pendente de validação/implementação específica
-F7 Conhecimento e projetos,BUILD-01,Blueprint e materiais,Construção por ações e consumo,Núcleo R03 testado; execução física pendente
+F7 Conhecimento e projetos,BUILD-01,Blueprint e materiais,Construção por ações e consumo,Adaptação de orçamento R07 testada; execução física pendente
 F7 Conhecimento e projetos,BUILD-02,Farms e automação,Projeto e manutenção verificáveis,Pendente de validação/implementação específica
 F7 Conhecimento e projetos,RED-01,"Alavancas, botões, sensores, pistões, comparadores",Estados e ticks reais,Pendente de validação/implementação específica
 F7 Conhecimento e projetos,PROG-01,Progressão de ferramentas e armaduras,Recursos reais e aquisição em survival,Pendente de validação/implementação específica
 F7 Conhecimento e projetos,PROG-02,Nether/End/chefes,"Preparação, retirada e objetivos",Pendente de validação/implementação específica
 F7 Conhecimento e projetos,PLAN-01,GOAP e HTN hierárquico,"Preempção, custo, orçamento e replanejamento",GOAP e histerese testados; adaptador candidato e execução HTN pendente
-F8 Social e UI,SOC-01,Pedidos e parser PT-BR,"Gramática semântica, contexto, ambiguidade, autorização, recusa e adaptação",Pendente de validação/implementação específica
+F8 Social e UI,SOC-01,Pedidos e parser PT-BR,"Gramática semântica, contexto, ambiguidade, autorização, recusa e adaptação",Gramática contextual parcial R07 testada; runtime e pedidos físicos compostos pendentes
 F8 Social e UI,SOC-02,Relações e confiança,"Reincidência, perdão e memória durável",Pendente de validação/implementação específica
 F8 Social e UI,SOC-03,Autonomia sem dono,Rotina em chunk carregado,Pendente de validação/implementação específica
-F8 Social e UI,SOC-04,Geração de respostas fundamentadas,Contexto e antispam sem rede ou LLM,Pendente de validação/implementação específica
+F8 Social e UI,SOC-04,Geração de respostas fundamentadas,Contexto e antispam sem rede ou LLM,Respostas calculadas e alertas limitados; runtime pendente
 F8 Social e UI,UI-01,Interação e status,"Vida, fome, equipamento, objetivo, motivo",Pendente de validação/implementação específica
 F8 Social e UI,UI-02,Permissões de armazenamento,Concessão/revogação explícita,Pendente de validação/implementação específica
 F9 Apresentação,ART-01,Renderer R08,"Modelo, UV, emissão, iluminação in-game",Pendente de validação/implementação específica
@@ -92,14 +92,14 @@ F10 Release,REL-04,Teste prolongado,"Reload, death, memória, inventário e prog
 F10 Release,REL-05,Pacote e versão,"SMOD, logs, checksums e matriz atualizada",Pendente de validação/implementação específica
 V3 Fase 00,BASE-01,Importação R08 completa,OBJ e texturas e arquivos editáveis presentes e validados,Pendente
 V3 Fase 00,BASE-02,Auditoria de SDK e capacidades Preview 8,Pin autenticado e matriz de APIs e hooks por revisão,Pendente
-V3 Fase 02,CHAT-01,Filtro de menção literal @Mira,"Case-sensitive; fronteiras; ignorar @mira e @Mira123 e mensagens sem menção",Candidato escrito; teste pendente
-V3 Fase 02,CHAT-02,Remover comandos legados,"Sem registro /mira ou aliases; sem comandos de debug ou recovery",Candidato escrito; teste pendente
-V3 Fase 02,CHAT-03,Contexto e audiência,"UUID; toda confirmação exige @Mira; sem autoacionamento e vazamento",Pendente
-V3 Fase 02,LANG-01,Gramática e léxico PT-BR,"Gírias, erros após menção, números, negação, pronomes, paráfrases",Pendente
-V3 Fase 02,LANG-02,Intenções compostas e restrições,"192 pedras e conversão parcial; depósito e entrega exata; área protegida",Pendente
-V3 Fase 03,VOICE-01,TTS offline PT-BR,"Voz feminina suave, licença, frase inédita, sem rede",Pendente
-V3 Fase 03,VOICE-02,Áudio PCM e espacial,"Validar API da revisão; posição e audiência correta",Pendente
-V3 Fase 03,VOICE-03,Fila e desempenho de voz,"Latência, cache limitado, interrupção e sem bloquear tick",Pendente
+V3 Fase 02,CHAT-01,Filtro de menção literal @Mira,"Case-sensitive; fronteiras; ignorar @mira e @Mira123 e mensagens sem menção",Filtro e testes negativos aprovados; runtime pendente
+V3 Fase 02,CHAT-02,Remover comandos legados,"Sem registro /mira ou aliases; sem comandos de debug ou recovery",Ausência de registro de comandos verificada no fonte; runtime pendente
+V3 Fase 02,CHAT-03,Contexto e audiência,"UUID; toda confirmação exige @Mira; sem autoacionamento e vazamento",Contexto isolado e expirável testado; audiência runtime pendente
+V3 Fase 02,LANG-01,Gramática e léxico PT-BR,"Gírias, erros após menção, números, negação, pronomes, paráfrases",Cardinais compostos e rascunhos testados; léxico amplo pendente
+V3 Fase 02,LANG-02,Intenções compostas e restrições,"192 pedras e conversão parcial; depósito e entrega exata; área protegida",Consultas compostas somente leitura; execução composta pendente
+V3 Fase 03,VOICE-01,TTS offline PT-BR,"Voz feminina suave, licença, frase inédita, sem rede",eSpeak host sintetizou frases inéditas; voz final e Android pendentes
+V3 Fase 03,VOICE-02,Áudio PCM e espacial,"Validar API da revisão; posição e audiência correta",PCM espacial candidato host opt-in; SDK alvo e runtime pendentes
+V3 Fase 03,VOICE-03,Fila e desempenho de voz,"Latência, cache limitado, interrupção e sem bloquear tick",Fila limitada e prioridade testadas; desempenho A55 pendente
 V3 Fase 04,TASK-01,Primeira coleta física completa,"Receber ferramenta, coletar 15, entregar exatamente ao solicitante",Pendente
 V3 Fase 04,TASK-02,Fila e reservas,"Pedido concorrente, cancelamento, logout, excedente e entrega",Pendente
 V3 Fase 05,TOKEN-01,Receita shaped 3.0,"4 ferro 2 redstone 2 ametista 1 ouro; único item novo",Candidato escrito; teste pendente
@@ -111,7 +111,7 @@ V3 Fase 07,TRANS-06,Camelos e veículos adicionais,Interação e movimento confo
 V3 Fase 09,LEARN-01,Aprendizado por casos,"Custos e estratégias validados; sem reescrever código",Pendente
 V3 Fase 09,PLAN-02,Adaptação de estratégia,"Bioma, dimensão, shulkers, risco, falhas e replanejamento",Pendente
 V3 Fase 11,SOC-05,Personalidade e limites,"Recusa, negociação, perdão, iniciativa, silêncio e proteção",Pendente
-V3 Fase 12,BUILD-03,Projetos paramétricos,"Terreno, materiais, estilos, restrições e ordem física",Pendente
+V3 Fase 12,BUILD-03,Projetos paramétricos,"Terreno, materiais, estilos, restrições e ordem física",Dimensões e orçamento paramétricos testados; terreno e construção física pendentes
 V3 Fase 12,BUILD-04,Farm de ferro funcional,"Módulo testado, produção observada, diagnóstico e expansão",Pendente
 V3 Fase 13,UI-03,Interface sem comandos,"Perfil, inventário, tarefas, memórias, projetos, configurações e recovery",Pendente
 V3 Fase 13,ART-05,Animação vocal e social,"Visemas, gestos, olhar, emoções, prioridade física",Pendente

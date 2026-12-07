@@ -1,0 +1,13 @@
+id	text	rate	samples	duration_s	wall_ms	rtf	peak
+1	De qual material? Posso planejar com tábuas de carvalho ou pedregulho.	22050	120084	5.445986	15.945	0.002928	23444
+2	Qual deve ser a largura e o comprimento da casa?	22050	77821	3.529297	13.346	0.003782	25598
+3	Projeto 7 por 5: 128 blocos de tábuas de carvalho (piso/base 35, paredes 58, teto 35). Os detalhes estão no chat.	22050	280981	12.742902	22.356	0.001754	26265
+4	Projeto 5 por 5: 96 blocos de tábuas de carvalho (piso/base 25, paredes 46, teto 25). Os detalhes estão no chat.	22050	273514	12.404263	19.569	0.001578	26265
+5	Projeto 5 por 5: 96 blocos de pedregulho (piso/base 25, paredes 46, teto 25). Os detalhes estão no chat.	22050	260556	11.816599	27.399	0.002319	26265
+6	Estou ficando sem ar! Preciso procurar uma saída.	22050	82622	3.747029	11.562	0.003086	22687
+7	Minha ferramenta é de ferro, mas ainda não confirmei a durabilidade.	22050	106520	4.830839	17.970	0.003720	21972
+8	Lembro de uma árvore em vinte e três, sessenta e quatro, menos oito.	22050	112846	5.117732	14.572	0.002847	22160
+9	Não tenho autorização para abrir esse baú.	22050	67858	3.077460	15.508	0.005039	22257
+10	Olá! Que tal planejarmos um abrigo?	22050	72211	3.274875	16.650	0.005084	25095
+11	Recebi trinta e duas tábuas. Ainda faltam sessenta e quatro.	22050	105654	4.791565	19.311	0.004030	25388
+12	A ameaça passou, mas preciso confirmar se o caminho continua seguro.	22050	113652	5.154286	15.684	0.003043	24298

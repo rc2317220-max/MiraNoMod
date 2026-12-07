@@ -1,0 +1,9 @@
+
+running 4 tests
+test tests::exactly_one ... ok
+test tests::not_arbitrary_suffix ... ok
+test tests::occupied_refused ... ok
+test tests::vanilla_tools ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

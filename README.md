@@ -63,3 +63,8 @@ A árvore Rust inclui a coleta candidata de pilhas oferecidas pelo anfitrião, t
 - @Mira, onde você viu madeira? / onde você viu pedra? consultam histórico espacial; não garantem presença atual.
 - Compromisso de intenção integrado ao tick, com validação de condição viva antes da ação; A* com tentativas limitadas na coleta.
 - 202 testes puros locais aprovados. Sem SMOD instalável, teste no jogo ou SDK alvo autenticado. [Detalhes R06](docs/R06_MEMORIA.md).
+
+## R07 — linguagem e voz
+- Rascunhos contextuais, quantidades por extenso, adaptação ao orçamento e consultas compostas de leitura. Exemplos: "@Mira, quero construir uma casa"; "@Mira, de madeira"; "@Mira, sete por cinco"; "@Mira, adapte o projeto para 96 blocos". Planejamento, não construção física.
+- 249 testes locais aprovados (248 núcleo + 1 síntese experimental host). Voz PCM candidata Linux opt-in; não habilitada no Android. Logs: evidence/r07; WAVs no ZIP integral local.
+- Revisão 0.1.0-alpha.7. Não é SMOD instalável. [Detalhes R07](docs/R07_LINGUAGEM_VOZ.md).

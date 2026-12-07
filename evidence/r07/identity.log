@@ -1,0 +1,26 @@
+
+running 21 tests
+test journal_tests::existing_world_not_initialized ... ok
+test journal_tests::corrupt_claim_refuses ... ok
+test journal_tests::first_wake_only_once ... ok
+test journal_tests::exclusive_concurrent_claim ... ok
+test journal_tests::different_owner_cannot_record ... ok
+test journal_tests::reservation_survives_reopen ... ok
+test journal_tests::orphan_body_refuses ... ok
+test tests::empty_world_allowed ... ok
+test tests::existing_record_never_replaced ... ok
+test tests::legacy_not_replaced ... ok
+test tests::no_zero_body ... ok
+test tests::no_zero_owner ... ok
+test tests::owner_and_body_required ... ok
+test tests::reject_unknown_schema ... ok
+test tests::round_trip_high_bits ... ok
+test tests::unauthorized_refused ... ok
+test tests::unreadable_fails_closed ... ok
+test tests::wrong_dimension_refused ... ok
+test journal_tests::uuid_round_trip ... ok
+test journal_tests::zero_rejected ... ok
+test journal_tests::worlds_independent ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+

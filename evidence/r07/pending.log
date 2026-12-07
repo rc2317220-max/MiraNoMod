@@ -1,0 +1,11 @@
+
+running 6 tests
+test tests::bounded ... ok
+test tests::expires_at_deadline ... ok
+test tests::max_drain_and_order ... ok
+test tests::no_overwrite ... ok
+test tests::other_level_remains_pending ... ok
+test tests::server_stop_discards ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

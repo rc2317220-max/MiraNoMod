@@ -1,0 +1,13 @@
+{
+  "host": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "cpu": "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz",
+  "tts": "eSpeak 1.48.15 pt-br+f3",
+  "clips": 12,
+  "total_seconds": 75.932833,
+  "median_wall_ms": 16.2975,
+  "max_wall_ms": 27.399,
+  "max_rtf": 0.005084,
+  "sample_rate": 22050,
+  "test_passed_core": 248,
+  "test_passed_host": 1
+}

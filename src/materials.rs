@@ -29,16 +29,18 @@ pub fn parse(s:&str)->Option<Transfer> {
     let give=match verb {"pegue"|"pega"|"receba"=>true,"devolva"|"devolve"=>false,_=>return None};
     // Explicit offer from the held slot only; never infer a permission to harvest.
     let rest=if give {rest.strip_suffix(" da minha mão")?} else {rest};
-    let (qty,name)=rest.split_once(' ')?;
-    let count=if !qty.is_empty()&&qty.len()<=2&&qty.bytes().all(|b|b.is_ascii_digit()){
-        qty.parse::<u32>().ok()?
-    }else{match qty {"um"|"uma"=>1,"dois"|"duas"=>2,"três"|"tres"=>3,"quatro"=>4,
-        "cinco"=>5,"seis"=>6,"sete"=>7,"oito"=>8,"nove"=>9,"dez"=>10,"quinze"=>15,_=>return None}};
-    if !(1..=64).contains(&count){return None;}
-    let kind=match name {
-        "tábua de carvalho"|"tábuas de carvalho"|"tabua de carvalho"|"tabuas de carvalho"=>Material::Oak,
-        "pedregulho"|"pedregulhos"=>Material::Cobble,_=>return None,
-    };
+    let mut found=None;
+    for (idx,_) in rest.match_indices(' ') {
+        let name=&rest[idx+1..];
+        let kind=match name {
+            "tábua de carvalho"|"tábuas de carvalho"|"tabua de carvalho"|"tabuas de carvalho"=>Material::Oak,
+            "pedregulho"|"pedregulhos"=>Material::Cobble,_=>continue,
+        };
+        let Some(count)=crate::language::number(&rest[..idx]) else{continue;};
+        if !(1..=64).contains(&count){return None;}
+        if found.replace((kind,count)).is_some(){return None;}
+    }
+    let (kind,count)=found?;
     Some(Transfer::Material{give,kind,count})
 }
 /// Expected counts after moving exactly n; destination must have been empty.
