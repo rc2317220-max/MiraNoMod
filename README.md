@@ -75,3 +75,5 @@ A árvore Rust inclui a coleta candidata de pilhas oferecidas pelo anfitrião, t
 ## R08 — armazenamento de materiais (candidato)
 - Acumulação em pilhas compatíveis e coleta parcial de materiais oferecidos, com conferência posterior.
 - Mochila experimental de 36 slots por corpo, por attachment persistente da engine, para tábuas de carvalho/pedregulho. `@Mira, guarde os materiais na mochila`; `@Mira, retire quinze pedregulhos da mochila`; `@Mira, mostre seu inventário`. Não usar com itens importantes: morte e recuperação ainda não reconciliadas, e a integração não foi compilada/testada nesta rodada. Sem novo item ou comando.
+
+- R08.4–R08.6: entrega exata da mochila ao proprietário e fabricação transacional experimental de tábuas por receita ativa da engine. Exemplos: `@Mira, receba dez troncos de carvalho da minha mão`, `@Mira, fabrique 40 tábuas de carvalho`, `@Mira, me entregue 40 tábuas de carvalho da mochila`. A oferta é vinculada à pilha original. Sem validação no SDK alvo ou mundo; não são uma release instalável. Mineração/colocação não implementadas.

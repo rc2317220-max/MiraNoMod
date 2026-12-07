@@ -64,6 +64,7 @@ struct PendingDialogue{
     level:LevelRef,
     intent:dialogue::Intent,
     ticket:Option<handover::Ticket>,
+    log_offer:Option<pack::LogOffer>,
 }
 impl Default for MiraMod{
     fn default()->Self{
@@ -146,7 +147,7 @@ fn safe_ground(host:&dyn Host,level:LevelRef,pos:[i32;3])->bool{
 }
 /// Initial dialogue supports only already-integrated modes on a nearby, owned
 /// body. Unknown/ambiguous requests cannot execute physical skills.
-fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:dialogue::Intent,ticket:Option<&handover::Ticket>)->String{
+fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:dialogue::Intent,ticket:Option<&handover::Ticket>,log_offer:Option<&pack::LogOffer>)->String{
     use dialogue::Intent as D;
     let Some(e)=nearby_owned(host,p,6.) else {
         return "Sistema Mira: nenhum corpo vinculado disponível por perto.".into();
@@ -157,7 +158,7 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
         D::Work(request)=>return agent.request_work(host,p,e,request),
         D::Pack(request)=>{
             if request!=materials::PackRequest::Status&&(!agent.ready_for_work(host,e)||agent.has_work(e)){return "Mira: Preciso terminar minha tarefa e estar em segurança antes de mover itens da mochila.".into();}
-            return agent.pack.request(host,p,e,request,agent.clock_ms());
+            return agent.pack.request(host,p,e,request,log_offer,agent.clock_ms());
         },
         D::Attention=>return "Mira: Estou aqui. De que você precisa?".into(),
         D::Greeting=>return "Mira: Olá! Como posso ajudar?".into(),
@@ -182,7 +183,7 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
             let Some(outcome)=agent.with_context(host,p,e,|c|c.apply(request)) else{return "Mira: Não consegui confirmar nosso contexto.".into();};
             let query=|q:Q,host:&mut dyn ServerHost|->String{
                 let intent=match q{Q::Status=>D::Status,Q::Survey(s)=>D::Survey(s),Q::Recall(s)=>D::Recall(s),Q::Project=>D::Language(language::Request::Review),Q::Task=>D::Work(work::Request::Status)};
-                handle_dialogue(agent,host,p,intent,None)
+                handle_dialogue(agent,host,p,intent,None,None)
             };
             return match outcome{
                 O::Ready(d)=>project_summary(agent,host,e,d),
@@ -564,7 +565,7 @@ impl Hooks for MiraMod {
                 .take_matching(self.clock_ms(),4,|d|d.level==event.level);
             for d in pending{
                 if host.player(d.player.uuid())!=Some(d.player)||d.player.entity().level(host)!=Some(event.level){continue;}
-                let line=handle_dialogue(self,host,d.player,d.intent,d.ticket.as_ref());
+                let line=handle_dialogue(self,host,d.player,d.intent,d.ticket.as_ref(),d.log_offer.as_ref());
                 if let Some(e)=nearby_owned(host,d.player,6.){
                     let tone=if matches!(d.intent,dialogue::Intent::Greeting|dialogue::Intent::Attention){voice::Tone::Social}else{voice::Tone::Normal};
                     self.private_reply(host,d.player,e,&line,tone);
@@ -604,7 +605,14 @@ impl Hooks for MiraMod {
             };
             Some(t)
         }else{None};
-        let pending=PendingDialogue{player:p,level,intent,ticket};
+        let log_offer=if let dialogue::Intent::Pack(materials::PackRequest::ReceiveLogs(n))=intent{
+            let Some(offer)=nearby_owned(host,p,3.).and_then(|e|pack::capture_logs(host,p,e,n))else{
+                event.replies.push(Text::literal("Mira: Não consegui confirmar os troncos oferecidos na sua mão."));
+                return Flow::Continue;
+            };
+            Some(offer)
+        }else{None};
+        let pending=PendingDialogue{player:p,level,intent,ticket,log_offer};
         if !self.dialogue_pending.lock().unwrap_or_else(|e|e.into_inner())
             .insert(p.uuid(),pending,self.clock_ms(),3000){
             event.replies.push(Text::literal("Mira: Ainda tenho um pedido pendente seu."));
