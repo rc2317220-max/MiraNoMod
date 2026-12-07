@@ -26,7 +26,7 @@ fn catalogue()->Vec<Recipe>{
     PRODUCTS.into_iter().map(|p|Recipe{
         id:product_key(p),output:product_key(p),count:p.yield_count(),
         inputs:ingredients(p,p.yield_count()).expect("admitted recipe"),
-        station:u32::from(p.station()),cost:1
+        station:if p.station(){1}else{0},cost:1
     }).collect()
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]

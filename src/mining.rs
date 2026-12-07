@@ -1,0 +1,210 @@
+//! Candidate native mob mining, never a fake player or an owner-attributed action.
+//! Explicit local-world requests only; no ores, containers, unknown cells or raw block writes.
+use mod_api::*;
+use crate::work::MineKind;
+
+#[cfg(not(mira_legacy_sdk_check))]
+mod native{
+    use super::*;
+    use crate::{work::{self,Dig},navigation,handover,pack::{Inventory,MineReceipt},survival::Danger};
+    #[derive(Clone,Copy,Debug)]
+    pub struct Target{pub at:[i32;3],pub state:BlockState,pub kind:MineKind}
+    pub struct Job{
+        pub body:EntityRef,pub player:PlayerRef,pub level:LevelRef,
+        uuid:u128,kind:MineKind,goal:u32,done:u32,loot:u32,deadline:u64,
+        target:Option<Target>,dig:Dig,tool:Option<ItemStack>,receipt:Option<MineReceipt>,
+        nav:navigation::Navigator,crack:Option<[i32;3]>,last_stage:i32,
+    }
+    pub fn authorized(host:&dyn Host,p:PlayerRef,e:EntityRef,level:LevelRef)->bool{
+        if host.player(p.uuid())!=Some(p)||!p.is_singleplayer_owner(host)
+            ||p.is_creative(host)!=Some(false)||p.is_spectator(host)!=Some(false)
+            ||p.has_infinite_materials(host)!=Some(false)||p.entity().level(host)!=Some(level)
+            ||e.level(host)!=Some(level)||!level.in_place(host)||super::super::owner(host,e)!=Some(p.uuid())
+            ||!crate::body::registered(host,e){return false;}
+        let (Some(a),Some(b))=(e.position(host),p.entity().position(host))else{return false;};
+        let Some(l)=host.living(e)else{return false;};
+        super::super::dist(a,b)<=8.&&l.alive(host)==Some(true)&&l.item_use_remaining(host)==Some(0)
+            &&host.living(p.entity()).and_then(|l|l.alive(host))==Some(true)
+            &&crate::perception::observe(host,e,l).is_some_and(|(o,s)|s.danger(o.health_fraction(),false)==Danger::None)
+    }
+    // The server-only gates are repeated immediately before the journal write.
+    pub fn local_rules(host:&mut dyn ServerHost,level:LevelRef)->bool{
+        host.server_max_players().is_none()
+            &&matches!(level.game_rule(host,"minecraft:mob_griefing"),Ok(Some(GameRuleValue::Bool(true))))
+    }
+    fn center(at:[i32;3])->[f64;3]{at.map(|v|f64::from(v)+0.5)}
+    fn finite(p:[f64;3])->bool{p.iter().all(|x|x.is_finite())}
+    fn foot(p:[f64;3])->Option<[i32;3]>{
+        let p=p.map(f64::floor);p.iter().all(|v|v.is_finite()&&*v>=f64::from(i32::MIN)&&*v<=f64::from(i32::MAX)).then(||p.map(|v|v as i32))
+    }
+    fn ray(host:&dyn Host,e:EntityRef,level:LevelRef,from:[f64;3],at:[i32;3])->Option<f64>{
+        if !finite(from){return None;}
+        let Ok(ClipOutcome::Hit(hit))=level.clip(host,from,center(at),ClipBlock::Outline,ClipFluid::Any,CollisionContext::Entity(e))else{return None;};
+        if hit.miss||hit.inside||hit.world_border||hit.block!=at{return None;}
+        let d=super::super::dist(from,hit.location);d.is_finite().then_some(d)
+    }
+    fn supports(at:[i32;3],pos:[f64;3])->bool{
+        foot(pos).is_none_or(|p|p[0]==at[0]&&p[2]==at[2]&&p[1].checked_sub(1)==Some(at[1]))
+    }
+    fn gravity(id:&str)->bool{
+        matches!(id,"minecraft:sand"|"minecraft:red_sand"|"minecraft:gravel"|"minecraft:anvil"|"minecraft:chipped_anvil"|"minecraft:damaged_anvil"|"minecraft:dragon_egg"|"minecraft:suspicious_sand"|"minecraft:suspicious_gravel")||id.ends_with("_concrete_powder")
+    }
+    pub fn valid(host:&dyn Host,p:PlayerRef,e:EntityRef,level:LevelRef,t:Target)->bool{
+        let Some(pos)=e.position(host)else{return false;};let Some(player)=p.entity().position(host)else{return false;};
+        let Some(feet)=foot(pos)else{return false;};
+        if t.at[1]<feet[1]||supports(t.at,pos)||supports(t.at,player)||level.entity_ticking(host,t.at)!=Some(true)
+            ||level.block_state(host,t.at)!=Some(t.state)||!t.state.block().id(host).is_some_and(|id|t.kind.matches(id))
+            ||host.block_states().has_block_entity(t.state)!=Some(false){return false;}
+        let Some([min_x,min_z,max_x,max_z])=level.world_border(host)else{return false;};
+        let x=f64::from(t.at[0]);let z=f64::from(t.at[2]);
+        if !(x>=min_x&&z>=min_z&&x+1.<=max_x&&z+1.<=max_z){return false;}
+        let Some(y)=t.at[1].checked_add(1)else{return false;};
+        let above=[t.at[0],y,t.at[2]];
+        level.entity_ticking(host,above)==Some(true)
+            &&level.block(host,above).and_then(|b|b.id(host)).is_some_and(|id|!gravity(id))
+    }
+    pub fn tool_and_speed(host:&mut dyn ServerHost,e:EntityRef,level:LevelRef,t:Target)->Option<(Option<ItemStack>,f32)>{
+        let place=ItemPlace::Equipment{entity:e.id(),slot:EquipmentSlot::MainHand};
+        let tool=handover::read_place(host,&place)?;
+        let id=match &tool{Some(s) if s.count()==1=>Some(s.item().id(host)?),Some(_)=>return None,None=>None};
+        if !t.kind.tool(id){return None;}
+        let states=host.block_states();
+        if states.requires_correct_tool(t.state)?&& !tool.as_ref().is_some_and(|s|states.is_correct_tool_for_drops(s,t.state)==Some(true)){return None;}
+        let hardness=states.destroy_speed(t.state)?;
+        let speed=level.block_break_speed(host,t.at,tool.as_ref())?;
+        Some((tool,work::mob_dig_fraction(hardness,speed)?))
+    }
+    pub fn reachable(host:&dyn Host,e:EntityRef,level:LevelRef,t:Target)->bool{
+        e.eye_position(host).and_then(|eye|ray(host,e,level,eye,t.at)).is_some_and(|d|d<=3.)
+            &&e.on_ground(host)==Some(true)&&e.is_in_water(host)==Some(false)
+    }
+    fn select(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,level:LevelRef,kind:MineKind)->Option<Target>{
+        let eye=e.eye_position(host)?;let [_,pitch]=e.rotation(host)?;let yaw=e.head_yaw(host)?;
+        let mut candidates=Vec::new();
+        for end in crate::materials::rays(eye,f64::from(yaw),f64::from(pitch))?{
+            let Ok(ClipOutcome::Hit(hit))=level.clip(host,eye,end,ClipBlock::Outline,ClipFluid::Any,CollisionContext::Entity(e))else{continue;};
+            if hit.miss||hit.inside||hit.world_border||candidates.iter().any(|(_,t):&(f64,Target)|t.at==hit.block){continue;}
+            let Some(state)=level.block_state(host,hit.block)else{continue;};
+            let t=Target{at:hit.block,state,kind};
+            if !valid(host,p,e,level,t){continue;}
+            let Some(d)=ray(host,e,level,eye,t.at).filter(|d|*d<=8.)else{continue;};
+            if tool_and_speed(host,e,level,t).is_some(){candidates.push((d,t));}
+        }
+        candidates.sort_by(|a,b|a.0.total_cmp(&b.0));candidates.first().map(|(_,t)|*t)
+    }
+    fn safe_cell(host:&dyn Host,level:LevelRef,eye:[f64;3],at:[i32;3],target:Target)->bool{
+        let (Some(up),Some(down))=(at[1].checked_add(1),at[1].checked_sub(1))else{return false;};
+        let floor=[at[0],down,at[2]];
+        if floor==target.at||at==target.at||[at,[at[0],up,at[2]],floor].into_iter().any(|p|level.entity_ticking(host,p)!=Some(true)){return false;}
+        let [x,_,z]=center(at);let y=f64::from(at[1]);
+        level.line_of_sight(host,eye,[x,y+0.9,z])==Some(true)&&super::super::safe_ground(host,level,floor)
+            &&super::super::block_is_air(host,level,at)&&super::super::block_is_air(host,level,[at[0],up,at[2]])
+            &&level.has_collisions(host,[x-0.31,y,z-0.31,x+0.31,y+1.95,z+0.31])==Some(false)
+    }
+    fn approach(host:&dyn Host,e:EntityRef,level:LevelRef,t:Target)->Option<[i32;3]>{
+        let pos=e.position(host)?;let eye=e.eye_position(host)?;let feet=foot(pos)?;
+        let height=eye[1]-pos[1];if !(0.5..=2.5).contains(&height){return None;}
+        let mut choices=Vec::new();
+        for dx in -2..=2 {for dz in -2..=2{
+            let (Some(x),Some(z))=(t.at[0].checked_add(dx),t.at[2].checked_add(dz))else{continue;};
+            let at=[x,feet[1],z];
+            if at==feet||!safe_cell(host,level,eye,at,t){continue;}
+            let [x,_,z]=center(at);let from=[x,f64::from(at[1])+height,z];
+            if ray(host,e,level,from,t.at).is_some_and(|d|d<=2.9){choices.push((super::super::dist(pos,from),at));}
+        }}
+        choices.sort_by(|a,b|a.0.total_cmp(&b.0));choices.first().map(|(_,p)|*p)
+    }
+    impl Job{
+        pub fn start(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,kind:MineKind,goal:u32,now:u64)->Option<Self>{
+            let level=e.level(host)?;
+            if !(1..=16).contains(&goal)||!authorized(host,p,e,level)||!local_rules(host,level){return None;}
+            let target=select(host,p,e,level,kind)?;
+            let (tool,_)=tool_and_speed(host,e,level,target)?;
+            Some(Self{body:e,player:p,level,uuid:e.uuid(host)?,kind,goal,done:0,loot:0,deadline:now.saturating_add(90_000),
+                target:Some(target),dig:Dig::default(),tool,receipt:None,nav:navigation::Navigator::default(),crack:None,last_stage:-1})
+        }
+        pub fn status(&self)->String{format!("Mineração: {}/{} blocos confirmados; {} unidades recolhidas. {}",self.done,self.goal,self.loot,if self.issued(){"Verificando a última quebra."}else{"Buscando, aproximando ou minerando um alvo observado."})}
+        pub fn issued(&self)->bool{self.receipt.is_some()}
+        pub fn expired(&self,now:u64)->bool{now>=self.deadline}
+        fn breaker(&self)->Option<i32>{i32::try_from(self.body.id()).ok().filter(|id|*id>0).map(|id|-id)}
+        pub fn clear(&mut self,host:&mut dyn ServerHost){
+            if let (Some(at),Some(id))=(self.crack.take(),self.breaker()){
+                if self.level.in_place(host){let _=self.level.set_break_progress(host,id,at,-1);}
+            }
+            self.last_stage=-1;
+        }
+        fn finish(&mut self,host:&mut dyn ServerHost,why:&str)->Option<String>{
+            self.clear(host);Some(format!("Mira: {why} Minerei {}/{} blocos confirmados e recolhi {} unidades.",self.done,self.goal,self.loot))
+        }
+        pub fn tick(&mut self,host:&mut dyn ServerHost,pack:&Inventory,mob:MobRef,now:u64,safe:bool)->Option<String>{
+            if let Some(receipt)=&self.receipt{
+                match pack.verify_mine(host,receipt){
+                    None if !self.expired(now)=>return None,
+                    Some(true)=>{self.done+=1;self.loot=self.loot.saturating_add(receipt.count());self.receipt=None;self.target=None;self.tool=None;self.dig=Dig::default();self.nav=navigation::Navigator::default();}
+                    _=>return self.finish(host,"Não consegui confirmar a última quebra. Confira o mundo e a mochila; não vou repetir a operação."),
+                }
+            }
+            if self.done>=self.goal{return self.finish(host,"Terminei a tarefa.");}
+            if self.expired(now)||!safe||!authorized(host,self.player,self.body,self.level)||!local_rules(host,self.level)||self.body.uuid(host)!=Some(self.uuid){
+                return self.finish(host,"Interrompi a mineração por prazo, segurança ou autorização.");
+            }
+            if self.target.is_none(){
+                self.target=select(host,self.player,self.body,self.level,self.kind);
+                let Some(t)=self.target else{return self.finish(host,"Não encontrei outro bloco visível e adequado.");};
+                let Some((tool,_))=tool_and_speed(host,self.body,self.level,t)else{return self.finish(host,"Não tenho a ferramenta adequada.");};
+                self.tool=tool;
+            }
+            let Some(t)=self.target else{return self.finish(host,"Alvo indisponível.");};
+            let Some(eye)=self.body.eye_position(host)else{return self.finish(host,"Não consigo confirmar minha visão.");};
+            if !valid(host,self.player,self.body,self.level,t)||ray(host,self.body,self.level,eye,t.at).is_none_or(|d|d>8.){
+                return self.finish(host,"O alvo mudou ou deixou de estar visível.");
+            }
+            let Some((tool,fraction))=tool_and_speed(host,self.body,self.level,t)else{return self.finish(host,"Perdi a ferramenta ou a dureza do bloco não pôde ser confirmada.");};
+            if !handover::same(&self.tool,&tool){return self.finish(host,"Minha ferramenta mudou durante a mineração.");}
+            let tick=self.level.game_time(host).and_then(|t|u64::try_from(t).ok())?;
+            if !reachable(host,self.body,self.level,t){
+                self.dig=Dig::default();self.clear(host);
+                if tick%5!=0{return None;}
+                let Some(pos)=self.body.position(host)else{return self.finish(host,"Minha posição não pôde ser confirmada.");};
+                let Some(goal)=approach(host,self.body,self.level,t)else{return self.finish(host,"Não encontrei uma aproximação segura.");};
+                let level=self.level;
+                self.nav.visit(pos);
+                let Some(step)=self.nav.plan(pos,goal,now,|_,p|safe_cell(host,level,eye,p,t))else{return self.finish(host,"Não consegui alcançar o bloco por um caminho seguro.");};
+                if step.issue{
+                    let [x,y,z]=step.cell;let at=[f64::from(x)+0.5,f64::from(y),f64::from(z)+0.5];
+                    if mob.move_to_path(host,vec![PathNode::new(at)],0.9).is_ok(){self.nav.accepted(step.cell);}
+                    else{self.nav.rejected(step.cell,now);if !self.nav.can_retry(){return self.finish(host,"Esgotei as tentativas de navegação.");}}
+                }
+                return None;
+            }
+            let _=mob.stop(host);let _=mob.look_at(host,center(t.at));
+            let ready=self.dig.tick(1,tick,fraction,true);
+            let stage=((self.dig.progress()*10.).floor() as i32).min(9);
+            if self.last_stage!=stage{
+                if let Some(id)=self.breaker(){if self.level.set_break_progress(host,id,t.at,stage){self.crack=Some(t.at);self.last_stage=stage;}}
+            }
+            if ready{
+                self.clear(host);
+                match pack.mine(host,self.player,self.body,self.level,t,&tool){
+                    Ok(receipt)=>self.receipt=Some(receipt),
+                    Err(line)=>return self.finish(host,&line),
+                }
+            }
+            None
+        }
+    }
+}
+#[cfg(not(mira_legacy_sdk_check))]
+pub use native::{Job,Target,authorized,local_rules,valid,tool_and_speed,reachable};
+
+#[cfg(mira_legacy_sdk_check)]
+pub struct Job{pub body:EntityRef,pub player:PlayerRef,pub level:LevelRef}
+#[cfg(mira_legacy_sdk_check)]
+impl Job{
+    pub fn start(_: &mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:MineKind,_:u32,_:u64)->Option<Self>{None}
+    pub fn status(&self)->String{"Mineração indisponível no SDK legado.".into()}
+    pub fn issued(&self)->bool{false}
+    pub fn expired(&self,_:u64)->bool{true}
+    pub fn clear(&mut self,_:&mut dyn ServerHost){}
+    pub fn tick(&mut self,_:&mut dyn ServerHost,_:&crate::pack::Inventory,_:MobRef,_:u64,_:bool)->Option<String>{Some("Mira: Mineração indisponível.".into())}
+}

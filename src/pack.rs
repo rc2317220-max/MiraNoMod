@@ -33,6 +33,11 @@ mod native {
     }
     struct HandStage{resource:ItemResource,changes:Vec<(usize,u32)>,after:Contents}
     struct Prepared{stow:Option<HandStage>,stages:Vec<Stage>,equip:Option<HandStage>,after:Contents,line:String}
+    pub struct MineReceipt{
+        body:EntityRef,uuid:u128,level:LevelRef,tick:i64,at:[i32;3],state:BlockState,
+        after:Contents,tool:Option<ItemStack>,count:u32,
+    }
+    impl MineReceipt{pub fn count(&self)->u32{self.count}}
     fn main_hand(e:EntityRef)->ItemPlace{ItemPlace::Equipment{entity:e.id(),slot:EquipmentSlot::MainHand}}
     fn hand(e:EntityRef)->ItemPlace{ItemPlace::Equipment{entity:e.id(),slot:EquipmentSlot::OffHand}}
     fn read(key:&Key,host:&mut dyn ServerHost,e:EntityRef)->Option<Contents>{
@@ -307,7 +312,7 @@ mod native {
             }else{None};
             if mining&&held.as_ref().is_some_and(|s|s.count()==1&&s.item().id(host).is_some_and(|id|
                 crate::handover_contract::tool(id)&&id.ends_with("_pickaxe"))){
-                return "Mira: Já tenho uma picareta equipada. Ainda não posso minerar fisicamente nesta revisão.".into();
+                return "Mira: Já tenho uma picareta equipada. Posso tentar minerar pedra visível mediante um pedido explícito.".into();
             }
             let stow=if let Some(s)=&held{
                 if s.count()!=1||!s.item().id(host).is_some_and(crate::handover_contract::tool){
@@ -332,7 +337,7 @@ mod native {
                 }else{None};
                 let tier=if stone{"pedra"}else{"madeira"};
                 if !mining&&stages.is_empty(){return format!("Mira: Já tenho picareta, machado e pá de {tier} na mochila.");}
-                let line=if mining{format!("Mira: Preparei e equipei uma picareta de {tier}. A mineração física ainda não está disponível.")}
+                let line=if mining{format!("Mira: Preparei e equipei uma picareta de {tier}. Posso tentar minerar pedra visível mediante um pedido explícito.")}
                     else{format!("Mira: Preparei meu kit de {tier}: picareta, machado e pá na mochila.")};
                 let prepared=Prepared{stow,stages,equip,after,line};
                 return self.commit_prepared(host,p,e,key,before,level,station,held.as_ref(),prepared,now);
@@ -472,6 +477,67 @@ mod native {
             });
             "Mira: Estou conferindo a entrega.".into()
         }
+        /// Native Level.destroyBlock with Mira as loot/event source. The body
+        /// is not a player; player-specific permission hooks are not claimed.
+        /// Journal block, native loot, tool durability and inventory together.
+        pub fn mine(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,level:LevelRef,target:crate::mining::Target,tool:&Option<ItemStack>)->Result<MineReceipt,String>{
+            let Some(key)=self.key()else{return Err("Inventário indisponível.".into());};
+            if self.pending_for(e){return Err("Existe outra transferência pendente.".into());}
+            let Some(before)=read(&key,host,e)else{return Err("Não consegui ler a mochila.".into());};
+            let Some(uuid)=e.uuid(host)else{return Err("Identidade indisponível.".into());};
+            let Some(tick)=level.game_time(host)else{return Err("Tempo indisponível.".into());};
+            let place=main_hand(e);
+            let slots=AttachedItems::new(&key,Holder::Entity(e.id()),SLOTS,64,|_|true);
+            let mut receipt=None;
+            let result=host.transaction(|host,tx|->Result<(),()>{
+                if !crate::mining::authorized(host,p,e,level)||!crate::mining::local_rules(host,level)
+                    ||e.uuid(host)!=Some(uuid)||!crate::mining::valid(host,p,e,level,target)||!crate::mining::reachable(host,e,level,target)
+                    ||read(&key,host,e).as_ref()!=Some(&before)
+                    ||!crate::mining::tool_and_speed(host,e,level,target).is_some_and(|(actual,_)|handover::same(tool,&actual)){return Err(());}
+                let drops=level.destroy_block(host,target.at,true,tool.as_ref(),Some(e),true).map_err(|_|())?.ok_or(())?;
+                let state=level.block_state(host,target.at).ok_or(())?;
+                if host.block_states().is_air(state)!=Some(true)||drops.is_empty()||drops.len()>36{return Err(());}
+                let mut current=before.clone();let mut count=0u32;
+                for stack in drops{
+                    let n=stack.count();
+                    if !(1..=64).contains(&n)||stack.item().id(host).is_none(){return Err(());}
+                    count=count.checked_add(n).ok_or(())?;
+                    let resource=ItemResource::of(&stack);
+                    let (after,changes)=deposit(host,&slots,&current,&resource,n).ok_or(())?;
+                    for (i,c) in changes{if slots.insert_at(host,tx,i,&resource,c).map_err(|_|())?!=c{return Err(());}}
+                    if read(&key,host,e).as_ref()!=Some(&after){return Err(());}
+                    current=after;
+                }
+                let worn=if let Some(stack)=tool{
+                    let worn=stack.hurt_and_break(host,level,1,None).map_err(|_|())?;
+                    if worn.as_ref().is_some_and(|s|s.count()!=1||!s.same_item(stack)){return Err(());}
+                    if !handover::same(tool,&worn){
+                        let old=ItemResource::of(stack);
+                        if place.extract(host,tx,&old,1).map_err(|_|())?!=1{return Err(());}
+                        if let Some(s)=&worn{
+                            let new=ItemResource::of(s);
+                            if place.insert(host,tx,&new,1).map_err(|_|())?!=1{return Err(());}
+                        }
+                    }
+                    worn
+                }else{None};
+                if !handover::read_place(host,&place).is_some_and(|s|handover::same(&worn,&s))
+                    ||level.block_state(host,target.at)!=Some(state)||read(&key,host,e).as_ref()!=Some(&current){return Err(());}
+                receipt=Some(MineReceipt{body:e,uuid,level,tick,at:target.at,state,after:current,tool:worn,count});
+                Ok(())
+            });
+            if result.is_err(){return Err("A quebra, os drops ou o desgaste não foram confirmados; não repetirei automaticamente.".into());}
+            receipt.ok_or_else(||"Recibo de mineração indisponível; confira os itens.".into())
+        }
+        pub fn verify_mine(&self,host:&mut dyn ServerHost,r:&MineReceipt)->Option<bool>{
+            let Some(tick)=r.level.game_time(host)else{return Some(false);};
+            if tick==r.tick{return None;}
+            Some(tick>r.tick&&r.level.in_place(host)&&r.body.level(host)==Some(r.level)
+                &&r.body.uuid(host)==Some(r.uuid)&&crate::body::registered(host,r.body)
+                &&r.level.block_state(host,r.at)==Some(r.state)
+                &&self.key().is_some_and(|k|read(&k,host,r.body).as_ref()==Some(&r.after))
+                &&handover::read_place(host,&main_hand(r.body)).is_some_and(|s|handover::same(&r.tool,&s)))
+        }
         pub fn reconcile(&self,host:&mut dyn ServerHost,level:LevelRef,tick:i64,now:u64){
             let pending={
                 let mut g=self.pending.lock().unwrap_or_else(|e|e.into_inner());
@@ -496,7 +562,7 @@ mod native {
     }
 }
 #[cfg(not(mira_legacy_sdk_check))]
-pub use native::Inventory;
+pub use native::{Inventory,MineReceipt};
 #[cfg(mira_legacy_sdk_check)]
 #[derive(Default)]
 pub struct Inventory;

@@ -23,6 +23,7 @@ mod navigation;
 mod pending;
 mod work;
 mod pickup;
+mod mining;
 mod pack;
 use brain::{Mode,Intent,Threat,Request,Decision};
 use mod_api::*;
@@ -58,6 +59,7 @@ struct MiraMod {
     #[cfg(all(target_os="linux",mira_host_voice))]
     voice_serial:std::sync::atomic::AtomicU64,
     work:Mutex<Option<pickup::Pickup>>,
+    mining:Mutex<Option<mining::Job>>,
     pack:pack::Inventory,
 }
 struct PendingDialogue{
@@ -70,7 +72,7 @@ struct PendingDialogue{
 impl Default for MiraMod{
     fn default()->Self{
         Self{runtime:Mutex::new(HashMap::new()),dialogue_rate:Mutex::new(HashMap::new()),
-            dialogue_pending:Mutex::new(pending::Queue::new(32)),clock:Instant::now(),context:Mutex::new(language::Store::new()),work:Mutex::new(None),pack:pack::Inventory::default(),
+            dialogue_pending:Mutex::new(pending::Queue::new(32)),clock:Instant::now(),context:Mutex::new(language::Store::new()),work:Mutex::new(None),mining:Mutex::new(None),pack:pack::Inventory::default(),
             #[cfg(all(target_os="linux",mira_host_voice))]
             voice_client:voice_client::ClientVoice::default(),
             #[cfg(all(target_os="linux",mira_host_voice))]
@@ -212,7 +214,7 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
                 O::Forgot=>"Mira: Descartei o rascunho desta conversa, sem modificar o mundo.".into(),
                 O::Resource(q)=>query(q,host),
                 O::NoResource=>"Mira: De qual recurso você está falando, madeira ou pedra?".into(),
-                O::Capabilities=>"Mira: Nesta revisão posso interpretar modos de movimento, consultar meu estado, planejar casas, muros e plataformas, observar e lembrar madeira e pedra, tentar transferir ou recolher materiais oferecidos e usar a mochila experimental. Também posso tentar fabricar tábuas, gravetos e bancadas, e ferramentas de madeira e pedra perto de uma bancada real. Posso tentar equipá-las pela mochila e preparar um kit ou uma picareta fabricando ingredientes intermediários. A mineração, a construção física e a voz no Android ainda não estão disponíveis.".into(),
+                O::Capabilities=>"Mira: Nesta revisão posso interpretar modos de movimento, consultar meu estado, planejar casas, muros e plataformas, observar e lembrar madeira e pedra, tentar transferir ou recolher materiais oferecidos e usar a mochila experimental. Também posso tentar fabricar tábuas, gravetos e bancadas, e ferramentas de madeira e pedra perto de uma bancada real. Posso tentar equipá-las pela mochila e preparar um kit ou uma picareta fabricando ingredientes intermediários. A mineração experimental de carvalho e pedra em mundo local pode ser solicitada; construção física e voz no Android ainda não estão disponíveis.".into(),
                 O::Batch(queries)=>{
                     let mut lines=Vec::new();
                     for q in queries.into_iter().flatten(){let line=query(q,host);lines.push(line.strip_prefix("Mira: ").unwrap_or(&line).to_owned());}
@@ -252,7 +254,7 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
     match brain::decide_request(req,true,&o){
         Decision::Accept(m)=>{
             if !set_mode(host,e,m){return "Mira: Não consegui registrar essa mudança com segurança.".into();}
-            if !agent.work.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e&&j.job.state==work::State::Issued){agent.cancel_work(host,e);}
+            if !agent.work_issued(e){agent.cancel_work(host,e);}
             match m{
                 Mode::Stay=>"Mira: Vou ficar por aqui, enquanto for seguro.",
                 Mode::Follow=>"Mira: Vou tentar acompanhá-lo quando for seguro.",
@@ -313,25 +315,62 @@ impl MiraMod {
             &&r.pending.is_none()&&r.last_threat.is_none_or(|(_,t)|tick>=t&&tick.saturating_sub(t)>200)
             &&r.last_danger==Some(survival::Danger::None)&&r.commitment.is_some_and(brain::permits_work))
     }
-    fn has_work(&self,e:EntityRef)->bool{self.pack.pending_for(e)||self.work.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e)}
+    fn mining_active(&self,e:EntityRef)->bool{self.mining.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e)}
+    fn work_issued(&self,e:EntityRef)->bool{
+        self.work.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e&&j.job.state==work::State::Issued)
+            ||self.mining.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e&&j.issued())
+    }
+    fn has_work(&self,e:EntityRef)->bool{self.pack.pending_for(e)||self.mining_active(e)||self.work.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e)}
     fn cancel_work(&self,host:&mut dyn ServerHost,e:EntityRef)->bool{
-        let mut work=self.work.lock().unwrap_or_else(|e|e.into_inner());
-        if !work.as_ref().is_some_and(|j|j.body==e){return false;}
-        work.take();drop(work);
-        if let Some(m)=host.mob(e){let _=m.stop(host);}
-        true
+        let pickup={let mut w=self.work.lock().unwrap_or_else(|e|e.into_inner());if w.as_ref().is_some_and(|j|j.body==e){w.take()}else{None}};
+        let mining={let mut w=self.mining.lock().unwrap_or_else(|e|e.into_inner());if w.as_ref().is_some_and(|j|j.body==e){w.take()}else{None}};
+        let cancelled=pickup.is_some()||mining.is_some();
+        if let Some(mut j)=mining{j.clear(host);}
+        if cancelled{if let Some(m)=host.mob(e){let _=m.stop(host);}}
+        cancelled
+    }
+    fn advance_mining(&self,host:&mut dyn ServerHost,level:LevelRef){
+        let mut j={
+            let mut g=self.mining.lock().unwrap_or_else(|e|e.into_inner());
+            if !g.as_ref().is_some_and(|j|j.level==level){return;}
+            g.take().unwrap()
+        };
+        let now=self.clock_ms();
+        let p=j.player;
+        let Some(mob)=host.mob(j.body)else{
+            j.clear(host);if host.player(p.uuid())==Some(p){reply(host,p,"Mira: Meu corpo não está disponível; a última ação pode não ter sido confirmada.");}return;
+        };
+        let safe=self.ready_for_work(host,j.body);
+        if let Some(line)=j.tick(host,&self.pack,mob,now,safe){
+            if safe{let _=mob.stop(host);}
+            if host.player(p.uuid())==Some(p){reply(host,p,&line);}
+        }else{
+            let mut g=self.mining.lock().unwrap_or_else(|e|e.into_inner());
+            if g.is_none(){*g=Some(j);}
+        }
     }
     fn request_work(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,r:work::Request)->String{
         match r{
             work::Request::Status=>{
+                if let Some(status)=self.mining.lock().unwrap_or_else(|e|e.into_inner()).as_ref().filter(|j|j.body==e&&j.player==p).map(|j|j.status()){return format!("Mira: {status}");}
                 let w=self.work.lock().unwrap_or_else(|e|e.into_inner());
-                w.as_ref().filter(|j|j.body==e&&j.player==p).map_or("Mira: Não tenho uma tarefa de coleta ativa.".into(),|j|format!("Mira: {}",j.status()))
+                w.as_ref().filter(|j|j.body==e&&j.player==p).map_or("Mira: Não tenho uma tarefa ativa.".into(),|j|format!("Mira: {}",j.status()))
             },
             work::Request::Cancel=>{
-                if self.work.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e&&j.job.state==work::State::Issued){return "Mira: A transferência já foi iniciada. Preciso verificar o resultado antes de cancelar.".into();}
+                if self.work_issued(e){return "Mira: Uma ação já foi iniciada. Preciso verificar o resultado antes de cancelar.".into();}
                 if self.cancel_work(host,e){"Mira: Cancelei a tarefa.".into()}else{"Mira: Não há tarefa ativa.".into()}
             },
+            work::Request::Mine(kind,count)=>{
+                if self.has_work(e)||!self.ready_for_work(host,e){return "Mira: Preciso terminar minha tarefa e confirmar condições seguras.".into();}
+                let Some(j)=mining::Job::start(host,p,e,kind,count,self.clock_ms())else{
+                    return "Mira: Não encontrei um bloco visível e adequado, uma ferramenta correta ou autorização de mineração neste mundo local. Preciso de uma picareta para pedra; para carvalho, mão vazia ou machado.".into();
+                };
+                let mut g=self.mining.lock().unwrap_or_else(|e|e.into_inner());
+                if g.is_some(){return "Mira: Já tenho uma mineração ativa.".into();}
+                *g=Some(j);format!("Mira: Vou tentar minerar {count} {} visíveis e guardar os drops reais. Esta habilidade é experimental.",kind.label())
+            },
             work::Request::Collect(kind)=>{
+                if self.mining_active(e){return "Mira: Já tenho uma mineração ativa.".into();}
                 if self.pack.pending_for(e){return "Mira: Preciso verificar a última movimentação da mochila.".into();}
                 if !self.ready_for_work(host,e){return "Mira: Ainda não confirmei condições seguras para trabalhar.".into();}
                 if self.work.lock().unwrap_or_else(|e|e.into_inner()).is_some(){return "Mira: Já tenho uma tarefa ativa.".into();}
@@ -434,6 +473,8 @@ impl MiraMod {
             (alert,plan)
         };
         if let (Some(p),Some(line))=(player,alert){self.private_reply(host,p,e,&format!("Mira: {line}"),voice::Tone::Alert);}
+        // Active mining has its own per-tick executor; do not overwrite its path.
+        if safe&&self.mining_active(e){return;}
         if !should_plan{return;}
         if self.advance_work(host,e,mob,safe,settling){return;}
         match execution {
@@ -482,6 +523,7 @@ impl Hooks for MiraMod {
         self.context.lock().unwrap_or_else(|e|e.into_inner()).clear();
         self.pack.reset();
         self.work.lock().unwrap_or_else(|e|e.into_inner()).take();
+        self.mining.lock().unwrap_or_else(|e|e.into_inner()).take();
     }
     fn entity_join_level(&self,host:&mut dyn ServerHost,event:&mut EntityJoinLevelEvent<'_>)->Flow{
         if event.kind==KIND{
@@ -551,7 +593,10 @@ impl Hooks for MiraMod {
     fn level_tick_post(&self,host:HostSide,event:&mut LevelTickPostEvent){
         let HostSide::Server(host)=host else{return;};
         let Some(tick)=event.level.game_time(host)else{return;};
-        if tick%5!=0{return;}
+        if tick%5!=0{
+            if event.level.in_place(host){self.advance_mining(host,event.level);}
+            return;
+        }
         // Dialogue callbacks are authenticated on receipt, but world mutation
         // occurs only when the corresponding server level is in place.
         if event.level.in_place(host){
@@ -577,6 +622,15 @@ impl Hooks for MiraMod {
         let entities:Vec<_>=tracked.iter().copied()
             .filter(|e|e.level(host)==Some(event.level)).take(64).collect();
         for e in entities{self.tick_mira(host,event.level,e,tick);}
+        if event.level.in_place(host){self.advance_mining(host,event.level);}
+        let expired_mining={
+            let mut g=self.mining.lock().unwrap_or_else(|e|e.into_inner());
+            if g.as_ref().is_some_and(|j|j.expired(self.clock_ms())){g.take()}else{None}
+        };
+        if let Some(mut j)=expired_mining{
+            j.clear(host);if let Some(m)=host.mob(j.body){let _=m.stop(host);}
+            if host.player(j.player.uuid())==Some(j.player){reply(host,j.player,"Mira: A mineração expirou; confira a última ação, não vou repeti-la.");}
+        }
         if tick%100==0{
             let active=self.work.lock().unwrap_or_else(|e|e.into_inner()).as_ref().map(|j|j.body);
             if let Some(body)=active{if host.entity_residency(body)==EntityResidency::Gone{self.cancel_work(host,body);}}

@@ -3,8 +3,41 @@ use crate::construction::Material;
 use std::collections::{BTreeMap,VecDeque};
 pub type Cell=[i32;3];
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub enum Request { Collect(Material), Status, Cancel }
+pub enum Request { Collect(Material), Mine(MineKind,u32), Status, Cancel }
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum MineKind{Wood,Stone}
+impl MineKind{
+    pub fn label(self)->&'static str{match self{Self::Wood=>"troncos de carvalho",Self::Stone=>"blocos de pedra"}}
+    pub fn matches(self,id:&str)->bool{match self{Self::Wood=>id=="minecraft:oak_log",Self::Stone=>matches!(id,"minecraft:stone"|"minecraft:cobblestone")}}
+    pub fn tool(self,id:Option<&str>)->bool{match (self,id){
+        (Self::Wood,None)=>true,
+        (Self::Wood,Some(id))=>crate::handover_contract::tool(id)&&id.ends_with("_axe"),
+        (Self::Stone,Some(id))=>crate::handover_contract::tool(id)&&id.ends_with("_pickaxe"),
+        _=>false
+    }}
+}
+/// Mob work model, not a player destroy_progress hook: deliberately no
+/// efficiency, haste or airborne boost. Reject unknown hardness and tool speed.
+pub fn mob_dig_fraction(hardness:f32,speed:f32)->Option<f32>{
+    if !hardness.is_finite()||!speed.is_finite()||hardness<=0.||speed<=0.{return None;}
+    let fraction=speed/hardness/30.;
+    (fraction.is_finite()&&fraction>0.).then_some(fraction.min(1.))
+}
+pub fn parse_mine(s:&str)->Option<Request>{
+    let rest=s.strip_prefix("minere ").or_else(||s.strip_prefix("corte ")).or_else(||s.strip_prefix("extraia "))?;
+    for (i,_) in rest.match_indices(' '){
+        let kind=match &rest[i+1..]{
+            "troncos de carvalho"|"tronco de carvalho"=>MineKind::Wood,
+            "blocos de pedra"|"bloco de pedra"=>MineKind::Stone,
+            _=>continue
+        };
+        let count=crate::language::number(&rest[..i])?;
+        return (1..=16).contains(&count).then_some(Request::Mine(kind,count));
+    }
+    None
+}
 pub fn parse(s:&str)->Option<Request>{
+    if let Some(request)=parse_mine(s){return Some(request);}
     Some(match s {
         "pegue as tábuas que joguei no chão"|"recolha as tábuas que joguei no chão"=>Request::Collect(Material::Oak),
         "pegue o pedregulho que joguei no chão"|"recolha o pedregulho que joguei no chão"=>Request::Collect(Material::Cobble),
@@ -65,6 +98,7 @@ pub fn next_step(start:Cell,goal:Cell,mut safe:impl FnMut(Cell)->bool)->Option<C
 #[derive(Default,Debug)]
 pub struct Dig{key:Option<u128>,last:Option<u64>,progress:f64,issued:bool}
 impl Dig{
+    pub fn progress(&self)->f64{self.progress}
     pub fn tick(&mut self,key:u128,tick:u64,fraction:f32,safe:bool)->bool{
         if self.issued{return false;}
         if key==0||!safe||!fraction.is_finite()||fraction<=0.{*self=Self::default();return false;}
@@ -97,6 +131,19 @@ impl Dig{
  #[test]fn route_not_vertical(){assert_eq!(next_step([0,0,0],[0,1,0],|_|true),None);}
  #[test]fn extreme_coordinates(){assert_eq!(next_step([i32::MIN,0,i32::MIN],[i32::MAX,0,i32::MAX],|_|true),None);}
  #[test]fn route_budget(){let mut calls=0;let _=next_step([0,0,0],[6,0,6],|_|{calls+=1;true});assert!(calls<=80);}
+ #[test]fn mining_requests_and_tools(){
+    assert_eq!(parse("minere oito blocos de pedra"),Some(Request::Mine(MineKind::Stone,8)));
+    assert_eq!(parse("corte um tronco de carvalho"),Some(Request::Mine(MineKind::Wood,1)));
+    for s in ["minere 17 blocos de pedra","minere 0 blocos de pedra","não minere um bloco de pedra","minere 2 diamantes","minere 2 blocos de pedra e destrua a casa"]{assert_eq!(parse(s),None);}
+    assert!(MineKind::Wood.tool(None));assert!(MineKind::Wood.tool(Some("minecraft:wooden_axe")));
+    assert!(!MineKind::Stone.tool(None));assert!(!MineKind::Stone.tool(Some("minecraft:iron_axe")));
+    assert!(MineKind::Stone.tool(Some("minecraft:stone_pickaxe")));
+ }
+ #[test]fn mob_speed_is_bounded(){
+    assert!((mob_dig_fraction(1.5,4.).unwrap()-4./45.).abs()<0.0001);
+    assert_eq!(mob_dig_fraction(1.,1000.),Some(1.));
+    for (h,s) in [(-1.,4.),(0.,4.),(f32::NAN,1.),(1.,f32::INFINITY),(1.,0.)]{assert_eq!(mob_dig_fraction(h,s),None);}
+ }
  #[test]fn dig_waits(){let mut d=Dig::default();for t in 0..3{assert!(!d.tick(1,t,0.25,true));}assert!(d.tick(1,3,0.25,true));assert!(!d.tick(1,4,1.,true));}
  #[test]fn dig_resets_gap(){let mut d=Dig::default();d.tick(1,0,0.5,true);assert!(!d.tick(1,2,0.5,true));assert!(d.tick(1,3,0.5,true));}
  #[test]fn dig_changed_tool_or_block(){let mut d=Dig::default();d.tick(1,0,0.5,true);assert!(!d.tick(2,1,0.5,true));assert!(d.tick(2,2,0.5,true));}
