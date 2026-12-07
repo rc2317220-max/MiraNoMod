@@ -1,0 +1,5 @@
+exit=1
+needed before release: add icon.png beside sunrise-mod.toml: the registry shows it as the mod's icon
+needed before release: sunrise-mod.toml: set license
+needed before release: add page.toml beside sunrise-mod.toml
+error: game build 7a34d592d5da792abe8a003eaab564f2711a83fb has no signed SDK (release sdk-7a34d592d5da792abe8a003eaab564f2711a83fb): sdk-7a34d592d5da792abe8a003eaab564f2711a83fb/SHA256SUMS: https://github.com/sunrise-org/sunrise/releases/download/sdk-7a34d592d5da792abe8a003eaab564f2711a83fb/SHA256SUMS: Dns Failed

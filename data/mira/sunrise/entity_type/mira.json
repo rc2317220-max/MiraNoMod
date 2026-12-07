@@ -1,0 +1,14 @@
+{
+  "template": "minecraft:zombie",
+  "allowed_in_peaceful": true,
+  "attributes": {
+    "minecraft:max_health": 20,
+    "minecraft:movement_speed": 0.23
+  },
+  "shadow_radius": 0.3,
+  "sounds": {
+    "ambient": "none",
+    "hurt": "minecraft:entity.player.hurt",
+    "death": "minecraft:entity.player.death"
+  }
+}

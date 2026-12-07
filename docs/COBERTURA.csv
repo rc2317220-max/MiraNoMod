@@ -1,0 +1,34 @@
+Sistema,Escopo,Estado R01,Limite e próximo requisito
+Identidade,Entidade Mira; UUID do jogador e modos,Rust/API,Tags persistentes vanilla; reload/morte ainda sem teste real
+Token,"Receita, item, textura, vínculo inicial",Rust/API + conteúdo,Não duplica por unload; não teleporta; falhas de persistência e morte exigem teste
+Renderização,"Modelo R08, 17 OBJ, rig de 12 pivôs",Conversão + Rust/API,Animação procedural básica; bake e pose precisam de teste in game
+Locomoção,"Seguir, parar, livre, olhar e navegar",Rust/API,API de navegação; sem teste de caminhos reais
+Social,Recusar ordens de saque e ataque indevido; confiança,Núcleo testado,Só comandos seguir/ficar/livre conectados; demais decisões não expostas
+Memória,"Agressões recentes, expiração, perdão",Núcleo testado + hook de dano,Histórico de curto prazo em RAM; memória longa e por UUID pendentes
+GOAP,"7 ações simbólicas, custo, risco, orçamento",Núcleo testado,Planejador não aciona inventários; não habilitar ações sem executor
+Percepção,"Vida, posição, linha de visão, agressão real",Rust/API,Sem visão de chunks não carregados; campos ambientais ainda não preenchidos
+Autodefesa,Retirada e decisão de defender,Rust/API + núcleo testado,Dano pós-hit; sem ataque real nem PvP
+Armas e combate,"Espada, machado, arco, besta, tridente, maça, escudo",Pendente,"Executor de arma, cooldown, alcance e PvP"
+Projéteis,"Flechas, pérolas, bolas de neve, poções",Pendente,Ações vanilla via executor contextual; sem atalhos
+Inventário,"Slots, mão, equipamento, pilhas",Pendente,Mob só fornece equipamento; inventário persistente próprio necessário
+Armazenamento,"Baú, barril, shulker, funil, Ender chest",Simulação parcial,Transferências e autorização reais pendentes; Ender chest exige dados próprios
+Fabricação,"Bancada, receitas, inventário",Pendente,Registros reais e consumo atômico de ingredientes
+Fornalha,"Combustível, fundir, retirar",Simulação parcial,Receita simbólica; execução e tempo real pendentes
+Alquimia,Produzir e beber/arremessar poções,Simulação parcial,Consumo simbólico de remédio; efeitos reais e fabricação pendentes
+Encantamentos,"Encantar, rebolo, bigorna, ferraria",Pendente,Menus/transações sem suporte direto no fake player
+Agricultura,"Plantar, colher e replantar",Pendente,"Permissões de ação, ferramenta, maturidade, inventário"
+Pesca,"Vara, boia, espera, recompensa",Pendente,Entidade da boia e uso contínuo
+Construção,"Minerar, colocar, construir e farms",Pendente,"Ação vanilla, duração de mineração e autorização"
+Redstone,"Portas, botões, alavancas, circuitos",Pendente,Interação e conhecimento de estados
+Transporte,"Barco, minecart, cavalo, burro, mula",Pendente,Fake player não monta; executor de veículo necessário
+Montarias,"Domar, equipar, alimentar",Pendente,Interação vanilla e inventários de montaria
+Voo,"Elytra, foguetes, pouso",Pendente,Controle de locomoção e equipamento real
+Dimensões,"Portais, conexões, preparação",Pendente,Persistência/dimension transfer de entidade a validar
+Exploração,"Biomas, estruturas, mapas, bússola",Pendente,"Mapa de observações, navegação e memória espacial"
+Criaturas,"Comportamento, reprodução, domesticação",Pendente,Conhecimento baseado no registro e observação
+Comércio,Aldeões e trocas,Pendente,Interações com menus de comércio
+Sono,"Cama, noite",Pendente,Participação vanilla em sleep precisa de hook
+Emergência,"Lava, fogo, queda, falta de ar",Núcleo testado,Fatos ambientais não alimentados pelo adaptador; retirada de agressor real apenas
+Fome,"Fome, saturação, alimentação",Núcleo testado,Sem fome/saturação persistentes reais
+Progressão,"Equipamentos, chefes, metas de longo prazo",Pendente,Planejador hierárquico e conhecimento versionado
+Equilíbrio,"Sem rede/LLM, sem ataques não autorizados, sem teleporte",Código inspecionado + testes,Entidade de base zombie ainda tem efeitos herdados; não equivale a jogador

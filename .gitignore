@@ -1,0 +1,8 @@
+/.sunrise/
+/target/
+
+/.sdk-cache/
+/.work/
+/dist/
+*.blend1
+.env

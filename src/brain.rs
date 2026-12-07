@@ -1,0 +1,205 @@
+//! Cérebro offline e determinístico: fatos observados, planejamento limitado e
+//! executor separado. Nenhuma decisão de alto nível altera o mundo diretamente.
+use std::collections::{BinaryHeap, HashMap};
+use std::cmp::Reverse;
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
+pub enum Mode { Autonomous, Follow, Stay }
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
+pub enum Intent { Idle, Follow, Retreat, SeekAir, SeekShelter, Eat, Heal, Defend, Work }
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub enum Request { Follow, Stay, Free, Work, AttackPlayer, LootPrivate }
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub enum Decision { Accept(Mode), Refuse(&'static str), Adapt(Intent) }
+
+#[derive(Debug, Clone, Copy)]
+pub struct Observation {
+    pub health: f32,
+    pub max_health: f32,
+    pub air: Option<i32>,
+    pub burning: bool,
+    pub in_lava: bool,
+    pub falling: bool,
+    pub hunger: Option<u8>,
+    pub food: bool,
+    pub medicine: bool,
+    pub owner_visible: bool,
+    pub distance_to_owner: f64,
+    pub threat: Threat,
+}
+#[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
+pub struct Threat {
+    pub observed_attack: bool,
+    pub visible: bool,
+    pub player: bool,
+    pub pvp_confirmed: bool,
+    pub allies_in_danger: bool,
+    pub recent_hits: u8,
+}
+impl Default for Observation {
+    fn default() -> Self {
+        Self { health:20., max_health:20., air:None,burning:false,in_lava:false,
+            falling:false,hunger:None,food:false,medicine:false,owner_visible:false,
+            distance_to_owner:0.,threat:Threat::default() }
+    }
+}
+impl Observation {
+    pub fn health_fraction(&self) -> f32 {
+        if self.health.is_finite() && self.max_health.is_finite() && self.max_health > 0. {
+            (self.health / self.max_health).clamp(0.,1.)
+        } else { 0. }
+    }
+}
+pub fn decide_request(req: Request, trusted: bool, obs: &Observation) -> Decision {
+    if !trusted { return Decision::Refuse("Não tenho autorização para isso."); }
+    if matches!(req,Request::AttackPlayer | Request::LootPrivate) {
+        return Decision::Refuse("Não vou atacar sem motivo nem tomar itens alheios.");
+    }
+    if obs.in_lava || obs.burning || obs.falling || obs.air.is_some_and(|v|v<=40)
+        || obs.health_fraction() <= 0.25 {
+        return Decision::Adapt(choose(Mode::Autonomous,obs));
+    }
+    match req {
+        Request::Follow => Decision::Accept(Mode::Follow),
+        Request::Stay => Decision::Accept(Mode::Stay),
+        Request::Free => Decision::Accept(Mode::Autonomous),
+        Request::Work => Decision::Adapt(Intent::Work),
+        _ => unreachable!()
+    }
+}
+pub fn choose(mode: Mode, o: &Observation) -> Intent {
+    if o.air.is_some_and(|a|a<=40) { return Intent::SeekAir; }
+    if o.in_lava || o.burning || o.falling { return Intent::Retreat; }
+    if o.health_fraction() <= 0.25 {
+        return if o.medicine { Intent::Heal } else { Intent::Retreat };
+    }
+    if o.threat.observed_attack && o.threat.visible {
+        if o.threat.player && !o.threat.pvp_confirmed { return Intent::Retreat; }
+        if o.threat.allies_in_danger || o.health_fraction() < 0.6 || o.threat.recent_hits >= 3 {
+            return Intent::Retreat;
+        }
+        return Intent::Defend;
+    }
+    if o.hunger.is_some_and(|h|h<=6) { return if o.food {Intent::Eat} else {Intent::SeekShelter}; }
+    if mode == Mode::Stay { return Intent::Idle; }
+    if o.owner_visible && o.distance_to_owner.is_finite() && o.distance_to_owner>3.0 {
+        return Intent::Follow;
+    }
+    Intent::Idle
+}
+
+/// Fatos booleanos de uma operação. O executor confirma efeitos reais antes de
+/// atualizar sua observação. A busca nunca supõe que um recurso existe no mundo.
+pub type Facts = u64;
+pub const FOOD:Facts=1<<0;
+pub const HUNGRY:Facts=1<<1;
+pub const SAFE:Facts=1<<2;
+pub const CHEST_AUTH:Facts=1<<3;
+pub const CHEST_FOOD_OBSERVED:Facts=1<<4;
+pub const CHEST_REACHABLE:Facts=1<<5;
+pub const AT_CHEST:Facts=1<<6;
+pub const FURNACE_READY:Facts=1<<7;
+pub const RAW_FOOD:Facts=1<<8;
+pub const FUEL:Facts=1<<9;
+pub const AT_FURNACE:Facts=1<<10;
+pub const MEDICINE:Facts=1<<11;
+pub const INJURED:Facts=1<<12;
+pub const IN_COVER:Facts=1<<13;
+pub const COVER_OBSERVED:Facts=1<<14;
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
+pub enum SkillId { MoveChest, TakeFood, Eat, MoveCover, MoveFurnace, Cook, DrinkMedicine }
+#[derive(Debug, Clone, Copy)]
+pub struct Skill {
+    pub id: SkillId, pub requires: Facts, pub forbids: Facts,
+    pub adds: Facts, pub clears: Facts, pub cost: u16, pub risk: u16,
+}
+pub const SKILLS:[Skill;7]=[
+    Skill{id:SkillId::MoveChest,requires:CHEST_AUTH|CHEST_FOOD_OBSERVED|CHEST_REACHABLE,forbids:0,adds:AT_CHEST,clears:0,cost:8,risk:1},
+    Skill{id:SkillId::TakeFood,requires:CHEST_AUTH|CHEST_FOOD_OBSERVED|AT_CHEST,forbids:0,adds:FOOD,clears:CHEST_FOOD_OBSERVED,cost:4,risk:0},
+    Skill{id:SkillId::Eat,requires:FOOD|SAFE|HUNGRY,forbids:0,adds:0,clears:HUNGRY|FOOD,cost:5,risk:0},
+    Skill{id:SkillId::MoveCover,requires:COVER_OBSERVED,forbids:0,adds:SAFE|IN_COVER,clears:0,cost:7,risk:2},
+    Skill{id:SkillId::MoveFurnace,requires:FURNACE_READY,forbids:0,adds:AT_FURNACE,clears:0,cost:8,risk:1},
+    Skill{id:SkillId::Cook,requires:FURNACE_READY|AT_FURNACE|RAW_FOOD|FUEL,forbids:0,adds:FOOD,clears:RAW_FOOD|FUEL,cost:30,risk:0},
+    Skill{id:SkillId::DrinkMedicine,requires:MEDICINE|SAFE|INJURED,forbids:0,adds:0,clears:MEDICINE|INJURED,cost:6,risk:0},
+];
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub enum PlanError { Unreachable, Budget }
+#[derive(Debug, Clone, Copy)]
+pub struct Goal { pub present:Facts, pub absent:Facts }
+impl Goal { fn reached(self,f:Facts)->bool {f&self.present==self.present && f&self.absent==0} }
+/// Dijkstra/GOAP: custo + risco. `enabled` vem da matriz do adaptador;
+/// habilidades não integradas jamais entram em planos executáveis.
+pub fn plan(initial:Facts,goal:Goal,skills:&[Skill],enabled:&[SkillId],budget:usize)
+    -> Result<Vec<SkillId>,PlanError> {
+    if goal.reached(initial) {return Ok(vec![]);}
+    let mut frontier=BinaryHeap::new();
+    let mut best=HashMap::<Facts,u32>::new();
+    let mut previous=HashMap::<Facts,(Facts,SkillId)>::new();
+    best.insert(initial,0);
+    frontier.push(Reverse((0u32,initial)));
+    let mut expanded=0;
+    while let Some(Reverse((cost, state)))=frontier.pop() {
+        if best.get(&state)!=Some(&cost) {continue;}
+        if goal.reached(state) {
+            let mut out=Vec::new(); let mut cursor=state;
+            while let Some(&(parent,skill))=previous.get(&cursor) {out.push(skill);cursor=parent;}
+            out.reverse();return Ok(out);
+        }
+        if expanded>=budget {return Err(PlanError::Budget);}
+        expanded+=1;
+        for s in skills.iter().filter(|s|enabled.contains(&s.id)) {
+            if state&s.requires!=s.requires || state&s.forbids!=0 {continue;}
+            let next=(state&!s.clears)|s.adds;
+            if next==state {continue;}
+            let c=cost.saturating_add(u32::from(s.cost)+4*u32::from(s.risk)+1);
+            if best.get(&next).is_some_and(|old|*old<=c) {continue;}
+            best.insert(next,c);previous.insert(next,(state,s.id));frontier.push(Reverse((c,next)));
+        }
+    }
+    Err(PlanError::Unreachable)
+}
+
+/// Registro limitado de agressões. Memória de ameaça expira; texto isolado não
+/// conta como dano. É um núcleo puro, não substitui o hook autoritativo.
+#[derive(Debug,Default,Clone)]
+pub struct SocialMemory { hits:HashMap<u128,(u64,u8)> }
+impl SocialMemory {
+    pub fn record_hit(&mut self,id:u128,tick:u64) {
+        self.prune(tick);
+        if self.hits.len()>=64 && !self.hits.contains_key(&id) {
+            if let Some(old)=self.hits.iter().min_by_key(|(k,(t,_))|(*t,**k)).map(|(k,_)|*k) {self.hits.remove(&old);}
+        }
+        let v=self.hits.entry(id).or_insert((tick,0));
+        v.0=tick;v.1=v.1.saturating_add(1);
+    }
+    pub fn recent(&self,id:u128,tick:u64)->u8 {
+        self.hits.get(&id).filter(|(t,_)|tick.saturating_sub(*t)<=200).map_or(0,|(_,n)|*n)
+    }
+    pub fn forgive(&mut self,id:u128){self.hits.remove(&id);}
+    pub fn prune(&mut self,tick:u64){self.hits.retain(|_,(t,_)|tick.saturating_sub(*t)<=200);}
+}
+#[cfg(test)]
+mod tests {
+ use super::*;
+ const ALL:[SkillId;7]=[SkillId::MoveChest,SkillId::TakeFood,SkillId::Eat,SkillId::MoveCover,SkillId::MoveFurnace,SkillId::Cook,SkillId::DrinkMedicine];
+ #[test]fn emergency_overrides_stay(){let o=Observation{in_lava:true,..Default::default()};assert_eq!(choose(Mode::Stay,&o),Intent::Retreat);}
+ #[test]fn oxygen_priority(){let o=Observation{air:Some(10),burning:true,..Default::default()};assert_eq!(choose(Mode::Stay,&o),Intent::SeekAir);}
+ #[test]fn no_unknown_health_assumption(){let o=Observation{health:f32::NAN,..Default::default()};assert_eq!(choose(Mode::Follow,&o),Intent::Retreat);}
+ #[test]fn no_pvp_without_confirmation(){let o=Observation{threat:Threat{observed_attack:true,visible:true,player:true,..Default::default()},..Default::default()};assert_eq!(choose(Mode::Follow,&o),Intent::Retreat);}
+ #[test]fn text_is_not_attack(){let o=Observation{threat:Threat{visible:true,player:true,pvp_confirmed:true,..Default::default()},..Default::default()};assert_eq!(choose(Mode::Stay,&o),Intent::Idle);}
+ #[test]fn low_health_refuses_follow(){let o=Observation{health:3.,..Default::default()};assert_eq!(decide_request(Request::Follow,true,&o),Decision::Adapt(Intent::Retreat));}
+ #[test]fn refuses_loot(){assert!(matches!(decide_request(Request::LootPrivate,true,&Observation::default()),Decision::Refuse(_)));}
+ #[test]fn untrusted_cannot_order(){assert!(matches!(decide_request(Request::Stay,false,&Observation::default()),Decision::Refuse(_)));}
+ #[test]fn follow_standoff(){let o=Observation{owner_visible:true,distance_to_owner:4.,..Default::default()};assert_eq!(choose(Mode::Follow,&o),Intent::Follow);assert_eq!(choose(Mode::Stay,&o),Intent::Idle);}
+ #[test]fn no_chest_without_permission(){let goal=Goal{present:0,absent:HUNGRY};assert_eq!(plan(HUNGRY|SAFE|CHEST_FOOD_OBSERVED|CHEST_REACHABLE,goal,&SKILLS,&ALL,100),Err(PlanError::Unreachable));}
+ #[test]fn goap_chest_chain(){let goal=Goal{present:0,absent:HUNGRY};assert_eq!(plan(HUNGRY|SAFE|CHEST_AUTH|CHEST_FOOD_OBSERVED|CHEST_REACHABLE,goal,&SKILLS,&ALL,100),Ok(vec![SkillId::MoveChest,SkillId::TakeFood,SkillId::Eat]));}
+ #[test]fn goap_cook(){assert_eq!(plan(HUNGRY|SAFE|FURNACE_READY|RAW_FOOD|FUEL,Goal{present:0,absent:HUNGRY},&SKILLS,&ALL,100),Ok(vec![SkillId::MoveFurnace,SkillId::Cook,SkillId::Eat]));}
+ #[test]fn requires_cover_before_eating(){assert_eq!(plan(HUNGRY|FOOD|COVER_OBSERVED,Goal{present:0,absent:HUNGRY},&SKILLS,&ALL,100),Ok(vec![SkillId::MoveCover,SkillId::Eat]));}
+ #[test]fn no_unimplemented_actions(){assert_eq!(plan(HUNGRY|SAFE|FOOD,Goal{present:0,absent:HUNGRY},&SKILLS,&[],100),Err(PlanError::Unreachable));}
+ #[test]fn planner_budget(){assert_eq!(plan(HUNGRY|SAFE|FOOD,Goal{present:0,absent:HUNGRY},&SKILLS,&ALL,0),Err(PlanError::Budget));}
+ #[test]fn goal_already_met(){assert_eq!(plan(0,Goal{present:0,absent:HUNGRY},&SKILLS,&[],0),Ok(vec![]));}
+ #[test]fn memory_expires(){let mut s=SocialMemory::default();s.record_hit(1,10);s.record_hit(1,20);assert_eq!(s.recent(1,21),2);assert_eq!(s.recent(1,221),0);}
+ #[test]fn bounded_memory(){let mut s=SocialMemory::default();for i in 0..1000{s.record_hit(i,1);}assert_eq!(s.hits.len(),64);}
+ #[test]fn forgiveness(){let mut s=SocialMemory::default();s.record_hit(1,10);s.forgive(1);assert_eq!(s.recent(1,10),0);}
+}

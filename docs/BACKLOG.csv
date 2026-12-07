@@ -1,0 +1,92 @@
+Fase,ID,Capacidade,Gate de aceitação,Estado
+F1 Corpo e identidade,ID-01,Registro UUID por mundo,Reload/restart com uma única entidade,Pendente de validação/implementação específica
+F1 Corpo e identidade,ID-02,Vínculo Token e spawn válido,"Uso concorrente, spawn recusado, chunk ausente",Pendente de validação/implementação específica
+F1 Corpo e identidade,ID-03,Morte e vínculo,Morte não gera nova Mira nem duplica itens,Pendente de validação/implementação específica
+F1 Corpo e identidade,ID-04,Template da entidade,"Sol, Pacífico, conversão, tags e efeitos corretos",Pendente de validação/implementação específica
+F1 Corpo e identidade,ID-05,Persistência e migração,Falha de leitura não sobrescreve; versão antiga migra,Pendente de validação/implementação específica
+F1 Corpo e identidade,INV-01,Inventário de 36 slots e hotbar,"Stack cheio, componentes e limites",Pendente de validação/implementação específica
+F1 Corpo e identidade,INV-02,Mãos e armaduras,"Equipamento real, durabilidade e troca de mão",Pendente de validação/implementação específica
+F1 Corpo e identidade,INV-03,Transferências e coleta,"Conservação sob falha, concorrência e unload",Pendente de validação/implementação específica
+F1 Corpo e identidade,BODY-01,"Fome, saturação, exaustão",Paridade da fórmula e dificuldade,Pendente de validação/implementação específica
+F1 Corpo e identidade,BODY-02,Comer/beber,"Duração, consumo, efeito, interrupção",Pendente de validação/implementação específica
+F1 Corpo e identidade,BODY-03,"Vida, efeitos, ar e queda",Dano e recuperação reais,Pendente de validação/implementação específica
+F2 Percepção e navegação,PER-01,Visão/raycast,Sem conhecimento através de paredes,Pendente de validação/implementação específica
+F2 Percepção e navegação,PER-02,Observações de ambiente,Sem leitura de chunks não carregados,Pendente de validação/implementação específica
+F2 Percepção e navegação,PER-03,Memória de lugares,"TTL, dimensão, destino removido",Pendente de validação/implementação específica
+F2 Percepção e navegação,NAV-01,Andar/correr/pular/agachar,Colisão e física real,Pendente de validação/implementação específica
+F2 Percepção e navegação,NAV-02,Nadar e sair da água,Afogamento e margem,Pendente de validação/implementação específica
+F2 Percepção e navegação,NAV-03,Portas e alçapões,"Abrir, cruzar, fechar com permissão",Pendente de validação/implementação específica
+F2 Percepção e navegação,NAV-04,Risco de lava e queda,Replanejar sem teleporte,Pendente de validação/implementação específica
+F2 Percepção e navegação,NAV-05,Stuck e retorno,"Limite de tentativas, pausa e motivo",Pendente de validação/implementação específica
+F3 Executor,ACT-01,Contratos e cancelamento,Estado só muda após confirmação,Pendente de validação/implementação específica
+F3 Executor,ACT-02,Ações de mão e contexto,"Alcance, olhar, cooldown, exclusão mútua",Pendente de validação/implementação específica
+F3 Executor,ACT-03,Mineração,"Tempo, ferramenta, drops, proteção e bedrock",Pendente de validação/implementação específica
+F3 Executor,ACT-04,Colocação de blocos,"Suporte, custo, proteção e colisão",Pendente de validação/implementação específica
+F3 Executor,ACT-05,Uso de item/entidade,"Caminho vanilla, falha e consumo",Pendente de validação/implementação específica
+F3 Executor,ACT-06,Autorização de área,Negação e revogação durante execução,Pendente de validação/implementação específica
+F4 Economia e estações,STORE-01,Baú/baú duplo/barril,"Abrir, retirar, depositar, fechar e concorrência",Pendente de validação/implementação específica
+F4 Economia e estações,STORE-02,Shulker,Conteúdo preservado ao colocar/recolher,Pendente de validação/implementação específica
+F4 Economia e estações,STORE-03,Funil,Transferência temporal e direção,Pendente de validação/implementação específica
+F4 Economia e estações,STORE-04,Ender chest,Inventário próprio separado,Pendente de validação/implementação específica
+F4 Economia e estações,CRAFT-01,Bancada/receitas,"Ingredientes alternativos, retorno e output",Pendente de validação/implementação específica
+F4 Economia e estações,CRAFT-02,Fornalha/alto-forno/defumador,"Combustível, tempo, output",Pendente de validação/implementação específica
+F4 Economia e estações,CRAFT-03,Alquimia,"Suporte, reagentes, garrafas, duração",Pendente de validação/implementação específica
+F4 Economia e estações,CRAFT-04,Bigorna,"XP, compatibilidade, desgaste",Pendente de validação/implementação específica
+F4 Economia e estações,CRAFT-05,Encantamentos,"Lápis, nível, opções reais",Pendente de validação/implementação específica
+F4 Economia e estações,CRAFT-06,Rebolo,"Remoção, maldições e XP",Pendente de validação/implementação específica
+F4 Economia e estações,CRAFT-07,Cortador de pedras,Receita e consumo,Pendente de validação/implementação específica
+F4 Economia e estações,CRAFT-08,Tear,Padrões e recursos,Pendente de validação/implementação específica
+F4 Economia e estações,CRAFT-09,Ferraria,"Molde, base, melhoria",Pendente de validação/implementação específica
+F4 Economia e estações,FARM-01,Plantar/colher/replantar,"Maturidade, luz, água, semente",Pendente de validação/implementação específica
+F4 Economia e estações,FARM-02,Árvores/cogumelos,Condições e espaço,Pendente de validação/implementação específica
+F4 Economia e estações,FISH-01,Pesca,"Vara, boia, mordida, loot real",Pendente de validação/implementação específica
+F4 Economia e estações,ANIMAL-01,Alimentar/reproduzir/domesticar,"Espécie, cooldown, propriedade",Pendente de validação/implementação específica
+F4 Economia e estações,TRADE-01,Aldeões,"Oferta, preço, reputação, estoque",Pendente de validação/implementação específica
+F4 Economia e estações,WORLD-01,Jukebox,Inserir/remover disco real,Pendente de validação/implementação específica
+F4 Economia e estações,WORLD-02,Cama e sono,Regras de sono e noite; hook se necessário,Pendente de validação/implementação específica
+F5 Tática,TACT-01,Ameaças e agressões,"Chat não é ataque; dano, expiração, perdão",Pendente de validação/implementação específica
+F5 Tática,TACT-02,PvP e aliados,"Sem PvP confirmado, sem ataque",Pendente de validação/implementação específica
+F5 Tática,TACT-03,Espada/machado,"Cooldown, alcance, escudo",Pendente de validação/implementação específica
+F5 Tática,TACT-04,Arco/besta,"Munição, recarga, trajetória",Pendente de validação/implementação específica
+F5 Tática,TACT-05,Tridente/maça,Condições reais de ataque,Pendente de validação/implementação específica
+F5 Tática,TACT-06,Escudo,Bloqueio e direção,Pendente de validação/implementação específica
+F5 Tática,TACT-07,Pérola/bola de neve,"Consumo, trajetória, risco",Pendente de validação/implementação específica
+F5 Tática,TACT-08,Flechas especiais e poções arremessáveis,Efeitos e aliados,Pendente de validação/implementação específica
+F5 Tática,TACT-09,Totem/maçã dourada,"Mão, consumo, efeito real",Pendente de validação/implementação específica
+F5 Tática,TACT-10,"Poções de força, fogo, cura, regeneração","Duração, efeito duplicado e uso em risco",Pendente de validação/implementação específica
+F5 Tática,TACT-11,"Poções de velocidade, ar, invisibilidade, queda lenta, visão noturna",Efeito real e oportunidade,Pendente de validação/implementação específica
+F5 Tática,TACT-12,Cobertura e retirada,Fim de hostilidade interrompe perseguição,Pendente de validação/implementação específica
+F5 Tática,TACT-13,Memória adversária,"UUID, evidência e expiração",Pendente de validação/implementação específica
+F5 Tática,EMERG-01,Lava/fogo/queda/afogamento/vazio,Recuperação sem imunidade,Pendente de validação/implementação específica
+F5 Tática,EMERG-02,Fome/inventário cheio/ferramenta quebrada,Replanejamento e alternativa,Pendente de validação/implementação específica
+F5 Tática,EMERG-03,Aliado ameaçado/montaria ferida,Assistência proporcional,Pendente de validação/implementação específica
+F6 Transporte,TRANS-01,Cavalos/burros/mulas,"Domar, equipar, controlar e desmontar",Pendente de validação/implementação específica
+F6 Transporte,TRANS-02,Barcos,"Embarque, controle, saída",Pendente de validação/implementação específica
+F6 Transporte,TRANS-03,Minecarts,"Trilho, estações e desvios",Pendente de validação/implementação específica
+F6 Transporte,TRANS-04,Elytra e foguetes,"Durabilidade, pouso, obstáculos",Pendente de validação/implementação específica
+F6 Transporte,TRANS-05,Portais e dimensão,"Conexão real, identidade, inventário",Pendente de validação/implementação específica
+F7 Conhecimento e projetos,KNOW-01,Registros vanilla versionados,Reload invalida receitas e tags,Pendente de validação/implementação específica
+F7 Conhecimento e projetos,KNOW-02,Propriedades e compatibilidade,Dados reais em vez de IDs fixos,Pendente de validação/implementação específica
+F7 Conhecimento e projetos,EXP-01,Biomas e estruturas,Somente descoberta e memória,Pendente de validação/implementação específica
+F7 Conhecimento e projetos,EXP-02,Mapas e bússolas,Itens e localização legítima,Pendente de validação/implementação específica
+F7 Conhecimento e projetos,BUILD-01,Blueprint e materiais,Construção por ações e consumo,Pendente de validação/implementação específica
+F7 Conhecimento e projetos,BUILD-02,Farms e automação,Projeto e manutenção verificáveis,Pendente de validação/implementação específica
+F7 Conhecimento e projetos,RED-01,"Alavancas, botões, sensores, pistões, comparadores",Estados e ticks reais,Pendente de validação/implementação específica
+F7 Conhecimento e projetos,PROG-01,Progressão de ferramentas e armaduras,Recursos reais e aquisição em survival,Pendente de validação/implementação específica
+F7 Conhecimento e projetos,PROG-02,Nether/End/chefes,"Preparação, retirada e objetivos",Pendente de validação/implementação específica
+F7 Conhecimento e projetos,PLAN-01,GOAP e HTN hierárquico,"Preempção, custo, orçamento e replanejamento",Pendente de validação/implementação específica
+F8 Social e UI,SOC-01,Pedidos e parser PT-BR,"Ambiguidade, autorização, recusa e adaptação",Pendente de validação/implementação específica
+F8 Social e UI,SOC-02,Relações e confiança,"Reincidência, perdão e memória durável",Pendente de validação/implementação específica
+F8 Social e UI,SOC-03,Autonomia sem dono,Rotina em chunk carregado,Pendente de validação/implementação específica
+F8 Social e UI,SOC-04,Diálogo determinístico,Contexto e antispam sem rede,Pendente de validação/implementação específica
+F8 Social e UI,UI-01,Interação e status,"Vida, fome, equipamento, objetivo, motivo",Pendente de validação/implementação específica
+F8 Social e UI,UI-02,Permissões de armazenamento,Concessão/revogação explícita,Pendente de validação/implementação específica
+F9 Apresentação,ART-01,Renderer R08,"Modelo, UV, emissão, iluminação in-game",Pendente de validação/implementação específica
+F9 Apresentação,ART-02,Equipamento renderizado,"Armaduras, mãos e elytra sem clipping grave",Pendente de validação/implementação específica
+F9 Apresentação,ART-03,Locomoção e ações,"Sincronização, poses e transições",Pendente de validação/implementação específica
+F9 Apresentação,ART-04,Expressões e cabelo,"Piscar, emoções e movimento secundário",Pendente de validação/implementação específica
+F10 Release,REL-01,SDK e ABI,"Hash, pin, assinatura, ARM64",Pendente de validação/implementação específica
+F10 Release,REL-02,Multiplayer e segurança,"Autoridade, pacotes inválidos, replays",Pendente de validação/implementação específica
+F10 Release,REL-03,Desempenho,"A55, 1/4/16 Miras, p95 e memória",Pendente de validação/implementação específica
+F10 Release,REL-04,Teste prolongado,"Reload, death, memória, inventário e progressão",Pendente de validação/implementação específica
+F10 Release,REL-05,Pacote e versão,"SMOD, logs, checksums e matriz atualizada",Pendente de validação/implementação específica

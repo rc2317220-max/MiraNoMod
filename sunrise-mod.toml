@@ -1,0 +1,10 @@
+id = "mira"
+name = "Mira"
+version = "0.1.0-alpha.1"
+description = "Companheira autônoma offline — núcleo inicial, entidade e modelo R08."
+side = "both"
+authors = []
+
+[native]
+game = "26.3"
+sunrise = "7a34d592d5da792abe8a003eaab564f2711a83fb"
