@@ -22,7 +22,30 @@ impl Transfer {
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PackRequest { Status, Store, Take(Material,u32), Deliver(Material,u32), ReceiveLogs(u32), CraftPlanks(u32) }
+pub enum PackRequest { Status, Store, Take(Material,u32), Deliver(Material,u32), ReceiveLogs(u32), CraftPlanks(u32), CraftOther(CraftProduct,u32), DeliverCrafted(CraftProduct,u32) }
+
+/// Small, explicit 2x2 recipe catalogue. The live engine matcher remains
+/// authoritative; this specification only defines admitted recipes and quantities.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum CraftProduct { Planks, Sticks, Table }
+impl CraftProduct {
+    pub fn input_id(self)->&'static str { match self {Self::Planks=>"minecraft:oak_log",_=>"minecraft:oak_planks"} }
+    pub fn output_id(self)->&'static str { match self {Self::Planks=>"minecraft:oak_planks",Self::Sticks=>"minecraft:stick",Self::Table=>"minecraft:crafting_table"} }
+    pub fn recipe(self)->&'static str { match self {Self::Planks=>"oak_planks",Self::Sticks=>"stick",Self::Table=>"crafting_table"} }
+    pub fn label(self)->&'static str { match self {Self::Planks=>"tábuas de carvalho",Self::Sticks=>"gravetos",Self::Table=>"bancadas de trabalho"} }
+    pub fn mask(self)->[bool;4] { match self {Self::Planks=>[true,false,false,false],Self::Sticks=>[true,false,true,false],Self::Table=>[true,true,true,true]} }
+    pub fn yield_count(self)->u32 { match self {Self::Table=>1,_=>4} }
+    pub fn input_count(self,n:u32)->Option<u32>{
+        let y=self.yield_count();
+        if n==0||n>64||n%y!=0{return None;}
+        (n/y).checked_mul(self.mask().iter().filter(|&&x|x).count() as u32)
+    }
+    fn from_name(s:&str)->Option<Self>{match s{
+        "graveto"|"gravetos"=>Some(Self::Sticks),
+        "bancada de trabalho"|"bancadas de trabalho"|"mesa de trabalho"|"mesas de trabalho"=>Some(Self::Table),
+        _=>None
+    }}
+}
 pub fn parse_pack(s:&str)->Option<PackRequest>{
     match s{
         "o que você tem na mochila"|"como está seu inventário"|"mostre seu inventário"=>return Some(PackRequest::Status),
@@ -35,11 +58,25 @@ pub fn parse_pack(s:&str)->Option<PackRequest>{
     if let Some(n)=s.strip_prefix("fabrique ").and_then(|s|s.strip_suffix(" tábuas de carvalho")).and_then(crate::language::number){
         return (4..=64).contains(&n).then_some(n).filter(|n|n%4==0).map(PackRequest::CraftPlanks);
     }
+    if let Some(rest)=s.strip_prefix("fabrique "){
+        for (i,_) in rest.match_indices(' '){
+            if let Some(product)=CraftProduct::from_name(&rest[i+1..]){
+                let n=crate::language::number(&rest[..i])?;
+                return product.input_count(n).map(|_|PackRequest::CraftOther(product,n));
+            }
+        }
+    }
     let (s,deliver)=if let Some(s)=s.strip_prefix("retire "){(s,false)}
         else if let Some(s)=s.strip_prefix("me entregue ").or_else(||s.strip_prefix("me dê ")){(s,true)}
         else{return None;};
     let s=s.strip_suffix(" da mochila")?;
     for (idx,_) in s.match_indices(' '){
+        if deliver {
+            if let Some(product)=CraftProduct::from_name(&s[idx+1..]){
+                let n=crate::language::number(&s[..idx])?;
+                return (1..=64).contains(&n).then_some(PackRequest::DeliverCrafted(product,n));
+            }
+        }
         let kind=match &s[idx+1..]{
             "tábua de carvalho"|"tábuas de carvalho"=>Material::Oak,
             "pedregulho"|"pedregulhos"=>Material::Cobble,
@@ -114,6 +151,23 @@ mod tests {
         assert_eq!(parse_pack("receba dez troncos de carvalho da minha mão"),Some(PackRequest::ReceiveLogs(10)));
         assert_eq!(parse_pack("fabrique sessenta e quatro tábuas de carvalho"),Some(PackRequest::CraftPlanks(64)));
         for s in ["fabrique 0 tábuas de carvalho","fabrique 5 tábuas de carvalho","fabrique 68 tábuas de carvalho","receba 65 troncos de carvalho da minha mão","receba 2 troncos de carvalho do baú","não fabrique 4 tábuas de carvalho"]{assert_eq!(parse_pack(s),None);}
+    }
+    #[test]fn recipe_grid_and_counts(){
+        assert_eq!(CraftProduct::Sticks.mask(),[true,false,true,false]);
+        assert_eq!(CraftProduct::Table.mask(),[true;4]);
+        for n in 0..=65 {
+            assert_eq!(CraftProduct::Planks.input_count(n),if n>0&&n<=64&&n%4==0{Some(n/4)}else{None});
+            assert_eq!(CraftProduct::Sticks.input_count(n),if n>0&&n<=64&&n%4==0{Some(n/2)}else{None});
+            assert_eq!(CraftProduct::Table.input_count(n),if n>0&&n<=64{Some(n*4)}else{None});
+        }
+        assert_eq!(CraftProduct::Table.input_count(u32::MAX),None);
+    }
+    #[test]fn additional_crafting_and_delivery(){
+        assert_eq!(parse_pack("fabrique oito gravetos"),Some(PackRequest::CraftOther(CraftProduct::Sticks,8)));
+        assert_eq!(parse_pack("fabrique uma bancada de trabalho"),Some(PackRequest::CraftOther(CraftProduct::Table,1)));
+        assert_eq!(parse_pack("me entregue três gravetos da mochila"),Some(PackRequest::DeliverCrafted(CraftProduct::Sticks,3)));
+        assert_eq!(parse_pack("me dê uma bancada de trabalho da mochila"),Some(PackRequest::DeliverCrafted(CraftProduct::Table,1)));
+        for s in ["fabrique 3 gravetos","fabrique 0 bancadas de trabalho","fabrique 65 bancadas de trabalho","não fabrique 4 gravetos","me entregue 2 gravetos","me entregue 2 gravetos do baú","retire 2 gravetos da mochila"]{assert_eq!(parse_pack(s),None);}
     }
     #[test]fn delivery_requires_exact_explicit_source(){
         assert_eq!(parse_pack("me entregue quinze pedregulhos da mochila"),Some(PackRequest::Deliver(Material::Cobble,15)));
