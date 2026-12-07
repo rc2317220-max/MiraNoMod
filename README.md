@@ -58,3 +58,8 @@ A revisão documental V3.0 permanece normativa. A migração de comunicação po
 
 ## R05 — tarefas e fontes integradas
 A árvore Rust inclui a coleta candidata de pilhas oferecidas pelo anfitrião, transferências de mão, percepção e controlador de tarefas. Sem comandos; use @Mira no chat. Consulte [R05_TAREFAS](docs/R05_TAREFAS.md). 157 testes puros locais aprovados; não é SMOD instalável. Recursos R08 binários ainda pendentes no remoto. Mineração, colocação e runtime alvo não comprovados.
+
+## R06 — memória e estabilidade
+- @Mira, onde você viu madeira? / onde você viu pedra? consultam histórico espacial; não garantem presença atual.
+- Compromisso de intenção integrado ao tick, com validação de condição viva antes da ação; A* com tentativas limitadas na coleta.
+- 202 testes puros locais aprovados. Sem SMOD instalável, teste no jogo ou SDK alvo autenticado. [Detalhes R06](docs/R06_MEMORIA.md).

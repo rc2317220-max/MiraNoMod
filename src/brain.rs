@@ -88,6 +88,36 @@ pub fn choose(mode: Mode, o: &Observation) -> Intent {
     Intent::Idle
 }
 
+/// A commitment stabilizes *intent*, not permission to perform an action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Commitment { pub intent: Intent, pub since: u64, pub mode: Mode }
+fn urgency(i:Intent)->u8{match i{
+    Intent::SeekAir=>6,Intent::Retreat=>5,Intent::Heal=>4,Intent::Defend=>3,
+    Intent::Eat|Intent::SeekShelter=>2,Intent::Follow|Intent::Work=>1,Intent::Idle=>0,
+}}
+pub fn choose_stable(mode:Mode,o:&Observation,prior:Option<Commitment>,tick:u64,min_ticks:u64)->Commitment{
+    let wanted=choose(mode,o);
+    let fresh=Commitment{intent:wanted,since:tick,mode};
+    let Some(old)=prior else{return fresh;};
+    if tick<old.since||mode!=old.mode{return fresh;}
+    if wanted==old.intent{return old;}
+    // Equal-priority substitution and urgent escalation must never wait.
+    // A different live emergency also overrides obsolete commitments.
+    if urgency(wanted)>=urgency(old.intent)||matches!(wanted,Intent::SeekAir|Intent::Retreat|Intent::Heal)
+        ||tick-old.since>=min_ticks{return fresh;}
+    old
+}
+/// A retained intent is a quiet settling period if its live basis disappeared.
+/// In particular this must never authorize chasing or attacking a stale target.
+pub fn executable(mode:Mode,o:&Observation,c:Commitment)->Intent{
+    let wanted=choose(mode,o);
+    if wanted==c.intent||matches!(wanted,Intent::SeekAir|Intent::Retreat|Intent::Heal){wanted}
+    else if wanted==Intent::Defend&&c.intent==Intent::Retreat{Intent::Retreat}
+    else{Intent::Idle}
+}
+/// Normal work may resume only after the previous urgent intent settles.
+pub fn permits_work(c:Commitment)->bool{urgency(c.intent)<=1}
+
 /// Fatos booleanos de uma operação. O executor confirma efeitos reais antes de
 /// atualizar sua observação. A busca nunca supõe que um recurso existe no mundo.
 pub type Facts = u64;
@@ -204,4 +234,19 @@ mod tests {
  #[test]fn memory_expires(){let mut s=SocialMemory::default();s.record_hit(1,10);s.record_hit(1,20);assert_eq!(s.recent(1,21),2);assert_eq!(s.recent(1,221),0);}
  #[test]fn bounded_memory(){let mut s=SocialMemory::default();for i in 0..1000{s.record_hit(i,1);}assert_eq!(s.hits.len(),64);}
  #[test]fn forgiveness(){let mut s=SocialMemory::default();s.record_hit(1,10);s.forgive(1);assert_eq!(s.recent(1,10),0);}
+}
+
+#[cfg(test)]mod stability_tests{
+ use super::*;
+ fn threat()->Observation{Observation{threat:Threat{observed_attack:true,visible:true,..Default::default()},..Default::default()}}
+ #[test]fn hysteresis_holds_defend_through_brief_flicker(){let c=choose_stable(Mode::Autonomous,&threat(),None,0,20);assert_eq!(c.intent,Intent::Defend);assert_eq!(choose_stable(Mode::Autonomous,&Observation::default(),Some(c),5,20),c);}
+ #[test]fn hysteresis_releases_after_budget(){let c=choose_stable(Mode::Autonomous,&threat(),None,0,20);let n=choose_stable(Mode::Autonomous,&Observation::default(),Some(c),21,20);assert_eq!((n.intent,n.since),(Intent::Idle,21));}
+ #[test]fn hysteresis_never_delays_escalation(){let c=choose_stable(Mode::Stay,&Observation::default(),None,0,20);assert_eq!(choose_stable(Mode::Stay,&Observation{in_lava:true,..Default::default()},Some(c),1,20).intent,Intent::Retreat);}
+ #[test]fn hysteresis_fresh_commitment_adopts_immediately(){assert_eq!(choose_stable(Mode::Stay,&Observation::default(),None,42,20),Commitment{intent:Intent::Idle,since:42,mode:Mode::Stay});}
+ #[test]fn lost_threat_cannot_attack(){let c=choose_stable(Mode::Autonomous,&threat(),None,0,20);assert_eq!(executable(Mode::Autonomous,&Observation::default(),c),Intent::Idle);assert!(!permits_work(c));}
+ #[test]fn emergency_substitution(){let c=choose_stable(Mode::Stay,&Observation{air:Some(1),..Default::default()},None,0,20);assert_eq!(choose_stable(Mode::Stay,&Observation{in_lava:true,..Default::default()},Some(c),1,20).intent,Intent::Retreat);}
+ #[test]fn explicit_stay_overrides_follow(){let o=Observation{owner_visible:true,distance_to_owner:6.,..Default::default()};let c=choose_stable(Mode::Follow,&o,None,0,20);assert_eq!(choose_stable(Mode::Stay,&o,Some(c),1,20).intent,Intent::Idle);}
+ #[test]fn clock_rewind_resets(){let c=choose_stable(Mode::Stay,&threat(),None,100,20);assert_eq!(choose_stable(Mode::Stay,&Observation::default(),Some(c),99,20).intent,Intent::Idle);}
+ #[test]fn hidden_owner_no_motion(){let c=choose_stable(Mode::Follow,&Observation{owner_visible:true,distance_to_owner:6.,..Default::default()},None,0,20);assert_eq!(executable(Mode::Follow,&Observation::default(),c),Intent::Idle);}
+ #[test]fn oscillation_escalates_but_does_not_chase(){let o=threat();let c=choose_stable(Mode::Autonomous,&o,None,0,20);let severe=Observation{threat:Threat{recent_hits:3,..o.threat},..o};let n=choose_stable(Mode::Autonomous,&severe,Some(c),1,20);assert_eq!(n.intent,Intent::Retreat);let n=choose_stable(Mode::Autonomous,&o,Some(n),2,20);assert_eq!(n.intent,Intent::Retreat);assert_eq!(executable(Mode::Autonomous,&o,n),Intent::Retreat);}
 }

@@ -1,13 +1,13 @@
 //! Candidate native collection of an explicitly offered dropped stack.
 //! No block destruction, fake actor, invented inventory, or automatic looting.
 use mod_api::*;
-use crate::{construction::Material,handover,materials,work};
+use crate::{construction::Material,handover,materials,work,navigation};
 use std::ops::ControlFlow;
 
 pub struct Pickup {
     pub body:EntityRef, pub player:PlayerRef, pub level:LevelRef,
     target:EntityRef, target_uuid:u128, body_uuid:u128, stack:ItemStack,
-    pub job:work::Job, issued_tick:Option<i64>,
+    pub job:work::Job, issued_tick:Option<i64>,nav:navigation::Navigator,
 }
 fn available(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,level:LevelRef)->bool{
     if !level.in_place(host)||host.player(p.uuid())!=Some(p)||!p.is_singleplayer_owner(host)||host.server_max_players().is_some()
@@ -52,7 +52,7 @@ impl Pickup{
             if best.as_ref().is_none_or(|(old,_,_,_)|d<*old){best=Some((d,target,uuid,stack));}
         }
         let (_,target,target_uuid,stack)=best?;
-        Some(Self{body:e,player:p,level,target,target_uuid,body_uuid:e.uuid(host)?,stack,job:work::Job::new(now),issued_tick:None})
+        Some(Self{body:e,player:p,level,target,target_uuid,body_uuid:e.uuid(host)?,stack,job:work::Job::new(now),issued_tick:None,nav:navigation::Navigator::default()})
     }
     pub fn status(&self)->&'static str{match self.job.state{work::State::Approach=>"Estou me aproximando dos materiais.",work::State::Issued=>"Estou verificando a transferência.",work::State::Complete=>"A coleta foi confirmada.",work::State::Stopped=>"Interrompi a tarefa.",work::State::Uncertain=>"Não consegui confirmar a coleta."}}
     fn unchanged(&self,host:&mut dyn ServerHost)->bool{
@@ -63,20 +63,20 @@ impl Pickup{
     fn at_item(&self,host:&dyn Host)->bool{
         self.body.position(host).zip(self.target.position(host)).is_some_and(|(a,b)|super::dist(a,b)<=1.0)
     }
-    fn waypoint(&self,host:&dyn Host)->Option<[f64;3]>{
+    fn waypoint(&mut self,host:&dyn Host,now:u64)->Option<navigation::Step>{
         let pos=self.body.position(host)?;let at=self.target.position(host)?;let eye=self.body.eye_position(host)?;
         if !pos.iter().chain(at.iter()).chain(eye.iter()).all(|x|x.is_finite()){return None;}
-        let start=pos.map(|x|x.floor() as i32);let end=at.map(|x|x.floor() as i32);
-        let step=work::next_step(start,end,|p|{
+        let end=at.map(|x|x.floor() as i32);
+        let level=self.level;
+        self.nav.plan(pos,end,now,|_,p|{
             let (Some(up),Some(down))=(p[1].checked_add(1),p[1].checked_sub(1))else{return false;};
-            if [p,[p[0],up,p[2]],[p[0],down,p[2]]].into_iter().any(|b|self.level.entity_ticking(host,b)!=Some(true)){return false;}
+            if [p,[p[0],up,p[2]],[p[0],down,p[2]]].into_iter().any(|b|level.entity_ticking(host,b)!=Some(true)){return false;}
             let x=f64::from(p[0])+0.5;let y=f64::from(p[1]);let z=f64::from(p[2])+0.5;
-            self.level.line_of_sight(host,eye,[x,y+0.9,z])==Some(true)
-                &&super::block_is_air(host,self.level,p)&&super::block_is_air(host,self.level,[p[0],up,p[2]])
-                &&super::safe_ground(host,self.level,[p[0],down,p[2]])
-                &&self.level.has_collisions(host,[x-0.31,y,z-0.31,x+0.31,y+1.95,z+0.31])==Some(false)
-        })?;
-        Some([f64::from(step[0])+0.5,f64::from(step[1]),f64::from(step[2])+0.5])
+            level.line_of_sight(host,eye,[x,y+0.9,z])==Some(true)
+                &&super::block_is_air(host,level,p)&&super::block_is_air(host,level,[p[0],up,p[2]])
+                &&super::safe_ground(host,level,[p[0],down,p[2]])
+                &&level.has_collisions(host,[x-0.31,y,z-0.31,x+0.31,y+1.95,z+0.31])==Some(false)
+        })
     }
     /// Return None while navigating, or a terminal message. Never retry an ambiguous write.
     pub fn tick(&mut self,host:&mut dyn ServerHost,mob:MobRef,now:u64,safe:bool)->Option<String>{
@@ -96,12 +96,16 @@ impl Pickup{
         let authorized=available(host,self.player,self.body,self.level);
         let target_same=authorized&&self.unchanged(host);
         let in_reach=target_same&&self.at_item(host);
-        let waypoint=if safe&&target_same&&!in_reach{self.waypoint(host)}else{None};
+        if safe&&target_same&&self.body.position(host).is_some_and(|p|self.nav.visit(p)){self.job.note_progress(now);}
+        let waypoint=if safe&&target_same&&!in_reach{self.waypoint(host,now)}else{None};
         let distance=self.body.position(host).zip(self.target.position(host)).map_or(f64::INFINITY,|(a,b)|super::dist(a,b));
         match self.job.step(work::Facts{now,authorized,safe,target_same,in_reach,route:waypoint.is_some(),distance}){
             work::Decision::Navigate=>{
-                let Some(at)=waypoint else{return Some("Mira: Não encontrei um caminho seguro.".into());};
-                if mob.move_to_path(host,vec![PathNode::new(at)],0.9).is_ok(){None}else{Some("Mira: Não consegui iniciar o deslocamento.".into())}
+                let Some(step)=waypoint else{return Some("Mira: Não encontrei um caminho seguro.".into());};
+                if !step.issue{return None;}
+                let [x,y,z]=step.cell;let at=[f64::from(x)+0.5,f64::from(y),f64::from(z)+0.5];
+                if mob.move_to_path(host,vec![PathNode::new(at)],0.9).is_ok(){self.nav.accepted(step.cell);None}
+                else{self.nav.rejected(step.cell,now);let _=mob.stop(host);if self.nav.can_retry(){None}else{Some("Mira: Esgotei as tentativas de deslocamento.".into())}}
             },
             work::Decision::Collect=>{
                 let _=mob.stop(host);

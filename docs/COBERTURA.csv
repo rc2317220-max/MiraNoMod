@@ -2,7 +2,7 @@ Sistema,Escopo,Estado R01 (histórico),Limite e próximo requisito V3.0
 Identidade,Entidade Mira; UUID do jogador e modos,Candidato F01 + núcleo local testado,"Registro por save e UUID, reserva anterior ao spawn; integração e reconciliação de mundo antigo pendentes"
 Token,"Receita, item, textura, vínculo inicial",Rust/API + conteúdo,Receita e vínculo legados; migrar para Token exclusivo de reativação/reconstrução e testar idempotência
 Renderização,"Modelo R08, 17 OBJ, rig de 12 pivôs",Conversão + Rust/API,Animação procedural básica; bake e pose precisam de teste in game
-Locomoção,"Seguir, parar, livre, olhar e navegar",BFS limitado e adaptador R05,"Células horizontais observadas; sem teste de caminhos reais"
+Locomoção,"Seguir, parar, livre, olhar e navegar",A* limitado e adaptador R06,"Coleta horizontal revalidada; desnível só núcleo, sem runtime"
 Social,Recusar ordens de saque e ataque indevido; confiança,Núcleo testado,Comandos legados a remover; comunicação estrita @Mira e contexto por UUID pendentes
 Memória,"Agressões recentes, expiração, perdão",Núcleo testado + hook de dano,Histórico de curto prazo em RAM; memória longa e por UUID pendentes
 GOAP,"7 ações simbólicas, custo, risco, orçamento",Núcleo testado,Planejador não aciona inventários; não habilitar ações sem executor
@@ -24,7 +24,7 @@ Transporte,"Barco, minecart, cavalo, burro, mula",Pendente,Fake player não mont
 Montarias,"Domar, equipar, alimentar",Pendente,Interação vanilla e inventários de montaria
 Voo,"Elytra, foguetes, pouso",Pendente,Controle de locomoção e equipamento real
 Dimensões,"Portais, conexões, preparação",Pendente,Persistência/dimension transfer de entidade a validar
-Exploração,"Biomas, estruturas, mapas, bússola",Pendente,"Mapa de observações, navegação e memória espacial"
+Exploração,"Biomas, estruturas, mapas, bússola",Observação e memória de recursos R06,"Somente carvalho/pedra visíveis; exploração de biomas e estruturas pendente"
 Criaturas,"Comportamento, reprodução, domesticação",Pendente,Conhecimento baseado no registro e observação
 Comércio,Aldeões e trocas,Pendente,Interações com menus de comércio
 Sono,"Cama, noite",Pendente,Participação vanilla em sleep precisa de hook
@@ -36,10 +36,11 @@ Chat V3.0,"Menção literal @Mira e ausência de comandos",Candidato em código 
 Linguagem V3.0,"Gramática semântica PT-BR e contexto",Candidato inicial sem build,"Somente frases completas de modos/estado; quantidades, contexto e intenções compostas pendentes"
 Voz V3.0,"TTS feminino offline e PCM espacial",Fonte do pin consultada,"open_audio_stream e StreamPlacement::Entity documentados no pin; SDK/binário, voz, licença e execução pendentes"
 Recuperação V3.0,"HP zero, incapacitação, 1 Token ou 3 Tokens",Pendente,"Preservar identidade e memória; sem recriar itens ou clone"
-Memória longa V3.0,"Locais, relações, fatos, estratégias",Pendente,"Schema, migração, backup, TTL e fonte"
+Memória longa V3.0,"Locais, relações, fatos, estratégias",Memória espacial V1 candidata R06,"256 observações históricas, persistência e leitura inválida testadas; relações, migração, recovery e runtime pendentes"
 Engenharia V3.0,"Geração paramétrica de farms e diagnóstico",Pendente,"Farm física com produção medida; módulos não presumidos funcionais"
 Personalidade V3.0,"Autonomia, negociação, recusa e reconciliação",Pendente,"Comportamento contextual; sem submissão ou vingança"
 UI V3.0,"Perfil, inventário, tarefas, memórias, projetos e configurações",Pendente,"Sem comandos; animações e recovery pela interface"
 Offline V3.0,"Cérebro, diálogo, voz, ações sem internet",Pendente,"Teste integral com rede desligada; sem LLM"
 Coleta R05,"Pilhas oferecidas pelo anfitrião",Candidato Rust integrado,"Transação e recibo posterior; teste de conservação no jogo pendente"
 Mineração R05,"Progresso fracionário por tick",Núcleo puro testado,"FakePlayer depende de LAN; executor offline pendente"
+Histerese R06,"Compromisso e urgência",Núcleo testado e adaptador candidato,"20 ticks provisórios; ação exige condição atual; calibração e runtime pendentes"

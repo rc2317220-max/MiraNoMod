@@ -12,6 +12,8 @@ mod handover_contract;
 mod handover;
 mod materials;
 mod survey;
+mod spatial;
+mod navigation;
 mod pending;
 mod work;
 mod pickup;
@@ -31,6 +33,11 @@ struct Runtime {
     pending:Option<(u32,u8)>,
     hits:u8,
     identity:Option<identity::Identity>,
+    commitment:Option<brain::Commitment>,
+    plan_level:Option<LevelRef>,
+    last_sample:Option<i64>,
+    last_execution:Option<Intent>,
+    last_danger:Option<survival::Danger>,
 }
 struct MiraMod {
     runtime:Mutex<HashMap<EntityRef,Runtime>>,
@@ -134,6 +141,7 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
         D::Attention=>return "Mira: Estou aqui. De que você precisa?".into(),
         D::Greeting=>return "Mira: Olá! Como posso ajudar?".into(),
         D::ReceiveTool|D::ReturnTool|D::Transfer(_)=>{
+            if !agent.ready_for_work(host,e){return "Mira: Preciso me estabilizar antes de transferir itens.".into();}
             if agent.has_work(e){return "Mira: Termine ou cancele minha tarefa antes de transferir itens.".into();}
             return match ticket{
             Some(t)=>handover::move_tool(host,p,e,t),
@@ -141,6 +149,7 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
             };
         },
         D::Survey(goal)=>return survey::observe(host,e,goal),
+        D::Recall(goal)=>return survey::recall(host,e,goal),
         D::Build(design)=>{
             let Some(b)=construction::Blueprint::generate(design,1,[0;3]) else{return "Mira: Não consegui calcular esse projeto.".into();};
             let n=b.blocks.len() as u32;
@@ -214,6 +223,14 @@ fn tune_mob(host:&mut dyn ServerHost,e:EntityRef) {
     let _=e.set_custom_name(host,Some(Text::literal("Mira")));
 }
 impl MiraMod {
+    fn ready_for_work(&self,host:&dyn Host,e:EntityRef)->bool{
+        let Some(level)=e.level(host)else{return false;};
+        let Some(tick)=level.game_time(host)else{return false;};
+        let rt=self.runtime.lock().unwrap_or_else(|e|e.into_inner());
+        rt.get(&e).is_some_and(|r|r.plan_level==Some(level)&&r.last_sample.is_some_and(|t|tick>=t&&tick.saturating_sub(t)<=10)
+            &&r.pending.is_none()&&r.last_threat.is_none_or(|(_,t)|tick>=t&&tick.saturating_sub(t)>200)
+            &&r.last_danger==Some(survival::Danger::None)&&r.commitment.is_some_and(brain::permits_work))
+    }
     fn has_work(&self,e:EntityRef)->bool{self.work.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e)}
     fn cancel_work(&self,host:&mut dyn ServerHost,e:EntityRef)->bool{
         let mut work=self.work.lock().unwrap_or_else(|e|e.into_inner());
@@ -233,6 +250,7 @@ impl MiraMod {
                 if self.cancel_work(host,e){"Mira: Cancelei a tarefa.".into()}else{"Mira: Não há tarefa ativa.".into()}
             },
             work::Request::Collect(kind)=>{
+                if !self.ready_for_work(host,e){return "Mira: Ainda não confirmei condições seguras para trabalhar.".into();}
                 if self.work.lock().unwrap_or_else(|e|e.into_inner()).is_some(){return "Mira: Já tenho uma tarefa ativa.".into();}
                 let Some(j)=pickup::Pickup::start(host,p,e,kind,self.clock_ms())else{return "Mira: Não encontrei uma pilha oferecida, visível e disponível, ou minha mão secundária não está livre. Esta coleta só está disponível ao anfitrião.".into();};
                 let mut w=self.work.lock().unwrap_or_else(|e|e.into_inner());
@@ -241,9 +259,10 @@ impl MiraMod {
             }
         }
     }
-    fn advance_work(&self,host:&mut dyn ServerHost,e:EntityRef,mob:MobRef,safe:bool)->bool{
+    fn advance_work(&self,host:&mut dyn ServerHost,e:EntityRef,mob:MobRef,safe:bool,settling:bool)->bool{
         let mut w=self.work.lock().unwrap_or_else(|e|e.into_inner());
         if !w.as_ref().is_some_and(|j|j.body==e){return false;}
+        if safe&&settling&&w.as_ref().is_some_and(|j|j.job.state!=work::State::Issued){drop(w);let _=mob.stop(host);return true;}
         let mut j=w.take().unwrap();drop(w);
         let terminal=j.tick(host,mob,self.clock_ms(),safe);
         if let Some(line)=terminal{
@@ -274,6 +293,11 @@ impl MiraMod {
         let Some((mut o,sensors))=perception::observe(host,e,l) else{self.cancel_work(host,e);let _=mob.stop(host);return;};
         let mut guard=self.runtime.lock().unwrap_or_else(|e|e.into_inner());
         let rt=guard.entry(e).or_default();
+        if rt.plan_level!=Some(level)||rt.last_sample.is_some_and(|t|tick<t){
+            rt.plan_level=Some(level);rt.commitment=None;rt.last_execution=None;rt.last_danger=None;
+            rt.last_threat=None;rt.hits=0;rt.next_plan=tick;
+        }
+        rt.last_sample=Some(tick);
         // Only the authoritative post-damage event records an attacker.
         if let Some((id,n))=rt.pending.take(){
             if rt.last_threat.is_some_and(|(a,t)|a==id&&tick.saturating_sub(t)<=200){
@@ -281,8 +305,10 @@ impl MiraMod {
             }else{rt.hits=n;}
             rt.last_threat=Some((id,tick));
         }
-        if tick<rt.next_plan{return;}
-        rt.next_plan=tick.saturating_add(10);
+        let next_plan=rt.next_plan;
+        let prior=rt.commitment;
+        let last_execution=rt.last_execution;
+        let last_danger=rt.last_danger;
         let recent=rt.last_threat.filter(|(_,t)|tick.saturating_sub(*t)<=200);
         let hits=rt.hits;
         let admitted=rt.identity;
@@ -305,9 +331,25 @@ impl MiraMod {
             pvp_confirmed:false,allies_in_danger:false,recent_hits:hits
         };
         o.owner_visible=owner_visible; o.distance_to_owner=owner_pos.map_or(0.,|p|dist(pos,p));o.threat=threat;
-        let safe=sensors.danger(o.health_fraction(),recent.is_some())==survival::Danger::None;
-        if self.advance_work(host,e,mob,safe){return;}
-        match brain::choose(mode(host,e),&o) {
+        let danger=sensors.danger(o.health_fraction(),recent.is_some());
+        let safe=danger==survival::Danger::None;
+        let mode=mode(host,e);
+        let Ok(now)=u64::try_from(tick) else{let _=mob.stop(host);return;};
+        // Provisional 20 game ticks. Reassess every 5 ticks; only expensive
+        // navigation is throttled, and a changed live danger bypasses it.
+        let c=brain::choose_stable(mode,&o,prior,now,20);
+        let execution=brain::executable(mode,&o,c);
+        let settling=!brain::permits_work(c);
+        let changed=prior!=Some(c)||last_execution!=Some(execution)||last_danger!=Some(danger);
+        {
+            let mut guard=self.runtime.lock().unwrap_or_else(|e|e.into_inner());
+            let Some(rt)=guard.get_mut(&e)else{return;};
+            rt.commitment=Some(c);rt.last_execution=Some(execution);rt.last_danger=Some(danger);
+            if tick<next_plan&&!changed{return;}
+            rt.next_plan=tick.saturating_add(10);
+        }
+        if self.advance_work(host,e,mob,safe,settling){return;}
+        match execution {
             Intent::Follow=>{
                 if let Some(target)=owner_pos{
                     let _=mob.look_at(host,[target[0],target[1]+1.5,target[2]]);

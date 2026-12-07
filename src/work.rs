@@ -23,6 +23,7 @@ pub struct Facts{pub now:u64,pub authorized:bool,pub safe:bool,pub target_same:b
 pub struct Job{pub state:State, deadline:u64, best:f64, last_progress:u64}
 impl Job{
     pub fn new(now:u64)->Self{Self{state:State::Approach,deadline:now.saturating_add(15_000),best:f64::INFINITY,last_progress:now}}
+    pub fn note_progress(&mut self,now:u64){if self.state==State::Approach&&now>=self.last_progress{self.last_progress=now;}}
     pub fn expired(&self,now:u64)->bool{now>=self.deadline}
     pub fn receipt_timeout(&self,now:u64)->bool{self.state==State::Issued&&now>=self.deadline.saturating_add(5_000)}
     pub fn step(&mut self,f:Facts)->Decision{
@@ -87,6 +88,7 @@ impl Dig{
  #[test]fn changed_target(){let mut j=Job::new(0);assert_eq!(j.step(Facts{target_same:false,..f(0,0.)}),Decision::Stop);}
  #[test]fn stuck(){let mut j=Job::new(0);j.step(f(0,5.));assert_eq!(j.step(f(3000,5.)),Decision::Stop);}
  #[test]fn progress_extends_stuck_timer(){let mut j=Job::new(0);j.step(f(0,5.));assert_eq!(j.step(f(2999,4.)),Decision::Navigate);assert_eq!(j.step(f(3000,4.)),Decision::Navigate);}
+ #[test]fn detour_progress_extends_timer(){let mut j=Job::new(0);j.step(f(0,5.));j.note_progress(2500);assert_eq!(j.step(f(3000,5.5)),Decision::Navigate);assert_eq!(j.step(f(5500,5.5)),Decision::Stop);}
  #[test]fn unreachable(){let mut j=Job::new(0);assert_eq!(j.step(Facts{route:false,..f(0,2.)}),Decision::Stop);}
  #[test]fn nonfinite(){let mut j=Job::new(0);assert_eq!(j.step(f(0,f64::NAN)),Decision::Stop);}
  #[test]fn route_straight(){assert_eq!(next_step([0,0,0],[2,0,0],|p|p[2]==0),Some([1,0,0]));}

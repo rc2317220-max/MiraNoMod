@@ -5,7 +5,7 @@ const MENTION: &str = "@Mira";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Intent {
-    Attention, Greeting, Follow, Stay, Autonomous, Status, ReceiveTool, ReturnTool, Transfer(crate::materials::Transfer), Survey(crate::materials::Search), Work(crate::work::Request), Build(crate::construction::Design), Clarify,
+    Attention, Greeting, Follow, Stay, Autonomous, Status, ReceiveTool, ReturnTool, Transfer(crate::materials::Transfer), Survey(crate::materials::Search), Recall(crate::materials::Search), Work(crate::work::Request), Build(crate::construction::Design), Clarify,
 }
 
 fn identifier(c: char) -> bool {
@@ -64,7 +64,7 @@ pub fn parse(raw: &str) -> Option<Intent> {
         "pegue minha ferramenta" | "pega minha ferramenta" |
         "pegue a ferramenta da minha mão" | "receba a ferramenta da minha mão" => Intent::ReceiveTool,
         "devolva minha ferramenta" | "devolve minha ferramenta" => Intent::ReturnTool,
-        _ => crate::materials::parse(words).map(Intent::Transfer).or_else(||crate::materials::Search::parse(words).map(Intent::Survey)).or_else(||crate::work::parse(words).map(Intent::Work)).or_else(||crate::construction::Design::parse(words).map(Intent::Build)).unwrap_or(Intent::Clarify),
+        _ => crate::materials::parse(words).map(Intent::Transfer).or_else(||crate::materials::Search::parse(words).map(Intent::Survey)).or_else(||crate::materials::Search::recall(words).map(Intent::Recall)).or_else(||crate::work::parse(words).map(Intent::Work)).or_else(||crate::construction::Design::parse(words).map(Intent::Build)).unwrap_or(Intent::Clarify),
     })
 }
 
@@ -140,6 +140,11 @@ mod tests {
         assert_eq!(parse("@Mira, pare a tarefa"),Some(Intent::Work(Request::Cancel)));
         assert_eq!(parse("pare a tarefa"),None);
         assert_eq!(parse("@Mira, não pegue as tábuas que joguei no chão"),Some(Intent::Clarify));
+    }
+    #[test] fn recall_requires_mention(){
+        assert_eq!(parse("@Mira, onde você viu madeira?"),Some(Intent::Recall(crate::materials::Search::Wood)));
+        assert_eq!(parse("onde você viu madeira?"),None);
+        assert_eq!(parse("@Mira, procure madeira"),Some(Intent::Survey(crate::materials::Search::Wood)));
     }
     #[test] fn natural_modes_and_status() {
         assert_eq!(parse("@Mira, faça o que quiser"), Some(Intent::Autonomous));

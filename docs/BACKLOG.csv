@@ -12,12 +12,12 @@ F1 Corpo e identidade,BODY-02,Comer/beber,"Duração, consumo, efeito, interrup�
 F1 Corpo e identidade,BODY-03,"Vida, efeitos, ar e queda",Dano e recuperação reais,Pendente de validação/implementação específica
 F2 Percepção e navegação,PER-01,Visão/raycast,Sem conhecimento através de paredes,Pendente de validação/implementação específica
 F2 Percepção e navegação,PER-02,Observações de ambiente,Sem leitura de chunks não carregados,Pendente de validação/implementação específica
-F2 Percepção e navegação,PER-03,Memória de lugares,"TTL, dimensão, destino removido",Pendente de validação/implementação específica
+F2 Percepção e navegação,PER-03,Memória de lugares,"TTL, dimensão, destino removido",Memória de recursos V1 testada; runtime pendente
 F2 Percepção e navegação,NAV-01,Andar/correr/pular/agachar,Colisão e física real,Pendente de validação/implementação específica
 F2 Percepção e navegação,NAV-02,Nadar e sair da água,Afogamento e margem,Pendente de validação/implementação específica
 F2 Percepção e navegação,NAV-03,Portas e alçapões,"Abrir, cruzar, fechar com permissão",Pendente de validação/implementação específica
 F2 Percepção e navegação,NAV-04,Risco de lava e queda,Replanejar sem teleporte,Pendente de validação/implementação específica
-F2 Percepção e navegação,NAV-05,Stuck e retorno,"Limite de tentativas, pausa e motivo",Pendente de validação/implementação específica
+F2 Percepção e navegação,NAV-05,Stuck e retorno,"Limite de tentativas, pausa e motivo",A* e recuperação de falhas testados; runtime pendente
 F3 Executor,ACT-01,Contratos e cancelamento,Estado só muda após confirmação,Pendente de validação/implementação específica
 F3 Executor,ACT-02,Ações de mão e contexto,"Alcance, olhar, cooldown, exclusão mútua",Pendente de validação/implementação específica
 F3 Executor,ACT-03,Mineração,"Tempo, ferramenta, drops, proteção e bedrock",Pendente de validação/implementação específica
@@ -74,7 +74,7 @@ F7 Conhecimento e projetos,BUILD-02,Farms e automação,Projeto e manutenção v
 F7 Conhecimento e projetos,RED-01,"Alavancas, botões, sensores, pistões, comparadores",Estados e ticks reais,Pendente de validação/implementação específica
 F7 Conhecimento e projetos,PROG-01,Progressão de ferramentas e armaduras,Recursos reais e aquisição em survival,Pendente de validação/implementação específica
 F7 Conhecimento e projetos,PROG-02,Nether/End/chefes,"Preparação, retirada e objetivos",Pendente de validação/implementação específica
-F7 Conhecimento e projetos,PLAN-01,GOAP e HTN hierárquico,"Preempção, custo, orçamento e replanejamento",GOAP e decomposição inicial testados; integração pendente
+F7 Conhecimento e projetos,PLAN-01,GOAP e HTN hierárquico,"Preempção, custo, orçamento e replanejamento",GOAP e histerese testados; adaptador candidato e execução HTN pendente
 F8 Social e UI,SOC-01,Pedidos e parser PT-BR,"Gramática semântica, contexto, ambiguidade, autorização, recusa e adaptação",Pendente de validação/implementação específica
 F8 Social e UI,SOC-02,Relações e confiança,"Reincidência, perdão e memória durável",Pendente de validação/implementação específica
 F8 Social e UI,SOC-03,Autonomia sem dono,Rotina em chunk carregado,Pendente de validação/implementação específica
@@ -105,8 +105,8 @@ V3 Fase 04,TASK-02,Fila e reservas,"Pedido concorrente, cancelamento, logout, ex
 V3 Fase 05,TOKEN-01,Receita shaped 3.0,"4 ferro 2 redstone 2 ametista 1 ouro; único item novo",Candidato escrito; teste pendente
 V3 Fase 05,TOKEN-02,Recuperação idempotente,"1 ou 3 Tokens; falha de spawn e reload; sem cópia ou perda",Pendente
 V3 Fase 05,BODY-04,Autorreparo com ferro,"Até +4 HP, consumo, duração, interrupção e equilíbrio",Pendente
-V3 Fase 06,MEM-01,Memória espacial e semântica,"Coordenadas e dimensão, fonte, confiança, TTL, correção",Pendente
-V3 Fase 06,MEM-02,Memória longa e privada,"Restart, morte, migração, leitura inválida, backup e ACL",Pendente
+V3 Fase 06,MEM-01,Memória espacial e semântica,"Coordenadas e dimensão, fonte, confiança, TTL, correção",Memória espacial parcial V1; semântica e runtime pendentes
+V3 Fase 06,MEM-02,Memória longa e privada,"Restart, morte, migração, leitura inválida, backup e ACL",Persistência espacial testada; recovery e migração pendentes
 V3 Fase 07,TRANS-06,Camelos e veículos adicionais,Interação e movimento conforme versão,Pendente
 V3 Fase 09,LEARN-01,Aprendizado por casos,"Custos e estratégias validados; sem reescrever código",Pendente
 V3 Fase 09,PLAN-02,Adaptação de estratégia,"Bioma, dimensão, shulkers, risco, falhas e replanejamento",Pendente

@@ -63,6 +63,10 @@ mod tests {
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum Search { Wood, Stone }
 impl Search {
+    pub fn recall(s:&str)->Option<Self>{match s{
+        "onde você viu madeira"|"onde voce viu madeira"|"lembra onde viu madeira"=>Some(Self::Wood),
+        "onde você viu pedra"|"onde voce viu pedra"|"lembra onde viu pedra"=>Some(Self::Stone),_=>None,
+    }}
     pub fn parse(s:&str)->Option<Self>{
         match s{
             "procure madeira"|"procure carvalho"|"tem madeira por aqui"|"você vê madeira" =>Some(Self::Wood),
@@ -93,6 +97,7 @@ pub fn rays(eye:[f64;3],yaw:f64,pitch:f64)->Option<Vec<[f64;3]>>{
 #[cfg(test)]
 mod survey_tests{
     use super::*;
+    #[test]fn recall_is_distinct_from_scan(){assert_eq!(Search::recall("onde você viu madeira"),Some(Search::Wood));assert_eq!(Search::recall("procure madeira"),None);assert_eq!(Search::recall("não lembra onde viu madeira"),None);}
     #[test]fn range_and_count(){let eye=[0.,64.,0.];let a=rays(eye,0.,0.).unwrap();assert_eq!(a.len(),25);for t in a{let d=t.into_iter().zip(eye).map(|(x,y)|(x-y).powi(2)).sum::<f64>().sqrt();assert!((d-8.).abs()<1e-9);}}
     #[test]fn facing_matches_minecraft(){let a=rays([0.;3],90.,0.).unwrap();assert!((a[12][0]+8.).abs()<1e-9);assert!(a[12][2].abs()<1e-9);}
     #[test]fn invalid_pose_refused(){assert!(rays([0.;3],f64::NAN,0.).is_none());assert!(rays([0.,f64::INFINITY,0.],0.,0.).is_none());}

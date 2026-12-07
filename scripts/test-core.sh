@@ -19,7 +19,7 @@ trap 'rm -rf "$tmp"' EXIT
 "$tmp/identity"
 "$compiler" --edition=2024 --test src/resources.rs -o "$tmp/resources"
 "$tmp/resources"
-for name in survival handover_contract pending; do
+for name in survival handover_contract pending spatial navigation; do
     "$compiler" --edition=2024 --test "src/$name.rs" -o "$tmp/$name"
     "$tmp/$name"
 done
