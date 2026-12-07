@@ -1,0 +1,164 @@
+//! Experimental body inventory: native journal and persistence, not a second item ledger.
+//! The old SDK has no compatible attachment contract.
+use mod_api::*;
+use crate::materials::PackRequest;
+#[cfg(not(mira_legacy_sdk_check))]
+mod native {
+    use super::*;
+    use crate::{construction::Material,handover};
+    use std::sync::Mutex;
+    const SLOTS:usize=36;
+    type Contents=StackList<ItemResource>;
+    type Key=AttachmentKey<Contents>;
+    #[derive(Default)]
+    pub struct Inventory{key:Mutex<Option<Key>>,pending:Mutex<Option<Receipt>>}
+    struct Receipt{player:PlayerRef,body:EntityRef,uuid:u128,level:LevelRef,tick:i64,deadline:u64,
+        after:Contents,resource:ItemResource,hand_count:u32,line:String}
+    fn hand(e:EntityRef)->ItemPlace{ItemPlace::Equipment{entity:e.id(),slot:EquipmentSlot::OffHand}}
+    fn read(key:&Key,host:&mut dyn ServerHost,e:EntityRef)->Option<Contents>{
+        let list=key.get_existing(host,Holder::Entity(e.id()),|v|v.cloned()).ok()?.unwrap_or_default();
+        if list.iter().any(|(&i,(_,n))|i>=SLOTS||*n==0||*n>64){return None;}
+        Some(list)
+    }
+    fn exact_hand(host:&mut dyn ServerHost,e:EntityRef,r:&ItemResource,n:u32)->bool{
+        match handover::read_place(host,&hand(e)){
+            Some(None)=>n==0,
+            Some(Some(s))=>s.count()==n&&n>0&&ItemResource::of(&s)==*r,
+            None=>false,
+        }
+    }
+    fn material(host:&dyn Host,r:&ItemResource)->Option<Material>{
+        let s=r.to_stack(1)?;
+        match s.item().id(host)?{
+            "minecraft:oak_planks"=>Some(Material::Oak),
+            "minecraft:cobblestone"=>Some(Material::Cobble),
+            _=>None,
+        }
+    }
+    fn authorized(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef)->bool{
+        host.player(p.uuid())==Some(p)&&p.is_singleplayer_owner(host)&&host.server_max_players().is_none()
+            &&handover::eligible(host,p,e)
+    }
+    fn deposit(host:&mut dyn ServerHost,slots:&AttachedItems,before:&Contents,r:&ItemResource,n:u32)
+        ->Option<(Contents,Vec<(usize,u32)>)>{
+        let mut after=before.clone();let mut changes=Vec::new();let mut left=n;
+        for occupied in [true,false]{for i in 0..SLOTS{
+            if left==0{break;}
+            let have=match before.get(&i){
+                Some((s,count)) if occupied&&s==r=>*count,
+                None if !occupied=>0,_=>continue,
+            };
+            let moved=left.min(slots.capacity(host,i,Some(r)).min(64).saturating_sub(have));
+            if moved==0{continue;}
+            after.insert(i,(r.clone(),have+moved));changes.push((i,moved));left-=moved;
+        }}
+        (left==0).then_some((after,changes))
+    }
+    fn withdraw(before:&Contents,r:&ItemResource,n:u32)->Option<(Contents,Vec<(usize,u32)>)>{
+        let mut after=before.clone();let mut changes=Vec::new();let mut left=n;
+        for (&i,(s,have)) in before{
+            if left==0{break;}if s!=r{continue;}
+            let moved=left.min(*have);let remaining=*have-moved;
+            if remaining==0{after.remove(&i);}else{after.insert(i,(r.clone(),remaining));}
+            changes.push((i,moved));left-=moved;
+        }
+        (left==0).then_some((after,changes))
+    }
+    impl Inventory{
+        pub fn register(&self,r:&mut dyn Registrar){
+            let key=r.register_attachment_type(AttachmentDescriptor::new("mira:inventory_v1",StackList::new).serialize(ITEM_STACKS)).ok();
+            *self.key.lock().unwrap_or_else(|e|e.into_inner())=key;
+        }
+        fn key(&self)->Option<Key>{self.key.lock().unwrap_or_else(|e|e.into_inner()).clone()}
+        pub fn pending_for(&self,e:EntityRef)->bool{self.pending.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|p|p.body==e)}
+        pub fn reset(&self){self.pending.lock().unwrap_or_else(|e|e.into_inner()).take();}
+        pub fn request(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,request:PackRequest,now:u64)->String{
+            if !authorized(host,p,e){return "Mira: Só posso usar a mochila experimental perto do anfitrião, em sobrevivência e em segurança.".into();}
+            let Some(key)=self.key()else{return "Mira: Inventário persistente indisponível.".into();};
+            if self.pending.lock().unwrap_or_else(|e|e.into_inner()).is_some(){return "Mira: Estou verificando uma transferência da mochila.".into();}
+            let Some(before)=read(&key,host,e)else{return "Mira: Não consegui ler a mochila; não vou sobrescrevê-la.".into();};
+            if request==PackRequest::Status{
+                let(mut oak,mut cobble,mut other)=(0u32,0u32,0u32);
+                for (r,n) in before.values(){match material(host,r){Some(Material::Oak)=>oak+=*n,Some(Material::Cobble)=>cobble+=*n,None=>other+=*n}}
+                return format!("Mira: Mochila: {}/36 espaços ocupados; {oak} tábuas de carvalho, {cobble} pedregulhos e {other} outros itens. A mão secundária é separada.",before.len());
+            }
+            let Some(level)=e.level(host).filter(|l|l.in_place(host))else{return "Mira: Mundo indisponível.".into();};
+            let Some(tick)=level.game_time(host)else{return "Mira: Tempo do mundo indisponível.".into();};
+            let Some(uuid)=e.uuid(host)else{return "Mira: Identidade indisponível.".into();};
+            let place=hand(e);
+            let Some(held)=handover::read_place(host,&place)else{return "Mira: Não consegui verificar minha mão.".into();};
+            let slots=AttachedItems::new(&key,Holder::Entity(e.id()),SLOTS,64,|_|true);
+            let (store,res,n,hand_after,after,changes,line)=match request{
+                PackRequest::Store=>{
+                    let Some(s)=held.as_ref()else{return "Mira: Minha mão secundária está vazia.".into();};
+                    let res=ItemResource::of(s);let n=s.count();
+                    if material(host,&res).is_none()||!(1..=64).contains(&n){return "Mira: Nesta revisão guardo apenas tábuas de carvalho e pedregulho.".into();}
+                    let Some((after,changes))=deposit(host,&slots,&before,&res,n)else{return "Mira: Não há espaço suficiente; mantive tudo na mão.".into();};
+                    (true,res,n,0,after,changes,format!("Mira: Guardei {n} blocos na mochila."))
+                }
+                PackRequest::Take(kind,n)=>{
+                    if !(1..=64).contains(&n){return "Mira: Quantidade inválida.".into();}
+                    let res=if let Some(s)=held.as_ref(){
+                        let r=ItemResource::of(s);
+                        if material(host,&r)!=Some(kind){return "Mira: Minha mão contém outro material.".into();}r
+                    }else{
+                        let mut matching=before.values().filter(|(r,_)|material(host,r)==Some(kind));
+                        let Some((r,_))=matching.next()else{return "Mira: Não tenho esse material na mochila.".into();};
+                        if matching.any(|(other,_)|other!=r){return "Mira: Tenho variantes diferentes; não vou misturá-las.".into();}r.clone()
+                    };
+                    let count=held.as_ref().map_or(0,|s|s.count());
+                    let limit=slots.capacity(host,0,Some(&res)).min(64);
+                    let Some(total)=count.checked_add(n).filter(|v|*v<=limit)else{return "Mira: Não cabe essa quantidade na minha mão.".into();};
+                    let Some((after,changes))=withdraw(&before,&res,n)else{return "Mira: Não tenho essa quantidade compatível na mochila.".into();};
+                    (false,res,n,total,after,changes,format!("Mira: Retirei {n} blocos; agora tenho {total} na mão."))
+                }
+                PackRequest::Status=>unreachable!(),
+            };
+            let result=host.transaction(|host,tx|->Result<(),()>{
+                if !authorized(host,p,e)||e.uuid(host)!=Some(uuid)||e.level(host)!=Some(level)
+                    ||read(&key,host,e).as_ref()!=Some(&before)
+                    ||!handover::read_place(host,&place).is_some_and(|s|handover::same(&held,&s)){return Err(());}
+                if store{
+                    if place.extract(host,tx,&res,n).map_err(|_|())?!=n{return Err(());}
+                    for &(i,c) in &changes{if slots.insert_at(host,tx,i,&res,c).map_err(|_|())?!=c{return Err(());}}
+                }else{
+                    for &(i,c) in &changes{if slots.extract_at(host,tx,i,&res,c).map_err(|_|())?!=c{return Err(());}}
+                    if place.insert(host,tx,&res,n).map_err(|_|())?!=n{return Err(());}
+                }
+                if read(&key,host,e).as_ref()!=Some(&after)||!exact_hand(host,e,&res,hand_after){return Err(());}Ok(())
+            });
+            if result.is_err(){return "Mira: A transação foi recusada. Não vou repeti-la automaticamente.".into();}
+            *self.pending.lock().unwrap_or_else(|e|e.into_inner())=Some(Receipt{player:p,body:e,uuid,level,tick,deadline:now.saturating_add(5000),after,resource:res,hand_count:hand_after,line});
+            "Mira: Vou conferir a transferência da mochila no próximo tick.".into()
+        }
+        pub fn reconcile(&self,host:&mut dyn ServerHost,level:LevelRef,tick:i64,now:u64){
+            let pending={
+                let mut g=self.pending.lock().unwrap_or_else(|e|e.into_inner());
+                if !g.as_ref().is_some_and(|r|(r.level==level&&tick>r.tick)||now>=r.deadline){return;}g.take()
+            };
+            let Some(r)=pending else{return;};
+            let confirmed=r.level==level&&tick>r.tick&&r.body.uuid(host)==Some(r.uuid)&&r.body.level(host)==Some(level)
+                &&super::super::body::registered(host,r.body)
+                &&self.key().is_some_and(|k|read(&k,host,r.body).as_ref()==Some(&r.after))
+                &&exact_hand(host,r.body,&r.resource,r.hand_count);
+            if host.player(r.player.uuid())==Some(r.player){
+                super::super::reply(host,r.player,if confirmed{&r.line}else{"Mira: Não consegui confirmar a transferência. Confira os itens; não repetirei automaticamente."});
+            }
+        }
+    }
+}
+#[cfg(not(mira_legacy_sdk_check))]
+pub use native::Inventory;
+#[cfg(mira_legacy_sdk_check)]
+#[derive(Default)]
+pub struct Inventory;
+#[cfg(mira_legacy_sdk_check)]
+impl Inventory{
+    pub fn register(&self,_:&mut dyn Registrar){}
+    pub fn pending_for(&self,_:EntityRef)->bool{false}
+    pub fn reset(&self){}
+    pub fn request(&self,_:&mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:PackRequest,_:u64)->String{
+        "Mira: Inventário persistente indisponível neste SDK legado.".into()
+    }
+    pub fn reconcile(&self,_:&mut dyn ServerHost,_:LevelRef,_:i64,_:u64){}
+}

@@ -22,6 +22,7 @@ mod navigation;
 mod pending;
 mod work;
 mod pickup;
+mod pack;
 use brain::{Mode,Intent,Threat,Request,Decision};
 use mod_api::*;
 use std::{collections::HashMap, sync::Mutex, ops::ControlFlow, time::{Duration, Instant}};
@@ -56,6 +57,7 @@ struct MiraMod {
     #[cfg(all(target_os="linux",mira_host_voice))]
     voice_serial:std::sync::atomic::AtomicU64,
     work:Mutex<Option<pickup::Pickup>>,
+    pack:pack::Inventory,
 }
 struct PendingDialogue{
     player:PlayerRef,
@@ -66,7 +68,7 @@ struct PendingDialogue{
 impl Default for MiraMod{
     fn default()->Self{
         Self{runtime:Mutex::new(HashMap::new()),dialogue_rate:Mutex::new(HashMap::new()),
-            dialogue_pending:Mutex::new(pending::Queue::new(32)),clock:Instant::now(),context:Mutex::new(language::Store::new()),work:Mutex::new(None),
+            dialogue_pending:Mutex::new(pending::Queue::new(32)),clock:Instant::now(),context:Mutex::new(language::Store::new()),work:Mutex::new(None),pack:pack::Inventory::default(),
             #[cfg(all(target_os="linux",mira_host_voice))]
             voice_client:voice_client::ClientVoice::default(),
             #[cfg(all(target_os="linux",mira_host_voice))]
@@ -153,6 +155,10 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
     let Some(l)=host.living(e) else{return "Sistema Mira: corpo indisponível.".into();};
     match intent{
         D::Work(request)=>return agent.request_work(host,p,e,request),
+        D::Pack(request)=>{
+            if request!=materials::PackRequest::Status&&(!agent.ready_for_work(host,e)||agent.has_work(e)){return "Mira: Preciso terminar minha tarefa e estar em segurança antes de mover itens da mochila.".into();}
+            return agent.pack.request(host,p,e,request,agent.clock_ms());
+        },
         D::Attention=>return "Mira: Estou aqui. De que você precisa?".into(),
         D::Greeting=>return "Mira: Olá! Como posso ajudar?".into(),
         D::ReceiveTool|D::ReturnTool|D::Transfer(_)=>{
@@ -204,7 +210,7 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
                 O::Forgot=>"Mira: Descartei o rascunho desta conversa, sem modificar o mundo.".into(),
                 O::Resource(q)=>query(q,host),
                 O::NoResource=>"Mira: De qual recurso você está falando, madeira ou pedra?".into(),
-                O::Capabilities=>"Mira: Nesta revisão posso interpretar modos de movimento, consultar meu estado, planejar casas, muros e plataformas, observar e lembrar madeira e pedra, e tentar transferir ou recolher materiais oferecidos. A mineração, a construção física e a voz no Android ainda não estão disponíveis.".into(),
+                O::Capabilities=>"Mira: Nesta revisão posso interpretar modos de movimento, consultar meu estado, planejar casas, muros e plataformas, observar e lembrar madeira e pedra, tentar transferir ou recolher materiais oferecidos e usar a mochila experimental. A mineração, a construção física e a voz no Android ainda não estão disponíveis.".into(),
                 O::Batch(queries)=>{
                     let mut lines=Vec::new();
                     for q in queries.into_iter().flatten(){let line=query(q,host);lines.push(line.strip_prefix("Mira: ").unwrap_or(&line).to_owned());}
@@ -305,7 +311,7 @@ impl MiraMod {
             &&r.pending.is_none()&&r.last_threat.is_none_or(|(_,t)|tick>=t&&tick.saturating_sub(t)>200)
             &&r.last_danger==Some(survival::Danger::None)&&r.commitment.is_some_and(brain::permits_work))
     }
-    fn has_work(&self,e:EntityRef)->bool{self.work.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e)}
+    fn has_work(&self,e:EntityRef)->bool{self.pack.pending_for(e)||self.work.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e)}
     fn cancel_work(&self,host:&mut dyn ServerHost,e:EntityRef)->bool{
         let mut work=self.work.lock().unwrap_or_else(|e|e.into_inner());
         if !work.as_ref().is_some_and(|j|j.body==e){return false;}
@@ -324,6 +330,7 @@ impl MiraMod {
                 if self.cancel_work(host,e){"Mira: Cancelei a tarefa.".into()}else{"Mira: Não há tarefa ativa.".into()}
             },
             work::Request::Collect(kind)=>{
+                if self.pack.pending_for(e){return "Mira: Preciso verificar a última movimentação da mochila.".into();}
                 if !self.ready_for_work(host,e){return "Mira: Ainda não confirmei condições seguras para trabalhar.".into();}
                 if self.work.lock().unwrap_or_else(|e|e.into_inner()).is_some(){return "Mira: Já tenho uma tarefa ativa.".into();}
                 let Some(j)=pickup::Pickup::start(host,p,e,kind,self.clock_ms())else{return "Mira: Não encontrei uma pilha oferecida, visível e disponível, ou minha mão secundária está cheia ou contém itens incompatíveis. Esta coleta só está disponível ao anfitrião.".into();};
@@ -447,6 +454,7 @@ impl MiraMod {
 impl Hooks for MiraMod {
     fn register(&self,r:&mut dyn Registrar,_cx:&RegistrationContext){
         body::register(r);
+        self.pack.register(r);
         #[cfg(all(target_os="linux",mira_host_voice))]
         self.voice_client.register(r);
     }
@@ -470,6 +478,7 @@ impl Hooks for MiraMod {
         self.dialogue_rate.lock().unwrap_or_else(|e|e.into_inner()).clear();
         self.dialogue_pending.lock().unwrap_or_else(|e|e.into_inner()).clear();
         self.context.lock().unwrap_or_else(|e|e.into_inner()).clear();
+        self.pack.reset();
         self.work.lock().unwrap_or_else(|e|e.into_inner()).take();
     }
     fn entity_join_level(&self,host:&mut dyn ServerHost,event:&mut EntityJoinLevelEvent<'_>)->Flow{
@@ -545,6 +554,7 @@ impl Hooks for MiraMod {
         // occurs only when the corresponding server level is in place.
         if event.level.in_place(host){
             let now=self.clock_ms();
+            self.pack.reconcile(host,event.level,tick,now);
             let expired=self.work.lock().unwrap_or_else(|e|e.into_inner()).as_ref().filter(|j|(j.job.expired(now)&&j.job.state!=work::State::Issued)||j.job.receipt_timeout(now)).map(|j|(j.body,j.player,j.job.state));
             if let Some((body,player,state))=expired{
                 self.cancel_work(host,body);

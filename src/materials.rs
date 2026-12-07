@@ -21,6 +21,26 @@ impl Transfer {
         }
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackRequest { Status, Store, Take(Material,u32) }
+pub fn parse_pack(s:&str)->Option<PackRequest>{
+    match s{
+        "o que você tem na mochila"|"como está seu inventário"|"mostre seu inventário"=>return Some(PackRequest::Status),
+        "guarde os materiais na mochila"|"guarde os materiais da sua mão"=>return Some(PackRequest::Store),
+        _=>{}
+    }
+    let s=s.strip_prefix("retire ")?.strip_suffix(" da mochila")?;
+    for (idx,_) in s.match_indices(' '){
+        let kind=match &s[idx+1..]{
+            "tábua de carvalho"|"tábuas de carvalho"=>Material::Oak,
+            "pedregulho"|"pedregulhos"=>Material::Cobble,
+            _=>continue
+        };
+        let n=crate::language::number(&s[..idx])?;
+        return (1..=64).contains(&n).then_some(PackRequest::Take(kind,n));
+    }
+    None
+}
 pub fn kind_id(k:Material)->&'static str {
     match k { Material::Oak=>"minecraft:oak_planks",Material::Cobble=>"minecraft:cobblestone" }
 }
@@ -73,6 +93,14 @@ mod tests {
     #[test]fn exact_id(){let t=parse("devolva 15 pedregulhos").unwrap();assert!(t.admits("minecraft:cobblestone",16));assert!(!t.admits("minecraft:stone",16));assert!(!t.admits("minecraft:cobblestone",14));}
     #[test]fn split_conserves(){for s in 1..=64{for n in 1..=s{let (a,b)=conservation(s,0,n).unwrap();assert_eq!(a+b,s);assert_eq!(b,n);}}}
     #[test]fn invalid_counts(){for (s,d,n) in [(10,1,5),(10,0,11),(10,0,0),(65,0,1),(64,0,65),(0,0,1)]{assert_eq!(conservation(s,d,n),None);}}
+    #[test]fn pack_requests_are_explicit(){
+        assert_eq!(parse_pack("guarde os materiais na mochila"),Some(PackRequest::Store));
+        assert_eq!(parse_pack("retire quinze pedregulhos da mochila"),Some(PackRequest::Take(Material::Cobble,15)));
+        assert_eq!(parse_pack("mostre seu inventário"),Some(PackRequest::Status));
+        for s in ["não guarde os materiais na mochila","retire 0 pedregulho da mochila","retire 65 pedregulhos da mochila","retire 15 diamantes da mochila","retire 15 pedregulhos do baú","retire 15 pedregulhos da mochila e jogue fora"]{
+            assert_eq!(parse_pack(s),None);
+        }
+    }
     #[test]fn merged_counts_exhaustive(){
         for s in 1..=64 {for d in 0..=64 {for n in 1..=s {
             let result=merge_counts(s,d,n,true);

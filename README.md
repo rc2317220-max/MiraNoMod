@@ -71,3 +71,7 @@ A árvore Rust inclui a coleta candidata de pilhas oferecidas pelo anfitrião, t
 
 ## R07 — importação de recursos gráficos
 - Publicados os 17 OBJ e o atlas R08 de 512×512, sem alteração de bytes; 17 descritores de modelo reconciliados com a árvore local. Os 41 arquivos runtime de assets têm manifesto Git em evidence/r07/asset-hashes.json. A arte editável Blender/GLB permanece no ZIP integral, não é necessária para carregar os OBJ. Nenhuma validação de renderização dentro do jogo ou compilação ARM64 foi realizada. SDK alvo e ações físicas continuam pendentes.
+
+## R08 — armazenamento de materiais (candidato)
+- Acumulação em pilhas compatíveis e coleta parcial de materiais oferecidos, com conferência posterior.
+- Mochila experimental de 36 slots por corpo, por attachment persistente da engine, para tábuas de carvalho/pedregulho. `@Mira, guarde os materiais na mochila`; `@Mira, retire quinze pedregulhos da mochila`; `@Mira, mostre seu inventário`. Não usar com itens importantes: morte e recuperação ainda não reconciliadas, e a integração não foi compilada/testada nesta rodada. Sem novo item ou comando.

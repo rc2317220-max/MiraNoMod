@@ -5,7 +5,7 @@ const MENTION: &str = "@Mira";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Intent {
-    Attention, Greeting, Follow, Stay, Autonomous, Status, ReceiveTool, ReturnTool, Transfer(crate::materials::Transfer), Survey(crate::materials::Search), Recall(crate::materials::Search), Work(crate::work::Request), Build(crate::construction::Design), Language(crate::language::Request), Clarify,
+    Attention, Greeting, Follow, Stay, Autonomous, Status, ReceiveTool, ReturnTool, Transfer(crate::materials::Transfer), Pack(crate::materials::PackRequest), Survey(crate::materials::Search), Recall(crate::materials::Search), Work(crate::work::Request), Build(crate::construction::Design), Language(crate::language::Request), Clarify,
 }
 
 fn identifier(c: char) -> bool {
@@ -68,7 +68,7 @@ pub fn parse(raw: &str) -> Option<Intent> {
         "pegue minha ferramenta" | "pega minha ferramenta" |
         "pegue a ferramenta da minha mão" | "receba a ferramenta da minha mão" => Intent::ReceiveTool,
         "devolva minha ferramenta" | "devolve minha ferramenta" => Intent::ReturnTool,
-        _ => crate::materials::parse(words).map(Intent::Transfer).or_else(||crate::materials::Search::parse(words).map(Intent::Survey)).or_else(||crate::materials::Search::recall(words).map(Intent::Recall)).or_else(||crate::work::parse(words).map(Intent::Work)).or_else(||crate::construction::Design::parse(words).map(Intent::Build)).or_else(||crate::language::parse(words).map(Intent::Language)).unwrap_or(Intent::Clarify),
+        _ => crate::materials::parse_pack(words).map(Intent::Pack).or_else(||crate::materials::parse(words).map(Intent::Transfer)).or_else(||crate::materials::Search::parse(words).map(Intent::Survey)).or_else(||crate::materials::Search::recall(words).map(Intent::Recall)).or_else(||crate::work::parse(words).map(Intent::Work)).or_else(||crate::construction::Design::parse(words).map(Intent::Build)).or_else(||crate::language::parse(words).map(Intent::Language)).unwrap_or(Intent::Clarify),
     })
 }
 
@@ -130,6 +130,13 @@ mod tests {
         assert_eq!(parse("@Mira, planeje uma casa de madeira 7x5"),Some(Intent::Build(Design{shape:Shape::Shelter,material:Material::Oak,width:7,depth:5})));
         assert_eq!(parse("planeje uma casa de madeira 7x5"),None);
         assert_eq!(parse("@Mira, não construa uma casa de madeira 7x5"),Some(Intent::Clarify));
+    }
+    #[test] fn pack_requires_address(){
+        use crate::{materials::PackRequest,construction::Material};
+        assert_eq!(parse("@Mira, guarde os materiais na mochila"),Some(Intent::Pack(PackRequest::Store)));
+        assert_eq!(parse("@Mira, retire quinze pedregulhos da mochila"),Some(Intent::Pack(PackRequest::Take(Material::Cobble,15))));
+        assert_eq!(parse("guarde os materiais na mochila"),None);
+        assert_eq!(parse("@Mira, não guarde os materiais na mochila"),Some(Intent::Clarify));
     }
     #[test] fn explicit_materials(){
         use crate::{materials::Transfer,construction::Material};
