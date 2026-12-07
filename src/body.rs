@@ -1,10 +1,7 @@
 //! Persistent first awakening (F01 candidate). One disk journal per save.
 //! Never interpret a missing resident entity as a destroyed identity.
 use mod_api::*;
-use std::{ops::ControlFlow, sync::Arc};
-use mod_api::client::widgets::Button;
-
-const CHANNEL: &str = "mira:awaken";
+use std::ops::ControlFlow;
 const KIND: &str = "mira:mira";
 const OWNER_PREFIX: &str = "mira:owner/";
 const BODY_TAG: &str = "mira:body_v3";
@@ -31,34 +28,20 @@ pub fn registered_identity(host:&mut dyn ServerHost,e:EntityRef)->Option<Identit
 pub fn registered(host:&mut dyn ServerHost,e:EntityRef)->bool {
     registered_identity(host,e).is_some()
 }
-pub fn register(registrar: &mut dyn Registrar) {
-    registrar.payload_handlers().registrar("1").optional().play_to_server(
-        PayloadId(CHANNEL.into()), Arc::new(Awaken));
-}
-struct Awaken;
-impl IPayloadHandler for Awaken {
-    fn handle(&self, payload: PayloadBytes, ctx: &mut dyn IPayloadContext)
-        -> Result<(), PayloadHandleError>
-    {
-        if payload.0.as_slice() != [1] { return Ok(()); }
-        let Ok(p) = ctx.player() else { return Ok(()); };
-        let Ok(host) = ctx.server_host() else { return Ok(()); };
-        // Server owns every argument. Client provides no UUID, coordinates or item.
-        let outcome = first_wake(host, p);
-        let _ = p.tell(host, Text::literal(outcome));
-        Ok(())
-    }
-}
-
 fn safe_site(host: &dyn ServerHost, level: LevelRef, p: PlayerRef) -> Option<[f64; 3]> {
     let at = p.entity().position(host)?;
-    if !at.iter().all(|x| x.is_finite()) { return None; }
+    if !at.iter().all(|x| x.is_finite()&&*x>=f64::from(i32::MIN)+4.&&*x<=f64::from(i32::MAX)-4.) { return None; }
     let [x, y, z] = at.map(|x| x.floor() as i32);
     for [dx, dz] in [[2,0],[-2,0],[0,2],[0,-2],[2,1],[-2,1],[1,2],[1,-2]] {
         let b = [x.checked_add(dx)?, y, z.checked_add(dz)?];
         let floor = [b[0], y.checked_sub(1)?, b[2]];
         let above = [b[0], y.checked_add(1)?, b[2]];
-        if level.entity_ticking(host, b) != Some(true) { continue; }
+        if [floor,b,above].into_iter().any(|v|level.entity_ticking(host,v)!=Some(true)){continue;}
+        #[cfg(not(mira_legacy_sdk_check))]
+        {
+            let [min_x,min_z,max_x,max_z]=level.world_border(host)?;
+            if f64::from(b[0])<min_x||f64::from(b[2])<min_z||f64::from(b[0])+1.>max_x||f64::from(b[2])+1.>max_z{continue;}
+        }
         if !super::safe_ground(host, level, floor)
             || !super::block_is_air(host, level, b)
             || !super::block_is_air(host, level, above) { continue; }
@@ -76,8 +59,8 @@ fn safe_site(host: &dyn ServerHost, level: LevelRef, p: PlayerRef) -> Option<[f6
     None
 }
 
-fn first_wake(host: &mut dyn ServerHost, p: PlayerRef) -> &'static str {
-    if !p.is_singleplayer_owner(host) || p.is_spectator(host) != Some(false)
+pub fn first_wake(host: &mut dyn ServerHost, p: PlayerRef) -> &'static str {
+    if !p.is_singleplayer_owner(host) || host.server_max_players().is_some() || p.is_spectator(host) != Some(false)
         || host.living(p.entity()).and_then(|l| l.alive(host)) != Some(true) {
         return "Sistema Mira: primeiro despertar disponível apenas ao anfitrião vivo.";
     }
@@ -87,10 +70,30 @@ fn first_wake(host: &mut dyn ServerHost, p: PlayerRef) -> &'static str {
     }
     let Some(world)=host.world_dir() else{return "Sistema Mira: diretório do mundo indisponível.";};
     let journal=Journal::new(&world);
+    let Some(tags)=p.entity().tags(host)else{return "Sistema Mira: vínculo indisponível.";};
+    if matches!(journal.state(),Ok(State::Uninitialized)){
+        if tags.contains("mira:bonded"){return "Sistema Mira: vínculo anterior; migração necessária.";}
+        let Some(pos)=p.entity().position(host)else{return "Sistema Mira: posição indisponível.";};
+        if !pos.iter().all(|v|v.is_finite()){return "Sistema Mira: posição inválida.";}
+        let mut existing=false;
+        if level.visit_entities_in(host,pos.map(|v|v-32.),pos.map(|v|v+32.),&mut |e|{
+            if super::is_mira(host,e){existing=true;ControlFlow::Break(())}else{ControlFlow::Continue(())}
+        }).is_err()||existing{return "Sistema Mira: corpo anterior ou consulta indisponível; migração necessária.";}
+        if journal.initialize_new_world().is_err(){return "Sistema Mira: não consegui iniciar o registro deste mundo.";}
+    }
     match journal.state() {
         Ok(State::Available) => {},
         Ok(State::Uninitialized) => return "Sistema Mira: mundo anterior à migração; despertar bloqueado até migração segura.",
-        Ok(State::Reserved(_)|State::Recorded(_)) => return "Sistema Mira: identidade já reservada; não criarei outro corpo.",
+        Ok(State::Reserved(_)) => return "Sistema Mira: despertar anterior ainda não reconciliado; não criarei outro corpo.",
+        Ok(State::Recorded(id))=>{
+            if id.owner!=p.uuid(){return "Sistema Mira: este mundo já possui outro vínculo.";}
+            if let Some(e)=super::nearby_owned(host,p,24.){
+                if registered(host,e)&&super::set_mode(host,e,crate::brain::Mode::Follow){
+                    return "Mira: Estou aqui. Vou tentar me aproximar quando for seguro.";
+                }
+            }
+            return "Sistema Mira: Mira já existe neste mundo. Não encontrei o corpo próximo; não criarei uma cópia.";
+        },
         Err(_) => return "Sistema Mira: registro indisponível ou inválido; nada foi alterado.",
     }
     // R01's binding persists independently from chunk residency. Do not erase it.
@@ -125,31 +128,3 @@ fn first_wake(host: &mut dyn ServerHost, p: PlayerRef) -> &'static str {
     "Sistema Mira: despertar solicitado. Verifique a presença do corpo antes de conversar."
 }
 
-pub fn screen(host: &dyn ClientHost, event: &mut ScreenInitPostEvent<'_>) {
-    if event.screen.id == "paused" && host.has_channel(&PayloadId(CHANNEL.into())) {
-        let [_, _, w, h] = event.screen.rect;
-        if w<116.0||h<36.0{return;}
-        event.widgets.add_button(Button::new(
-            [w-108.0, 8.0_f32.min((h-22.0).max(0.0)), 100.0, 20.0],
-            Text::literal("Mira"), |_, host| { host.mod_screen_open("mira"); },
-        ));
-    } else if host.mod_screen() == Some("mira") && host.has_channel(&PayloadId(CHANNEL.into())) {
-        let [_, _, w, h] = event.screen.rect;
-        if w<76.0||h<56.0{return;}
-        let width = (w-16.0).clamp(60.0, 200.0);
-        let x = (w-width)*0.5;
-        let y = (h*0.5-26.0).max(4.0);
-        event.widgets.add_button(Button::new(
-            [x, y, width, 20.0], Text::literal("Primeiro despertar"),
-            |_, host| {
-                if host.send_payload_to_server(&PayloadId(CHANNEL.into()), PayloadBytes(vec![1])).is_ok() {
-                    host.close_screen();
-                }
-            },
-        ));
-        event.widgets.add_button(Button::new(
-            [x, y+24.0, width, 20.0], Text::literal("Voltar"),
-            |_, host| { host.close_screen(); },
-        ));
-    }
-}

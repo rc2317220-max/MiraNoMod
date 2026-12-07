@@ -164,6 +164,12 @@ fn safe_ground(host:&dyn Host,level:LevelRef,pos:[i32;3])->bool{
 /// body. Unknown/ambiguous requests cannot execute physical skills.
 fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:dialogue::Intent,ticket:Option<&handover::Ticket>,stock_offer:Option<&pack::StockOffer>,anchor:Option<&building::Anchor>,container:Option<&storage::Anchor>)->String{
     use dialogue::Intent as D;
+    if intent==D::Summon{
+        if let Some(e)=nearby_owned(host,p,24.){
+            if agent.has_work(e)||!agent.ready_for_work(host,e){return "Mira: Estou ocupada ou em perigo. Vou me estabilizar primeiro.".into();}
+        }
+        return body::first_wake(host,p).into();
+    }
     let Some(e)=nearby_owned(host,p,6.) else {
         return "Sistema Mira: nenhum corpo vinculado disponível por perto.".into();
     };
@@ -639,7 +645,6 @@ impl MiraMod {
 #[mod_api::sunrise_mod]
 impl Hooks for MiraMod {
     fn register(&self,r:&mut dyn Registrar,_cx:&RegistrationContext){
-        body::register(r);
         self.pack.register(r);
         #[cfg(all(target_os="linux",mira_host_voice))]
         self.voice_client.register(r);
@@ -658,7 +663,6 @@ impl Hooks for MiraMod {
         body::initialize(host);
         Flow::Continue
     }
-    fn screen_init_post(&self,host:&dyn ClientHost,event:&mut ScreenInitPostEvent<'_>){body::screen(host,event);}
     fn server_stopped(&self,_host:&mut dyn ServerHost,_event:&mut ServerStoppedEvent){
         self.runtime.lock().unwrap_or_else(|e|e.into_inner()).clear();
         self.dialogue_rate.lock().unwrap_or_else(|e|e.into_inner()).clear();

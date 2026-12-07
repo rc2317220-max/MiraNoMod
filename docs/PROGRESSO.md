@@ -191,3 +191,8 @@ Próximo item concreto: F00 — localizar e completar arquivos R08 faltantes, co
 - Mineração evita caminhos que sobem acima do bloco alvo e invalidam a própria autorização de quebra.
 - Validação local 2026-12-07: rustc 1.99.1, scripts/test-core.sh aprovado (core 51 + diálogo/construção 153 + recursos 13 + ...). Nenhuma compilação SDK ARM64 ou teste in-game.
 - Próximo item concreto: F04/TASK-01 — primeira coleta física completa (receber ferramenta, coletar 15, entregar exatamente), com validação in-game pendente.
+
+## R14 — logística (registro restaurado)
+Baú simples/barril: inspeção, transferência real com journal e recibo bilateral, sete tipos, 1–64 unidades, sem menu visual. R14 não tem validação ARM64/in-game.
+## R15 — despertar pelo chat
+@Mira, apareça ou @mira, apareca substitui o botão/payload de criação. Anfitrião local vivo, Overworld, posição livre e dentro da borda. Journal exclusivo; mundo sem registro pode inicializar mediante pedido explícito se não houver vínculo legado ou corpo próximo (não prova ausência de legado descarregado). Registro existente chama corpo próximo, sem teleporte ou duplicação. Testes escritos; não executados nesta revisão.

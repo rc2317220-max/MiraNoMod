@@ -5,7 +5,7 @@ const MENTION: &str = "@Mira";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Intent {
-    Attention, Greeting, Follow, Stay, Autonomous, Status, ReceiveTool, ReturnTool, Transfer(crate::materials::Transfer), Pack(crate::materials::PackRequest), Storage(crate::storage_contract::Request), Survey(crate::materials::Search), Recall(crate::materials::Search), Work(crate::work::Request), Build(crate::construction::Design), MarkBuild, ExecuteBuild, ExecuteBuildWithGather, Language(crate::language::Request), Clarify,
+    Summon, Attention, Greeting, Follow, Stay, Autonomous, Status, ReceiveTool, ReturnTool, Transfer(crate::materials::Transfer), Pack(crate::materials::PackRequest), Storage(crate::storage_contract::Request), Survey(crate::materials::Search), Recall(crate::materials::Search), Work(crate::work::Request), Build(crate::construction::Design), MarkBuild, ExecuteBuild, ExecuteBuildWithGather, Language(crate::language::Request), Clarify,
 }
 
 fn identifier(c: char) -> bool {
@@ -36,9 +36,9 @@ fn boundary(text: &str, start: usize, end: usize) -> bool {
 /// A second valid mention is treated conservatively as ambiguous.
 pub fn parse(raw: &str) -> Option<Intent> {
     if raw.len() > MAX_CHAT_BYTES || raw.trim_start().starts_with('/') { return None; }
-    let mut addressed = raw.match_indices(MENTION)
+    let mut addressed = raw.match_indices(MENTION).chain(raw.match_indices("@mira"))
         .filter(|(i, m)| boundary(raw, *i, *i + m.len()));
-    let (start, _) = addressed.next()?;
+    let (start, mention) = addressed.next()?;
     if addressed.next().is_some() { return Some(Intent::Clarify); }
     let end = start + MENTION.len();
     // Strip separators at the mention boundary, not negations or internal clauses.
@@ -54,6 +54,8 @@ pub fn parse(raw: &str) -> Option<Intent> {
     // negations, quoted phrases and other clauses remain in the grammar.
     let words=["quero que você ","quero que voce ","você poderia ","voce poderia ","por gentileza, ","por gentileza "]
         .iter().find_map(|prefix|words.strip_prefix(prefix)).unwrap_or(words);
+    if matches!(words,"apareça"|"apareca"|"venha até mim"|"venha ate mim"){return Some(Intent::Summon);}
+    if mention!="@Mira"{return None;}
     Some(match words {
         "" => Intent::Attention,
         "oi" | "olá" | "ola" | "bom dia" | "boa tarde" | "boa noite" => Intent::Greeting,
@@ -208,4 +210,9 @@ mod tests {
         assert_eq!(parse("@Mira, faça o que quiser"), Some(Intent::Autonomous));
         assert_eq!(parse("@Mira, como você está?"), Some(Intent::Status));
     }
+}
+
+#[cfg(test)]mod summon_tests{use super::*;
+#[test]fn summon(){for s in ["@mira, apareca","@Mira, apareça!","Apareça, @Mira"]{assert_eq!(parse(s),Some(Intent::Summon));}}
+#[test]fn no_accidental_spawn(){for s in ["apareça","@mira2, apareça","/say @Mira apareça","@Mira não apareça","@Mira apareça e me siga","@Mira @mira apareça"]{assert_ne!(parse(s),Some(Intent::Summon));}}
 }
