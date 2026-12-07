@@ -119,3 +119,4 @@ V3 Fase 13,UI-04,Transições e HUD Android,"Toque, voltar, escala, responsivida
 V3 Fase 14,NET-01,Identidade e permissões multiplayer,"Audiência, UUID, replay, revogação e concorrência",Pendente
 V3 Fase 15,REL-06,Teste integral offline,"Sem LLM, rede, conta ou credencial; diálogo e voz e tarefas",Pendente
 V3 Fase 15,REL-07,Orçamento A55,"Cérebro 64 MB e 1 ms médio por tick como metas; medir p95 e voz",Pendente
+V3 Fase 01,WAKE-01,Primeiro despertar por UI,"Reserva exclusiva, corpo real, mundo novo, sem Token; falha e reload sem clone",Candidato escrito; teste de núcleo aprovado; integração pendente
