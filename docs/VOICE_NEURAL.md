@@ -1,0 +1,5 @@
+# Voz neural experimental
+
+Kokoro-82M v1.0, voz feminina pf_dora, modelo publicado sob Apache-2.0. Configuração numérica reconstruída de https://huggingface.co/hexgrad/Kokoro-82M/blob/4a34baf/config.json (sem pesos no Git). any-tts 0.2.0 (MIT/Apache-2.0), Candle CPU, sem feature download. Fonte consultada: https://github.com/Rheosoph/any-tts/tree/39154d2174185665c7b7e8e47eec7063e5a09b7e . O fonemizador português é aproximado; pronúncia brasileira ainda exige escuta.
+
+Ativar com feature voice-kokoro. Arquivos em config/mira/voice/kokoro da instância: kokoro-v1_0.pth e voices/pf_dora.pt. SHA-256 conferido antes da inferência. Os arquivos oficiais estão em https://huggingface.co/hexgrad/Kokoro-82M/tree/main ; não são baixados pelo mod. O modelo ocupa 327 MB em disco, e RAM e latência de inferência precisam ser medidas no A55. Modelo inicializado no worker, PCM mono 24 kHz, fila e audiência existentes. Sem compilação ARM64, execução ou audição realizadas. Dependências transitivas e compatibilidade do SDK ainda não validadas. A feature não é padrão.

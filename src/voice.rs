@@ -110,6 +110,26 @@ impl Pcm{
 }
 pub struct Clip(std::vec::IntoIter<i16>);
 impl Clip{pub fn new(p:Pcm)->Self{Self(p.samples.into_iter())}pub fn read(&mut self,out:&mut [i16])->usize{let mut n=0;for (o,s) in out.iter_mut().zip(self.0.by_ref()){*o=s;n+=1;}n}}
+/// Bound each neural inference request, without splitting UTF-8 words.
+pub fn split_speech(text:&str)->Result<Vec<String>,&'static str>{
+    let mut parts=Vec::new();let mut part=String::new();
+    for word in text.split_whitespace(){
+        if word.len()>96{return Err("voice word too long");}
+        if !part.is_empty()&&part.len()+1+word.len()>96{parts.push(std::mem::take(&mut part));}
+        if !part.is_empty(){part.push(' ');}
+        part.push_str(word);
+    }
+    if !part.is_empty(){parts.push(part);}
+    if parts.is_empty()||parts.len()>12{return Err("voice text too long");}
+    Ok(parts)
+}
+#[test]fn neural_parts_bounded(){
+    let s="madeira ".repeat(40);
+    let parts=split_speech(&s).unwrap();
+    assert!(parts.iter().all(|p|p.len()<=96));
+    assert_eq!(parts.join(" "),s.trim());
+    assert!(split_speech(&"a".repeat(97)).is_err());
+}
 pub trait Synth:Send+'static{fn synthesize(&mut self,s:&Speech)->Result<Pcm,&'static str>;}
 /// Exactly one synthesis thread. No blocking send, wait or model calls on the client.
 pub struct Worker<K>{tx:mpsc::SyncSender<Job<K>>,rx:mpsc::Receiver<(Job<K>,Result<Pcm,&'static str>)>,busy:bool,failed:bool}
@@ -122,6 +142,7 @@ impl<K:Send+'static> Worker<K>{
         })?;Ok(Self{tx,rx,busy:false,failed:false})
     }
     pub fn idle(&self)->bool{!self.busy&&!self.failed}
+    pub fn failed(&self)->bool{self.failed}
     pub fn submit(&mut self,j:Job<K>)->bool{
         if !self.idle(){return false;}match self.tx.try_send(j){Ok(())=>{self.busy=true;true},Err(_)=>{self.failed=true;false}}
     }

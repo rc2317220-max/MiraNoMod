@@ -7,4 +7,10 @@ edition = "2024"
 crate-type = ["cdylib"]
 
 [dependencies]
+any-tts = { version = "=0.2.0", default-features = false, features = ["kokoro"], optional = true }
+sha2 = { version = "=0.10.9", optional = true }
 sunrise-mod-api = { path = ".sunrise/sdk/api/crates/sunrise-mod-api" }
+
+[features]
+default = []
+voice-kokoro = ["dep:any-tts", "dep:sha2"]

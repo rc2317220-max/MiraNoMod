@@ -1,6 +1,6 @@
-//! Native host-only experiment: opt-in with --cfg mira_host_voice on Linux.
+//! Optional offline neural voice, or the explicit Linux host baseline.
 //! The server sends only its own private Mira reply, never the player's raw chat.
-//! Android remains silent until a licensed, verified local inference backend is linked.
+//! No runtime download, raw chat speech, or automatic robotic fallback.
 use mod_api::*;
 use std::{sync::{Arc,Mutex},time::Instant};
 use crate::voice::{self,Speech,Queue,Worker,Pcm,Tone};
@@ -12,7 +12,7 @@ struct Playing{handle:AudioStreamRef,scope:Scope,tone:Tone}
 struct State{clock:Instant,level:Option<LevelRef>,queue:Queue<Scope>,worker:Option<Worker<Scope>>,ready:Option<(voice::Job<Scope>,Pcm)>,playing:Option<Playing>,backend_failed:bool}
 impl State{
     fn now(&self)->u64{self.clock.elapsed().as_millis().min(u128::from(u64::MAX)) as u64}
-    fn reset(&mut self,level:Option<LevelRef>){self.level=level;self.queue.reset();self.ready=None;self.playing=None;}
+    fn reset(&mut self,level:Option<LevelRef>){self.level=level;self.queue.reset();self.ready=None;self.playing=None;self.backend_failed=false;}
 }
 impl Default for ClientVoice{fn default()->Self{Self{state:Arc::new(Mutex::new(State{clock:Instant::now(),level:None,queue:Queue::new(),worker:None,ready:None,playing:None,backend_failed:false}))}}}
 struct Source(voice::Clip);
@@ -54,7 +54,11 @@ impl ClientVoice{
             if stopped||!still_tracked||state.queue.higher_than(tone,now){state.playing=None;}
         }
         if let Some((job,result))=state.worker.as_mut().and_then(Worker::poll){
-            if state.queue.live(&job,now)&&!state.queue.higher_than(job.speech.tone,now){if let Ok(pcm)=result{state.ready=Some((job,pcm));}}
+            match result{
+                Ok(pcm) if state.queue.live(&job,now)&&!state.queue.higher_than(job.speech.tone,now)=>state.ready=Some((job,pcm)),
+                Err(reason)=>eprintln!("[mira voice] {reason}"),
+                _=>{}
+            }
         }
         if state.ready.as_ref().is_some_and(|(j,_)|!state.queue.live(j,now)){state.ready=None;}
         let ready_tone=state.ready.as_ref().map(|(j,_)|j.speech.tone);
@@ -69,11 +73,18 @@ impl ClientVoice{
             }
             return;
         }
+        if state.worker.as_ref().is_some_and(Worker::failed){state.worker=None;state.backend_failed=true;eprintln!("[mira voice] worker disconnected");}
         if state.ready.is_some()||state.backend_failed{return;}
         // At most one in-flight job. Create a worker only when there is speech.
         if state.worker.as_ref().is_some_and(|w|!w.idle()){return;}
         let Some(job)=state.queue.take(now)else{return;};
-        if state.worker.is_none(){match Worker::new(voice::HostEspeak){Ok(w)=>state.worker=Some(w),Err(_)=>{state.backend_failed=true;return;}}}
+        if state.worker.is_none(){
+            #[cfg(feature="voice-kokoro")]
+            let backend=crate::voice_kokoro::Kokoro::new(host.config_dir().join("mira/voice/kokoro"));
+            #[cfg(not(feature="voice-kokoro"))]
+            let backend=voice::HostEspeak;
+            match Worker::new(backend){Ok(w)=>state.worker=Some(w),Err(_)=>{state.backend_failed=true;eprintln!("[mira voice] worker creation failed");return;}}
+        }
         if !state.worker.as_mut().is_some_and(|w|w.submit(job)){state.backend_failed=true;}
     }
 }

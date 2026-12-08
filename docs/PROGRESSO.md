@@ -289,3 +289,6 @@ Baú simples/barril: inspeção, transferência real com journal e recibo bilate
 ## Correção de regressão da base — BODY-04
 - A revisão 4213f9a referenciava IronRepair/RepairStep/IRON_REPAIR_HP em lib/pack, mas o módulo metabolism publicado não continha as definições. Restaurado o contrato puro com 60 ticks, cooldown de 200, interrupção por perigo, saúde cheia, rewind ou lacuna de observação; emissão Ready única por tentativa. Corrigido acesso a campo de HashMap em lib (consulta pelo corpo); reparo automático só com proprietário disponível, mensagem distingue cura de aumento de HP máximo.
 - 3 testes novos escritos; sem compilação. O adaptador de débito/curagem nativa ainda exige verificação explícita de resultado da cura, restituição quando recusada e testes de recibo, sem promover BODY-04.
+
+## Voz neural — candidato opcional
+- Backend Kokoro-82M/pf_dora em Rust/Candle no worker, assets verificados por SHA-256 e sem download no jogo; ligação ao canal PCM existente. Feature desativada por padrão. Ver docs/VOICE_NEURAL.md. Sem compilação ou síntese neural comprovada.
