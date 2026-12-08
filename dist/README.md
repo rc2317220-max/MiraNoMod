@@ -1,2 +1,3 @@
-# Mira alpha.9 — Preview 8
-Pacote-fonte experimental de 92 arquivos, 1972709 bytes, CRC32 495b3a0b, base de código c0742be790eafdfa388dfa43bea4ae67b1713bc6. Corrige três chamadas de residência (duas no commit anterior), identificação de aldeão e três chaves NBT. Arquivos Rust alterados conferidos byte a byte com o commit de origem; 86 entradas ZIP anteriores preservadas; CRC e estrutura ZIP revalidados. Versões Cargo e manifesto incrementadas em conjunto. Sem assinatura, Cargo.lock, compilação ARM64 ou teste no jogo. Configuração ElevenLabs desabilitada por padrão, sem credenciais. Substitua alpha.8; Compile no Starling, em mundo descartável. Nenhum Actions executado.
+# Mira Alpha.10 — Preview 8
+
+Pacote fonte experimental, não binário compilado. Inclui correções Alpha.9 e engenharia R22. 36 novos objetivos, 39 métodos e seleção ambiental. Não testado in-game ou compilado com SDK. Voz ElevenLabs desativada por padrão.

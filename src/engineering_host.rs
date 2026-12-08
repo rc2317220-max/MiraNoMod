@@ -9,6 +9,7 @@ pub fn advise(host:&dyn Host,e:EntityRef,kind:Farm)->String {
     let Some(level)=e.level(host).filter(|l|l.in_place(host)) else{
         return "Mira: Não consegui verificar o mundo para planejar a farm.".into();
     };
+    if let Farm::Technical(goal)=kind {return advise_technical(host,e,level,goal);}
     if level.dimension().id(host)!=Some("minecraft:overworld") {
         return "Mira: Ainda não tenho regras de engenharia verificadas para esta dimensão.".into();
     }
@@ -128,11 +129,19 @@ pub fn advise(host:&dyn Host,e:EntityRef,kind:Farm)->String {
         let [x,y,z]=c.spawn.min();let [ax,ay,az]=c.afk;
         format!("plataforma desde ({x}, {y}, {z}), AFK ({ax}, {ay}, {az}), acesso vertical {} blocos, {} pontos escuros observados na faixa de concorrência",c.access_height,c.observed_competitors)
     };
+    let biome=level.biome_at(host,origin);
+    let terrain=engineering::catalog::Terrain::from_biome(biome.as_deref());
     let mut line=format!("Mira: Comparei {} alternativas a partir de {} apoios visíveis. Detectei {} pontos cobertos sem luz de bloco ou céu ({} leituras incertas). Minha hipótese inicial é {}.",ranked.len(),anchors.len(),competitors.len(),uncertain_light,describe(best));
     if let Some(other)=ranked.iter().find(|c|c.kind!=best.kind) {
         let label=if other.kind==SiteKind::Elevated{"elevada"}else{"próxima ao chão"};
         line.push_str(&format!(" Alternativa {label}: {}.",describe(other)));
     }
+    line.push_str(&format!(" Bioma local: {}. {}",terrain.label(),match terrain{
+        engineering::catalog::Terrain::Ocean=>"Considerarei o oceano como alternativa, mas cavernas submersas e afogados precisam ser verificados.",
+        engineering::catalog::Terrain::Plains=>"Compararei o custo da plataforma elevada com iluminação de superfícies e cavernas.",
+        engineering::catalog::Terrain::Mountain=>"Avaliarei o desnível natural e possíveis superfícies concorrentes.",
+        _=>"Amostra de bioma não prova isolamento.",
+    }));
     if kind==Farm::Gunpowder{line.push_str(" Para pólvora ainda preciso projetar seleção de creepers e coleta.");}
     line.push_str(" Não conheço todas as cavernas, a cota máxima do terreno, a distância de simulação, os demais jogadores nem as permissões. Preciso verificar esses dados e a geometria completa; não alterei o mundo.");
     line
@@ -140,4 +149,95 @@ pub fn advise(host:&dyn Host,e:EntityRef,kind:Farm)->String {
 #[cfg(mira_legacy_sdk_check)]
 pub fn advise(_host:&dyn Host,_e:EntityRef,_kind:Farm)->String {
     "Mira: Sensores de engenharia indisponíveis no SDK legado.".into()
+}
+
+/// Local observations only. No chunk loads, hidden-block enumeration, seed reads
+/// or world edits. The ray returns the first intersected block or water cell.
+/// The result is deliberately incomplete and expires after the advice.
+#[cfg(not(mira_legacy_sdk_check))]
+fn advise_technical(host:&dyn Host,e:EntityRef,level:LevelRef,goal:engineering::catalog::Goal)->String {
+    use engineering::catalog::{self,Dimension,Environment,Terrain,Goal,Status};
+    let Some(origin)=e.position(host).and_then(crate::perception::cell)else{return "Mira: Minha posição não foi confirmada.".into();};
+    let Some(eye)=e.eye_position(host)else{return "Mira: Minha visão não foi confirmada.".into();};
+    let dimension=Dimension::parse(level.dimension().id(host));
+    let biome=level.biome_at(host,origin);
+    let terrain=Terrain::from_biome(biome.as_deref());
+    let mut supports=0;
+    let mut dark_cells=0;
+    let mut unknown_light=0;
+    for dx in [-4_i32,-2,0,2,4]{
+        for dz in [-4_i32,-2,0,2,4]{
+            for dy in [0_i32,-1,1]{
+                let (Some(x),Some(y),Some(z))=(origin[0].checked_add(dx),origin[1].checked_add(dy),origin[2].checked_add(dz))else{continue;};
+                let p=[x,y,z];
+                if !crate::perception::walk_cell(host,level,eye,p,None){continue;}
+                supports+=1;
+                match (level.brightness(host,LightLayer::Block,p),level.brightness(host,LightLayer::Sky,p)){
+                    (Some(0),Some(0))=>dark_cells+=1,
+                    (Some(_),Some(_))=>{},
+                    _=>unknown_light+=1,
+                }
+                break;
+            }
+        }
+    }
+    // At most 147 rays. Probe nearby ground and eye-level surfaces; only the
+    // first hit is inspected. Seeing water or a spawner is positive evidence,
+    // while seeing none is not evidence of absence.
+    let mut water=Vec::new();
+    let mut soil=Vec::new();
+    let mut spawners=Vec::new();
+    let mut ray_unknown=0usize;
+    for dx in -3_i32..=3{
+        for dz in -3_i32..=3{
+            for dy in [-1_i32,0,1]{
+                let (Some(x),Some(y),Some(z))=(origin[0].checked_add(dx),origin[1].checked_add(dy),origin[2].checked_add(dz))else{continue;};
+                let target=[f64::from(x)+0.5,f64::from(y)+0.5,f64::from(z)+0.5];
+                match level.clip(host,eye,target,ClipBlock::Outline,ClipFluid::Water,CollisionContext::Empty){
+                    Ok(ClipOutcome::Hit(hit))=>match level.block(host,hit.block).and_then(|b|b.id(host)){
+                        Some("minecraft:water")=>{if !water.contains(&hit.block){water.push(hit.block);}},
+                        Some("minecraft:sand"|"minecraft:red_sand"|"minecraft:dirt"|"minecraft:grass_block"|"minecraft:mud")=>{if !soil.contains(&hit.block){soil.push(hit.block);}},
+                        Some("minecraft:spawner")=>{if !spawners.contains(&hit.block){spawners.push(hit.block);}},
+                        None=>ray_unknown+=1,
+                        _=>{},
+                    },
+                    Ok(ClipOutcome::Miss)=>{},
+                    _=>ray_unknown+=1,
+                }
+            }
+        }
+    }
+    // Cane needs actual cardinal-adjacent water at the substrate height.
+    // Limit proposals to loaded, visible air inside known world bounds.
+    let bounds=level.world_border(host).filter(|b|b.iter().all(|v|v.is_finite()));
+    let vertical=level.height(host).and_then(|(min,h)|min.checked_add(h).map(|max|(min,max)));
+    let sites=if goal==Goal::Cane&&dimension==Dimension::Overworld{
+        catalog::cane_sites(&soil,&water,|p|{
+            let Some(b)=bounds else{return false;};
+            let Some((min,max))=vertical else{return false;};
+            let [x,y,z]=p;
+            y>=min&&y<max&&f64::from(x)>=b[0]&&f64::from(z)>=b[1]
+                &&f64::from(x)+1.<=b[2]&&f64::from(z)+1.<=b[3]
+                &&matches!(level.block(host,p).and_then(|k|k.id(host)),Some("minecraft:air"|"minecraft:cave_air"))
+                &&level.line_of_sight(host,eye,p.map(|v|f64::from(v)+0.5))==Some(true)
+        })
+    }else{Vec::new()};
+    let peaceful=level.difficulty(host)==Some("peaceful");
+    let monsters_blocked=peaceful||level.spawn_flags(host).is_some_and(|f|!f.monsters)
+        ||level.spawn_limits(host).is_some_and(|f|f.monster==0)
+        ||matches!(level.game_rule(host,"minecraft:spawn_mobs"),Ok(Some(GameRuleValue::Bool(false))));
+    let env=Environment{dimension,terrain,dark_cells,water_cells:water.len(),supports,spawners:spawners.len(),cane_sites:sites.len(),monsters_blocked,peaceful};
+    let ranked=catalog::rank(goal,&env);
+    let mut out=format!("Mira: Estou no {} ({}, bioma {}). Observei {supports} apoios acessíveis, {dark_cells} pontos escuros cobertos, {} células de água e {} spawners visíveis. {unknown_light} leituras de luz e {ray_unknown} raios inconclusivos. Comparei {} métodos; o levantamento é local e incompleto.",
+        dimension.label(),terrain.label(),biome.as_deref().unwrap_or("desconhecido"),water.len(),spawners.len(),ranked.len());
+    for (i,r) in ranked.iter().take(3).enumerate(){
+        out.push_str(&format!(" {}. {} ({}): {}. Preciso {}.",i+1,r.method.name,r.status.label(),r.reason,r.method.checks));
+    }
+    if !ranked.iter().any(|r|r.status==Status::Local){out.push_str(" Ainda não tenho evidência positiva suficiente para recomendar um candidato local.");}
+    if !sites.is_empty(){
+        let coords=sites.iter().take(6).map(|[x,y,z]|format!("({x}, {y}, {z})")).collect::<Vec<_>>().join(", ");
+        out.push_str(&format!(" Para cana, gerei {} posições iniciais junto à água existente: {coords}. Verificarei altura final, sobrevivência do bloco e acesso antes de plantar.",sites.len()));
+    }
+    out.push_str(" Não confirmei cavernas ocultas, estruturas completas, mob cap, jogadores reais, materiais, permissões ou rendimento. Não construí nada.");
+    out
 }

@@ -1,5 +1,7 @@
 //! Read-only farm engineering. Pure geometry, constrained alternatives and
 //! diagnostics. No Host, world edits, fake spawn, or permission grants.
+#[path = "engineering_catalog.rs"]
+pub mod catalog;
 pub type Pos = [i32; 3];
 const MAX_SITES: usize = 16;
 const MAX_COMPETITORS: usize = 128;
@@ -13,7 +15,7 @@ impl Crop {
     }}
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Farm { Hostile, Gunpowder, Iron, Crop(Crop) }
+pub enum Farm { Hostile, Gunpowder, Iron, Crop(Crop), Technical(catalog::Goal) }
 pub fn parse(s: &str) -> Option<Farm> {
     let rest = ["planeje uma farm de ", "projete uma farm de ", "planeje uma fazenda de ", "projete uma fazenda de "]
         .into_iter().find_map(|p| s.strip_prefix(p))?;
@@ -25,7 +27,7 @@ pub fn parse(s: &str) -> Option<Farm> {
         "cenoura" | "cenouras" => Some(Farm::Crop(Crop::Carrot)),
         "batata" | "batatas" => Some(Farm::Crop(Crop::Potato)),
         "beterraba" | "beterrabas" => Some(Farm::Crop(Crop::Beetroot)),
-        _ => None,
+        _ => catalog::parse(rest).map(Farm::Technical),
     }
 }
 

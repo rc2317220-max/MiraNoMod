@@ -310,3 +310,5 @@ Baú simples/barril: inspeção, transferência real com journal e recibo bilate
 - `storage.rs`: consulta as três chaves NBT via `Compound::contains_key(&JavaString)`; mantém a recusa de recipientes com loot pendente, inclusive semente.
 - `pickup.rs`: usa `EntityRef::residency(host)` no recibo posterior da coleta, mantendo a exigência de pilha integralmente recolhida e entidade Gone.
 - Quatro incompatibilidades E0308 identificadas por inspeção do código exato, mais uma chamada residual E0599. Rust 1.99.1 recuperado; tentativa offline de resolução do SDK interrompida por dependências ausentes (`image`, `bytemuck_derive`). Sem compilação integral, pacote ou teste ARM64. Main e branch de pacote anteriores preservadas. Ver evidence/voice-elevenlabs-test.md.
+
+R22: catálogo de engenharia técnica, seleção ambiental por evidência e posições de cana em margem; 39 métodos, 36 objetivos novos. Integração candidata, sem build/execução; ver docs/ENGINEERING.md.
