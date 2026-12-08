@@ -133,6 +133,7 @@ mod tests {
         assert_eq!(parse("@Mira, planeje uma farm de mobs"),Some(Intent::FarmPlan(Farm::Hostile)));
         assert_eq!(parse("@Mira, planeje uma farm de pólvora"),Some(Intent::FarmPlan(Farm::Gunpowder)));
         assert_eq!(parse("@Mira, projete uma farm de ferro"),Some(Intent::FarmPlan(Farm::Iron)));
+        assert_eq!(parse("@Mira, planeje uma farm de trigo"),Some(Intent::FarmPlan(Farm::Crop(crate::engineering::Crop::Wheat))));
         assert_eq!(parse("planeje uma farm de ferro"),None);
         assert_eq!(parse("@mira, planeje uma farm de ferro"),None);
         assert_eq!(parse("@Mira, não planeje uma farm de ferro"),Some(Intent::Clarify));

@@ -6,7 +6,14 @@ const MAX_COMPETITORS: usize = 128;
 const MAX_PLAYERS: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Farm { Hostile, Gunpowder, Iron }
+pub enum Crop { Wheat, Carrot, Potato, Beetroot }
+impl Crop {
+    pub fn label(self)->&'static str {match self{
+        Self::Wheat=>"trigo",Self::Carrot=>"cenoura",Self::Potato=>"batata",Self::Beetroot=>"beterraba",
+    }}
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Farm { Hostile, Gunpowder, Iron, Crop(Crop) }
 pub fn parse(s: &str) -> Option<Farm> {
     let rest = ["planeje uma farm de ", "projete uma farm de ", "planeje uma fazenda de ", "projete uma fazenda de "]
         .into_iter().find_map(|p| s.strip_prefix(p))?;
@@ -14,6 +21,10 @@ pub fn parse(s: &str) -> Option<Farm> {
         "mobs" | "monstros" => Some(Farm::Hostile),
         "pólvora" | "polvora" | "creepers" => Some(Farm::Gunpowder),
         "ferro" => Some(Farm::Iron),
+        "trigo" => Some(Farm::Crop(Crop::Wheat)),
+        "cenoura" | "cenouras" => Some(Farm::Crop(Crop::Carrot)),
+        "batata" | "batatas" => Some(Farm::Crop(Crop::Potato)),
+        "beterraba" | "beterrabas" => Some(Farm::Crop(Crop::Beetroot)),
         _ => None,
     }
 }
@@ -223,6 +234,70 @@ pub fn rank_iron(villagers: &[Pos], external: &[Bounds], rules: Rules) -> Result
     if result.is_empty(){Err(SearchError::NoSite)}else{Ok(result)}
 }
 
+/// Farmland hydration geometry: up to four blocks horizontally, including
+/// diagonals, with water at the same level or one above. Water continuity,
+/// fluid containment, actual hydration, random ticks and light are separate.
+pub fn hydrates(soil:Pos,water:Pos)->bool {
+    soil[0].abs_diff(water[0])<=4 && soil[2].abs_diff(water[2])<=4
+        && (i64::from(water[1])-i64::from(soil[1])==0
+            || i64::from(water[1])-i64::from(soil[1])==1)
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Soil {
+    pub at:Pos,
+    /// Block light at the future plant; none = unknown.
+    pub block_light:Option<u8>,
+    /// Candidate for water only if a separate sensor confirms containment
+    /// and modification authorization, or as a clearly marked hypothesis.
+    pub water_candidate:bool,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CropPlan {
+    pub new_water:Vec<Pos>,
+    pub planting:Vec<Pos>,
+    pub unserved:Vec<Pos>,
+    pub lighting_needed:Vec<Pos>,
+    pub lighting_unknown:Vec<Pos>,
+}
+/// Bounded greedy coverage on an arbitrary observed plot, including holes
+/// and terraces. Maximizes net additional hydrated crop cells per source;
+/// never assumes an unknown/protected cell is available. No world mutation.
+pub fn irrigate(soil:&[Soil],existing_water:&[Pos],max_sources:u8)->Result<CropPlan,SearchError> {
+    use std::collections::{BTreeMap,BTreeSet};
+    if soil.len()>256 || existing_water.len()>64 || max_sources>16 {return Err(SearchError::Budget);}
+    let mut cells=BTreeMap::new();
+    for &s in soil {
+        if s.block_light.is_some_and(|v|v>15)||cells.insert(s.at,s).is_some(){return Err(SearchError::InvalidRules);}
+    }
+    let existing:BTreeSet<_>=existing_water.iter().copied().collect();
+    if existing.len()!=existing_water.len()||existing.iter().any(|p|cells.contains_key(p)){
+        return Err(SearchError::InvalidRules);
+    }
+    let mut sources=existing.clone();
+    let mut new_water=Vec::new();
+    let mut covered:BTreeSet<_>=cells.keys().copied().filter(|p|sources.iter().any(|&w|hydrates(*p,w))).collect();
+    for _ in 0..max_sources {
+        let best=cells.values().filter(|s|s.water_candidate&&!sources.contains(&s.at))
+            .filter_map(|s|{
+                let newly=cells.keys().filter(|&&p|p!=s.at&&!sources.contains(&p)
+                    &&!covered.contains(&p)&&hydrates(p,s.at)).count();
+                let lost=usize::from(covered.contains(&s.at));
+                let gain=newly.saturating_sub(lost);
+                (gain>0).then_some((std::cmp::Reverse(gain),s.at))
+            }).min();
+        let Some((_,p))=best else{break;};
+        sources.insert(p);new_water.push(p);
+        covered.remove(&p);
+        covered.extend(cells.keys().copied().filter(|q|!sources.contains(q)&&hydrates(*q,p)));
+    }
+    if covered.is_empty(){return Err(SearchError::NoSite);}
+    let planting:Vec<_>=covered.iter().copied().collect();
+    let unserved=cells.keys().copied().filter(|p|!sources.contains(p)&&!covered.contains(p)).collect();
+    let lighting_needed=planting.iter().copied().filter(|p|cells[p].block_light.is_some_and(|v|v<9)).collect();
+    let lighting_unknown=planting.iter().copied().filter(|p|cells[p].block_light.is_none()).collect();
+    Ok(CropPlan{new_water,planting,unserved,lighting_needed,lighting_unknown})
+}
+
 /// Commissioning only counts attributed native events/receipts during actual
 /// active ticks. A chest's raw delta is not proof of production.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -354,6 +429,43 @@ mod tests {
         assert_eq!(Window{evidence_complete:false,..w}.diagnose(),Diagnosis::NeedEvidence);
         assert_eq!(Window{storage_full:true,..w}.diagnose(),Diagnosis::StorageBlocked);
         assert_eq!(Window{active_ticks:2399,..w}.diagnose(),Diagnosis::NeedMoreTime);
+    }
+    #[test] fn irrigation_covers_full_nine_by_nine_with_one_source(){
+        let cells:Vec<_>=(-4..=4).flat_map(|x|(-4..=4).map(move |z|Soil{
+            at:[x,64,z],block_light:Some(10),water_candidate:true
+        })).collect();
+        let plan=irrigate(&cells,&[],1).unwrap();
+        assert_eq!(plan.new_water,vec![[0,64,0]]);
+        assert_eq!(plan.planting.len(),80);
+        assert!(plan.unserved.is_empty());
+        assert!(plan.planting.iter().all(|&p|hydrates(p,plan.new_water[0])));
+    }
+    #[test] fn irrigation_adapts_to_hole_and_terrace(){
+        let soil=[
+            Soil{at:[0,64,0],block_light:Some(0),water_candidate:false},
+            Soil{at:[1,63,0],block_light:None,water_candidate:false},
+            Soil{at:[6,64,0],block_light:Some(12),water_candidate:true},
+            Soil{at:[7,64,0],block_light:Some(8),water_candidate:false},
+            Soil{at:[9,66,0],block_light:Some(15),water_candidate:false},
+        ];
+        let plan=irrigate(&soil,&[[0,64,1]],1).unwrap();
+        assert_eq!(plan.new_water,vec![[6,64,0]]);
+        assert_eq!(plan.planting.len(),3);
+        assert_eq!(plan.unserved,vec![[9,66,0]]);
+        assert_eq!(plan.lighting_needed,vec![[0,64,0],[7,64,0]]);
+        assert_eq!(plan.lighting_unknown,vec![[1,63,0]]);
+        assert!(!hydrates([0,66,0],[0,64,0]));
+        assert!(!hydrates([0,62,0],[0,64,0]));
+    }
+    #[test] fn no_water_budget_never_marks_dry_soil_as_planted(){
+        let cells=[Soil{at:[0,0,0],block_light:Some(15),water_candidate:true}];
+        assert_eq!(irrigate(&cells,&[],0),Err(SearchError::NoSite));
+        assert_eq!(irrigate(&cells,&[],1),Err(SearchError::NoSite));
+    }
+    #[test] fn duplicate_soil_and_existing_water_conflict_rejected(){
+        let s=Soil{at:[0,0,0],block_light:None,water_candidate:true};
+        assert_eq!(irrigate(&[s,s],&[],1),Err(SearchError::InvalidRules));
+        assert_eq!(irrigate(&[s],&[s.at],1),Err(SearchError::InvalidRules));
     }
     #[test] fn parsing_never_implies_construction() {
         assert_eq!(parse("planeje uma farm de pólvora"),Some(Farm::Gunpowder));

@@ -32,6 +32,29 @@ pub fn advise(host:&dyn Host,e:EntityRef,kind:Farm)->String {
     };
     let Some(eye)=e.eye_position(host) else{return "Mira: Minha visão não foi confirmada.".into();};
     let Some(living)=host.living(e)else{return "Mira: Meu corpo não está disponível.".into();};
+    if let Farm::Crop(crop)=kind {
+        // At most 49 columns, same level and visible safe walking cells.
+        // A crop is planted on the soil below the walking cell. We only
+        // propose water locations: containment and permission remain unknown.
+        let mut soil=Vec::new();
+        for dx in -3_i32..=3 {
+            for dz in -3_i32..=3 {
+                let (Some(x),Some(z),Some(y))=(origin[0].checked_add(dx),origin[2].checked_add(dz),origin[1].checked_sub(1))else{continue;};
+                let floor=[x,y,z];let feet=[x,origin[1],z];
+                if !crate::perception::walk_cell(host,level,eye,feet,None){continue;}
+                if !matches!(level.block(host,floor).and_then(|b|b.id(host)),Some("minecraft:dirt"|"minecraft:grass_block")){continue;}
+                let light=level.brightness(host,LightLayer::Block,feet)
+                    .and_then(|v|u8::try_from(v).ok()).filter(|v|*v<=15);
+                soil.push(engineering::Soil{at:floor,block_light:light,water_candidate:true});
+            }
+        }
+        let Ok(plan)=engineering::irrigate(&soil,&[],2)else{
+            return format!("Mira: Examinei {} células de solo visível, mas ainda não encontrei uma disposição irrigável para {}. Preciso de mais área ou água.",soil.len(),crop.label());
+        };
+        let sources=plan.new_water.iter().map(|[x,y,z]|format!("({x}, {y}, {z})")).collect::<Vec<_>>().join(", ");
+        return format!("Mira: Para {}, encontrei uma disposição com {} plantas, {} fontes de água propostas em {sources} e {} células sem irrigação. Preciso de {} itens para plantar, uma enxada e água. {} pontos precisam de verificação de luz noturna ou iluminação suplementar e {} têm luz desconhecida. Ainda preciso confirmar água, contenção, hidratação real, proteção, luz e ticks de crescimento. Não alterei nada.",
+            crop.label(),plan.planting.len(),plan.new_water.len(),plan.unserved.len(),plan.planting.len(),plan.lighting_needed.len(),plan.lighting_unknown.len());
+    }
     // Bounded visible walking cells only. A local surface sample is never
     // a terrain ceiling or evidence that no cave exists below.
     let mut anchors=Vec::new();

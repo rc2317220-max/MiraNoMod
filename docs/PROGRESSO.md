@@ -280,3 +280,8 @@ Baú simples/barril: inspeção, transferência real com journal e recibo bilate
 - Consulta de farm usa limites verticais e borda do nível, flags, limite natural e dificuldade. Pontos caminháveis visíveis com luz de céu e bloco zero entram como evidência parcial de concorrência. Sem leitura de cavernas ocultas ou presunção de ausência de concorrentes.
 - Ferro: seleção geométrica de plataformas por aldeões reais vivos e visíveis, até 48 entidades examinadas, não por centro de vila hipotético. Interseção de regiões não comprova capacidade de produção. Duas provas unitárias escritas; sem execução.
 - Próximo item: levantamento incremental com exploração física, regras de simulação e mapa de incerteza; depois componentes funcionais e recibos. Nenhuma construção liberada, sem check SDK/ARM64.
+
+## R21 — projeto de irrigação por geometria e terreno (FARM-01 / BUILD-02)
+- Gera distribuição de água e cultivo em terreno arbitrário, inclusive buracos e terraços quando fornecidos ao núcleo, compara ganho líquido de plantas por fonte e identifica áreas sem irrigação e iluminação insuficiente/desconhecida. Não usa um esquema fixo 9x9.
+- Candidato de consulta no chat para trigo/cenoura/batata/beterraba, com levantamento até 49 células locais visíveis e duas fontes hipotéticas. Não coloca água, planta ou colhe.
+- 4 testes escritos, nenhum executado nesta rodada. Próximo item: levantamento persistente por exploração, módulos físicos de água, arado, plantio, coleta e validação de crescimento, incluindo regras/permissões e armazenamento.
