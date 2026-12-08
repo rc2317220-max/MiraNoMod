@@ -324,6 +324,8 @@ mod survey_tests{
     #[test]fn facing_matches_minecraft(){let a=rays([0.;3],90.,0.).unwrap();assert!((a[12][0]+8.).abs()<1e-9);assert!(a[12][2].abs()<1e-9);}
     #[test]fn invalid_pose_refused(){assert!(rays([0.;3],f64::NAN,0.).is_none());assert!(rays([0.,f64::INFINITY,0.],0.,0.).is_none());}
     #[test]fn exact_observation(){assert!(Search::Wood.matches("minecraft:oak_log"));assert!(!Search::Wood.matches("minecraft:oak_planks"));assert!(!Search::Stone.matches("minecraft:diamond_ore"));assert!(Search::parse("não procure madeira").is_none());}
+    #[test]fn search_parse_rejects_negation(){assert_eq!(Search::parse("não procure pedra"),None);assert_eq!(Search::parse("não tem madeira por aqui"),None);}
+    #[test]fn search_recall_rejects_negation(){assert_eq!(Search::recall("não lembra onde viu pedra"),None);}
 }
 
 #[cfg(test)]mod food_tests{use super::*;#[test]fn receive_food_exact(){assert_eq!(parse_pack("receba 2 pães da minha mão na mochila").and_then(PackRequest::receive_spec),Some(("minecraft:bread",2)));assert!(parse_pack("receba 2 pães do baú na mochila").is_none());}}

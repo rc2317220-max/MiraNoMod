@@ -69,4 +69,8 @@ pub fn sample(i:Input)->Pose{
  #[test]fn invalid_floats_are_finite(){let p=sample(Input{age:f32::NAN,walk_pos:f32::INFINITY,speed:f32::NAN,..Default::default()});assert!(p.emerge.is_finite()&&p.limb.iter().all(|v|v.is_finite()));}
 }
 
-#[cfg(test)]mod gesture_tests{use super::*;#[test]fn synced_idle_does_not_respawn(){assert_eq!(sample(Input{synced:true,..Default::default()}).emerge,1.);}#[test]fn attack_and_food_are_distinct(){let p=sample(Input{age:40.,gesture:Gesture::Attack,gesture_age:5.,..Default::default()});let q=sample(Input{age:40.,gesture:Gesture::Eat,gesture_age:12.,..Default::default()});assert!(p.limb[0]< -80.&&q.limb[0]<p.limb[0]);}#[test]fn all_codes_roundtrip(){for i in 0..=5{assert_eq!(Gesture::from_code(i).unwrap().code(),i);}assert!(Gesture::from_code(6).is_none());}}
+#[cfg(test)]mod gesture_tests{use super::*;#[test]fn synced_idle_does_not_respawn(){assert_eq!(sample(Input{synced:true,..Default::default()}).emerge,1.);}#[test]fn attack_and_food_are_distinct(){let p=sample(Input{age:40.,gesture:Gesture::Attack,gesture_age:5.,..Default::default()});let q=sample(Input{age:40.,gesture:Gesture::Eat,gesture_age:12.,..Default::default()});assert!(p.limb[0]< -80.&&q.limb[0]<p.limb[0]);}#[test]fn all_codes_roundtrip(){for i in 0..=5{assert_eq!(Gesture::from_code(i).unwrap().code(),i);}assert!(Gesture::from_code(6).is_none());}
+#[test]fn emergence_reaches_one(){let p=sample(Input{age:30.,..Default::default()});assert_eq!(p.emerge,1.);}
+#[test]fn gesture_duration_is_correct(){assert_eq!(Gesture::Wake.duration(),24);assert_eq!(Gesture::Attack.duration(),10);assert_eq!(Gesture::Mine.duration(),10);assert_eq!(Gesture::Place.duration(),8);assert_eq!(Gesture::Eat.duration(),24);assert_eq!(Gesture::None.duration(),0);}
+#[test]fn gesture_code_roundtrip(){for i in 0..=5{assert_eq!(Gesture::from_code(i).unwrap().code(),i);}}
+}

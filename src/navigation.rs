@@ -148,11 +148,29 @@ impl Navigator{
 
 #[cfg(test)]mod weighted_tests{
  use super::*;
- #[test]fn risk_revalidates_accepted_step(){
-    let mut n=Navigator::default();let open=|_:Cell,p:Cell|p[1]==0;
-    let a=n.plan_weighted([0.5,0.,0.5],&[[2,0,0]],0,false,open,|_|0).unwrap();
-    n.accepted(a.cell);
-    let b=n.plan_weighted([0.5,0.,0.5],&[[2,0,0]],1,false,open,|p|if p==a.cell{u32::MAX}else{0}).unwrap();
-    assert_ne!(a.cell,b.cell);
- }
+  #[test]fn risk_revalidates_accepted_step(){
+     let mut n=Navigator::default();let open=|_:Cell,p:Cell|p[1]==0;
+     let a=n.plan_weighted([0.5,0.,0.5],&[[2,0,0]],0,false,open,|_|0).unwrap();
+     n.accepted(a.cell);
+     let b=n.plan_weighted([0.5,0.,0.5],&[[2,0,0]],1,false,open,|p|if p==a.cell{u32::MAX}else{0}).unwrap();
+     assert_ne!(a.cell,b.cell);
+  }
+  #[test]fn navigator_blocks_rejected_cells(){
+      let mut n=Navigator::default();let open=|_:Cell,p:Cell|p[1]==0;
+      let a=n.plan([0.5,0.,0.5],[3,0,0],0,open).unwrap();
+      n.rejected(a.cell,0);
+      let b=n.plan([0.5,0.,0.5],[3,0,0],1,open).unwrap();
+      assert_ne!(a.cell,b.cell);
+  }
+  #[test]fn navigator_respects_horizontal_budget(){
+      let mut n=0;let goals=[[6,0,6],[6,0,-6],[-6,0,6],[-6,0,-6]];
+      let _=next_any([0;3],&goals,false,|_,_|{n+=1;true},|_|0);assert!(n<=BUDGET);
+  }
+  #[test]fn navigator_visit_tracks_unique_cells(){
+      let mut n=Navigator::default();
+      assert!(n.visit([0.5,0.,0.5]));
+      assert!(n.visit([1.5,0.,0.5]));
+      assert!(!n.visit([0.5,0.,0.5]));
+      assert!(!n.visit([2.5,0.,0.5]));
+  }
 }

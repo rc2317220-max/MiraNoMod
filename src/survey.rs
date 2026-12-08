@@ -91,3 +91,9 @@ pub fn crafting_station(host:&dyn Host,e:EntityRef,level:LevelRef)->Option<[i32;
         Some(hit.block)
     }).next()
 }
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]fn kind_maps_search_to_spatial(){assert_eq!(kind(Search::Wood),Kind::Wood);assert_eq!(kind(Search::Stone),Kind::Stone);}
+}

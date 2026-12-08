@@ -69,4 +69,10 @@ mod tests{
         assert_eq!(changes(&[Slot::Matching{count:3,capacity:64},Slot::Matching{count:5,capacity:64}],7,true),Some(vec![(0,3),(1,4)]));
         assert_eq!(changes(&[Slot::Empty{capacity:1}],2,false),None);assert_eq!(changes(&[Slot::Other],1,true),None);
     }
+    #[test]fn parse_rejects_negation(){assert_eq!(parse("não pegue pães do baú que estou olhando"),None);assert_eq!(parse("não guarde pães no baú que estou olhando"),None);}
+    #[test]fn parse_rejects_wrong_container(){assert_eq!(parse("pegue pães da caixa que estou olhando"),None);}
+    #[test]fn parse_rejects_zero_and_excess(){assert_eq!(parse("pegue 0 pães do baú que estou olhando"),None);assert_eq!(parse("pegue 65 pães do baú que estou olhando"),None);}
+    #[test]fn changes_prioritizes_existing_stacks(){let s=[Slot::Matching{count:10,capacity:64},Slot::Empty{capacity:64}];assert_eq!(changes(&s,5,true),Some(vec![(0,5)]));assert_eq!(changes(&s,5,false),Some(vec![(0,54),(1,10)]));}
+    #[test]fn changes_respects_capacity_limits(){let s=[Slot::Matching{count:60,capacity:64}];assert_eq!(changes(&s,5,false),Some(vec![(0,4)]));assert_eq!(changes(&s,10,false),None);}
+    #[test]fn kind_parse_recognizes_all_variants(){assert_eq!(Kind::parse("tronco de carvalho"),Some(Kind::Logs));assert_eq!(Kind::parse("troncos de carvalho"),Some(Kind::Logs));assert_eq!(Kind::parse("tábua de carvalho"),Some(Kind::Planks));assert_eq!(Kind::parse("tábuas de carvalho"),Some(Kind::Planks));assert_eq!(Kind::parse("pedregulho"),Some(Kind::Cobble));assert_eq!(Kind::parse("pedregulhos"),Some(Kind::Cobble));assert_eq!(Kind::parse("graveto"),Some(Kind::Stick));assert_eq!(Kind::parse("gravetos"),Some(Kind::Stick));assert_eq!(Kind::parse("pão"),Some(Kind::Bread));assert_eq!(Kind::parse("pães"),Some(Kind::Bread));assert_eq!(Kind::parse("filé assado"),Some(Kind::CookedBeef));assert_eq!(Kind::parse("filés assados"),Some(Kind::CookedBeef));assert_eq!(Kind::parse("carne assada"),Some(Kind::CookedBeef));assert_eq!(Kind::parse("barra de ferro"),Some(Kind::Iron));assert_eq!(Kind::parse("barras de ferro"),Some(Kind::Iron));}
 }

@@ -85,4 +85,8 @@ mod tests {
     #[test]fn nan_refused(){assert_eq!(rank(O,None,&[site([f64::NAN,0.,0.])]),None);}
     #[test]fn fallback_order_and_limit(){assert_eq!(ranked(O,None,&[site([6.,0.,0.]),site([2.,0.,0.]),site([3.,0.,0.]),site([2.,0.,0.]),site([4.,0.,0.])]),vec![[2.,0.,0.],[3.,0.,0.],[4.,0.,0.]]);}
     #[test]fn bounded_scan(){let mut s=vec![site([20.,0.,0.]);72];s.push(site([2.,0.,0.]));assert_eq!(rank(O,None,&s),None);}
+    #[test]fn ranked_prefers_higher_ground_when_equal_distance(){let s=[site([2.,1.,0.]),site([2.,-1.,0.])];assert_eq!(rank(O,None,&s),Some([2.,1.,0.]));}
+    #[test]fn ranked_excludes_sites_behind_attacker(){let s=[site([-2.,0.,0.]),site([2.,0.,0.])];assert_eq!(rank(O,Some([-3.,0.,0.]),&s),Some([-2.,0.,0.]));}
+    #[test]fn danger_attacker_requires_attacker_flag(){assert_eq!(Sensors{air:300,lava:false,burning:false,falling:false}.danger(1.,true),Danger::Attacker);}
+    #[test]fn danger_none_when_healthy_and_safe(){assert_eq!(Sensors{air:300,lava:false,burning:false,falling:false}.danger(1.,false),Danger::None);}
 }

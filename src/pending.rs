@@ -30,5 +30,10 @@ mod tests{
  #[test]fn bounded(){let mut q=Queue::new(2);assert!(q.insert(1,1,0,10));assert!(q.insert(2,2,0,10));assert!(!q.insert(3,3,0,10));}
  #[test]fn other_level_remains_pending(){let mut q=Queue::new(3);q.insert(1,1,0,10);q.insert(2,2,0,10);assert_eq!(q.take_matching(1,2,|v|*v==2),vec![2]);assert_eq!(q.take_matching(2,2,|_|true),vec![1]);}
  #[test]fn max_drain_and_order(){let mut q=Queue::new(3);for i in 1..=3{q.insert(i,i,0,10);}assert_eq!(q.take_matching(1,2,|_|true),vec![1,2]);assert_eq!(q.take_matching(1,2,|_|true),vec![3]);}
- #[test]fn server_stop_discards(){let mut q=Queue::new(1);q.insert(1,1,0,10);q.clear();assert!(q.take_matching(1,1,|_|true).is_empty());}
+    #[test]fn server_stop_discards(){let mut q=Queue::new(1);q.insert(1,1,0,10);q.clear();assert!(q.take_matching(1,1,|_|true).is_empty());}
+    #[test]fn insert_rejects_zero_ttl(){let mut q=Queue::new(3);assert!(!q.insert(1,1,0,0));}
+    #[test]fn insert_rejects_when_at_limit(){let mut q=Queue::new(2);assert!(q.insert(1,1,0,10));assert!(q.insert(2,2,0,10));assert!(!q.insert(3,3,0,10));}
+    #[test]fn purge_removes_expired_entries(){let mut q=Queue::new(3);q.insert(1,1,0,10);q.insert(2,2,5,10);q.purge(20);assert_eq!(q.take_matching(20,3,|_|true),vec![]);}
+    #[test]fn take_matching_respects_max_limit(){let mut q=Queue::new(5);for i in 1..=5{q.insert(i,i,0,100);}assert_eq!(q.take_matching(10,3,|_|true).len(),3);assert_eq!(q.take_matching(10,3,|_|true).len(),2);}
+    #[test]fn take_matching_preserves_non_matching(){let mut q=Queue::new(3);q.insert(1,"a",0,10);q.insert(2,"b",0,10);q.insert(3,"c",0,10);assert_eq!(q.take_matching(5,3,|v|*v=="b"),vec!["b"]);assert_eq!(q.take_matching(5,3,|_|true),vec!["a","c"]);}
 }

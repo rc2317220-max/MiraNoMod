@@ -172,4 +172,9 @@ mod tests{
         assert_eq!(more(&Stock::new(),P::Sticks,3,true),Err(Error::Invalid));
         assert_eq!(ensure(&Stock::new(),&[(P::WoodPick,64),(P::WoodPick,1)],true),Err(Error::Invalid));
     }
+    #[test]fn supply_planks_requires_exact_log_count(){for n in 1..=100{let logs=(n+3)/4;assert_eq!(supply_planks(n,logs-1),Err(Error::Missing));}}
+    #[test]fn more_rejects_zero_count(){assert_eq!(more(&Stock::new(),P::Planks,0,true),Err(Error::Invalid));}
+    #[test]fn more_rejects_excess_count(){assert_eq!(more(&Stock::new(),P::Planks,65,true),Err(Error::Invalid));}
+    #[test]fn kit_includes_all_three_tools(){let wood=kit(false);assert_eq!(wood.len(),3);assert!(wood.iter().any(|&p|p==P::WoodPick));assert!(wood.iter().any(|&p|p==P::WoodAxe));assert!(wood.iter().any(|&p|p==P::WoodShovel));let stone=kit(true);assert!(stone.iter().any(|&p|p==P::StonePick));assert!(stone.iter().any(|&p|p==P::StoneAxe));assert!(stone.iter().any(|&p|p==P::StoneShovel));}
+    #[test]fn product_key_is_unique_and_stable(){let mut keys=std::collections::BTreeSet::new();for p in P::ALL{keys.insert(product_key(p));}assert_eq!(keys.len(),P::ALL.len());}
 }

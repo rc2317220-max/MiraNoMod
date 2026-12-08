@@ -273,4 +273,10 @@ mod tests{
         assert_eq!(pr.next(&b,&s,[0;3]),Next::Conflict([2,1,0]));
     }
     #[test]fn actual_completion(){let(b,mut s)=setup();for p in b.blocks.keys(){s.cells.insert(*p,obs(Cell::Block(Material::Oak)));}assert_eq!(Project::default().next(&b,&s,[0;3]),Next::Complete);}
+    #[test]fn blueprint_generates_correct_block_counts(){for w in 5..=12{for d in 5..=12{let b=Blueprint::generate(Design{shape:Shape::Shelter,material:Material::Oak,width:w,depth:d},1,[0;3]).unwrap();let expected=2*w*d+6*(w+d)-14;assert_eq!(b.blocks.len(),expected as usize);}}}
+    #[test]fn blueprint_wall_has_correct_count(){for w in 1..=12{for h in 1..=4{let b=Blueprint::generate(Design{shape:Shape::Wall,material:Material::Oak,width:w,depth:h},1,[0;3]).unwrap();assert_eq!(b.blocks.len(),w*h as usize);}}}
+    #[test]fn blueprint_platform_has_correct_count(){for w in 1..=12{for d in 1..=12{let b=Blueprint::generate(Design{shape:Shape::Platform,material:Material::Oak,width:w,depth:d},1,[0;3]).unwrap();assert_eq!(b.blocks.len(),w*d as usize);}}}
+    #[test]fn design_parse_rejects_invalid_dimensions(){assert_eq!(Design::parse("construa uma casa de madeira 4x4"),None);assert_eq!(Design::parse("construa uma casa de madeira 13x5"),None);assert_eq!(Design::parse("construa um muro de madeira 13x2"),None);assert_eq!(Design::parse("construa uma plataforma de madeira 13x5"),None);}
+    #[test]fn design_parse_rejects_invalid_material(){assert_eq!(Design::parse("construa uma casa de diamante 7x5"),None);}
+    #[test]fn snapshot_tracks_reachable_faces(){let(b,s)=setup();assert!(s.reachable_faces.contains(&([0,0,0],[0,-1,0])));assert!(s.reachable_faces.contains(&([1,0,0],[0,0,0]));)}
 }

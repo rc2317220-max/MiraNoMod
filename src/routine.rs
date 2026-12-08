@@ -128,4 +128,17 @@ mod tests{
         assert!(!matches!(r.decide(100,[12,0,0],1.,||vec![[16,0,0]]),Action::Roam(_)));
     }
     #[test]fn scan_and_time_rewind(){let mut r=Routine::default();assert!(r.scan_due(0));assert!(!r.scan_due(159));assert!(r.scan_due(160));r.decide(160,[0;3],1.,Vec::new);assert_eq!(r.decide(1,[9,0,0],1.,Vec::new),Action::Observe(0));assert_eq!(r.home,Some([9,0,0]));}
+    #[test]fn routine_prefers_unvisited_cells(){
+        let mut r=Routine::default();r.decide(0,[0;3],1.,Vec::new);
+        r.decide(40,[0;3],1.,||vec![[3,0,0],[-3,0,0]]);
+        r.decide(50,[3,0,0],1.,||panic!());
+        r.decide(60,[3,0,0],1.,Vec::new);
+        let a=r.decide(100,[0;3],1.,||vec![[3,0,0],[-3,0,0]]);
+        assert_eq!(a,Action::Roam([-3,0,0]));
+    }
+    #[test]fn routine_respects_manhattan_radius(){
+        let mut r=Routine::default();r.decide(0,[0;3],1.,Vec::new);
+        let a=r.decide(40,[15,0,0],1.,||vec![[16,0,0],[14,0,0]]);
+        assert_eq!(a,Action::Return([14,0,0]));
+    }
 }

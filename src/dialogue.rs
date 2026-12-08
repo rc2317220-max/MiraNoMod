@@ -210,6 +210,27 @@ mod tests {
         assert_eq!(parse("@Mira, faça o que quiser"), Some(Intent::Autonomous));
         assert_eq!(parse("@Mira, como você está?"), Some(Intent::Status));
     }
+    #[test] fn summon_lowercase_miras_only_for_wake() {
+        assert_eq!(parse("@mira, apareca"), Some(Intent::Summon));
+        assert_eq!(parse("@Mira, apareça"), Some(Intent::Summon));
+        assert_ne!(parse("@mira, me siga"), Some(Intent::Follow));
+        assert_ne!(parse("@mira, fique aqui"), Some(Intent::Stay));
+    }
+    #[test] fn mining_requests_explicit_count() {
+        use crate::{work::Request,work::MineKind};
+        assert_eq!(parse("@Mira, minere oito blocos de pedra"),Some(Intent::Work(Request::Mine(MineKind::Stone,8))));
+        assert_eq!(parse("@Mira, corte quinze troncos de carvalho"),Some(Intent::Work(Request::Mine(MineKind::Wood,15))));
+        assert_eq!(parse("@Mira, minere um bloco de pedra"),Some(Intent::Work(Request::Mine(MineKind::Stone,1))));
+        for s in ["@Mira, minere dezessete blocos de pedra","@Mira, minere zero blocos de pedra","@Mira, não minere pedra"]{
+            assert_eq!(parse(s),Some(Intent::Clarify),"{s}");
+        }
+    }
+    #[test] fn storage_requests_require_address_and_container() {
+        assert_eq!(parse("@Mira, examine o baú que estou olhando"),Some(Intent::Storage(crate::storage_contract::Request{container:crate::storage_contract::Container::Chest,action:crate::storage_contract::Action::Inspect})));
+        assert_eq!(parse("@Mira, pegue dez pães do baú que estou olhando"),Some(Intent::Storage(crate::storage_contract::Request{container:crate::storage_contract::Container::Chest,action:crate::storage_contract::Action::Withdraw(crate::storage_contract::Kind::Bread,10)})));
+        assert_eq!(parse("examine o baú que estou olhando"),None);
+        assert_eq!(parse("@Mira, pegue pães do baú"),Some(Intent::Clarify));
+    }
 }
 
 #[cfg(test)]mod summon_tests{use super::*;

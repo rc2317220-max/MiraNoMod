@@ -164,7 +164,14 @@ impl Synth for HostEspeak{
  #[test]fn clip_no_lock_or_padding(){let mut c=Clip::new(Pcm::new(22050,vec![1,2,3]).unwrap());let mut a=[0;2];assert_eq!(c.read(&mut a),2);assert_eq!(a,[1,2]);assert_eq!(c.read(&mut a),1);assert_eq!(a[0],3);assert_eq!(c.read(&mut a),0);}
  struct Stub;impl Synth for Stub{fn synthesize(&mut self,_:&Speech)->Result<Pcm,&'static str>{Ok(Pcm::new(22050,vec![1]).unwrap())}}
  #[test]fn worker_nonblocking_and_stale(){let mut q=Queue::new();q.push(s(1,Tone::Normal),1,0);let mut w=Worker::new(Stub).unwrap();assert!(w.submit(q.take(0).unwrap()));assert!(!w.idle());q.reset();let start=std::time::Instant::now();loop{if let Some((j,r))=w.poll(){assert!(r.is_ok());assert!(!q.live(&j,0));break;}assert!(start.elapsed().as_secs()<3);thread::sleep(std::time::Duration::from_millis(1));}assert!(w.idle());}
- #[test]
- #[ignore="requires /usr/bin/espeak and /usr/bin/timeout; run in local voice lab"]
- fn real_backend_host_only(){let mut t=HostEspeak;let a=t.synthesize(&s(1,Tone::Normal)).unwrap();assert!(a.samples.iter().any(|x|x.abs_diff(0)>100));let b=t.synthesize(&Speech::new(2,1,Tone::Normal,"O projeto precisa de trinta e duas tábuas de carvalho.").unwrap()).unwrap();assert_ne!(a.samples,b.samples);}
+  #[test]
+  #[ignore="requires /usr/bin/espeak and /usr/bin/timeout; run in local voice lab"]
+  fn real_backend_host_only(){let mut t=HostEspeak;let a=t.synthesize(&s(1,Tone::Normal)).unwrap();assert!(a.samples.iter().any(|x|x.abs_diff(0)>100));let b=t.synthesize(&Speech::new(2,1,Tone::Normal,"O projeto precisa de trinta e duas tábuas de carvalho.").unwrap()).unwrap();assert_ne!(a.samples,b.samples);}
+  #[test]fn spoken_text_extracts_first_sentence(){let line="Mira: Primeiro bloco. Segundo bloco.";let s=spoken_text(line).unwrap();assert_eq!(s,"Primeiro bloco. Os detalhes estão no chat.");}
+  #[test]fn spoken_text_handles_question_and_exclamation(){let line="Mira: Onde está a madeira? Precisamos dela.";let s=spoken_text(line).unwrap();assert_eq!(s,"Onde está a madeira? Os detalhes estão no chat.");}
+  #[test]fn queue_purge_removes_expired(){let mut q=Queue::new();q.push(s(1,Tone::Normal),3,0);q.purge(20_000);assert!(q.take(20_000).is_none());}
+  #[test]fn queue_clear_removes_all(){let mut q=Queue::new();q.push(s(1,Tone::Normal),3,0);q.clear();assert!(q.take(0).is_none());}
+  #[test]fn pcm_validates_rate_bounds(){assert!(Pcm::new(7999,vec![1]).is_none());assert!(Pcm::new(48001,vec![1]).is_none());assert!(Pcm::new(22050,vec![]).is_none());}
+  #[test]fn pcm_validates_sample_count(){assert!(Pcm::new(22050,vec![0;48000*21]).is_none());}
+  #[test]fn speech_encode_decode_preserves_tone(){for t in [Tone::Social,Tone::Normal,Tone::Alert]{let s=Speech::new(1,1,t,"teste").unwrap();assert_eq!(Speech::decode(&s.encode()).unwrap().tone,t);}}
 }

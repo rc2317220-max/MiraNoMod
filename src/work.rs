@@ -225,5 +225,39 @@ impl Dig{
  #[test]fn dig_resets_gap(){let mut d=Dig::default();d.tick(1,0,0.5,true);assert!(!d.tick(1,2,0.5,true));assert!(d.tick(1,3,0.5,true));}
  #[test]fn dig_changed_tool_or_block(){let mut d=Dig::default();d.tick(1,0,0.5,true);assert!(!d.tick(2,1,0.5,true));assert!(d.tick(2,2,0.5,true));}
  #[test]fn dig_danger(){let mut d=Dig::default();d.tick(1,0,0.5,true);assert!(!d.tick(1,1,1.,false));assert!(!d.tick(1,2,0.5,true));}
- #[test]fn dig_invalid_speed(){let mut d=Dig::default();assert!(!d.tick(1,0,f32::NAN,true));assert!(!d.tick(1,1,0.,true));}
+  #[test]fn dig_invalid_speed(){let mut d=Dig::default();assert!(!d.tick(1,0,f32::NAN,true));assert!(!d.tick(1,1,0.,true));}
+  #[test]fn supply_handles_missing_logs_unknown(){
+      assert_eq!(supply(Material::Oak,10,None,true,128),Supply::Unknown);
+  }
+  #[test]fn supply_budget_exceeds_harvest_limit(){
+      assert_eq!(supply(Material::Oak,200,Some(0),true,128),Supply::Budget(MineKind::Wood,200));
+  }
+  #[test]fn supply_no_permission_for_cobble(){
+      assert_eq!(supply(Material::Cobble,5,None,false,128),Supply::NoPermission(MineKind::Stone,5));
+  }
+  #[test]fn job_step_requires_authorization_and_safety(){
+      let mut j=Job::new(100);
+      assert_eq!(j.step(Facts{now:100,authorized:false,safe:true,target_same:true,in_reach:true,route:true,distance:0.5}),Decision::Stop);
+      assert_eq!(j.step(Facts{now:100,authorized:true,safe:false,target_same:true,in_reach:true,route:true,distance:0.5}),Decision::Stop);
+  }
+  #[test]fn job_receipt_only_from_issued_state(){
+      let mut j=Job::new(0);
+      j.receipt(true,true,true);
+      assert_eq!(j.state,State::Approach);
+      j.step(f(0,0.8));
+      j.receipt(true,true,true);
+      assert_eq!(j.state,State::Complete);
+  }
+  #[test]fn alternatives_reject_limit_enforced(){
+      let mut a=Alternatives::default();
+      for i in 0..Alternatives::LIMIT{
+          assert!(a.reject([i,0,0]));
+      }
+      assert!(!a.reject([99,0,0]));
+      assert_eq!(a.rejected.len(),Alternatives::LIMIT);
+  }
+  #[test]fn next_step_respects_height_constraint(){
+      assert_eq!(next_step([0,0,0],[0,1,0],false,|_|true,|_|0),None);
+      assert_eq!(next_step([0,0,0],[0,1,0],true,|_|true,|_|0),Some([0,1,0]));
+  }
 }

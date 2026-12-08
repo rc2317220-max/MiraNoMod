@@ -25,5 +25,8 @@ impl Alerts{
  #[test]fn repeated_danger_debounced(){let mut a=Alerts::default();assert!(a.observe(Danger::Lava,0).is_some());assert!(a.observe(Danger::Lava,199).is_none());assert!(a.observe(Danger::Lava,200).is_some());}
  #[test]fn new_hazard_immediate(){let mut a=Alerts::default();assert!(a.observe(Danger::Fire,0).is_some());assert!(a.observe(Danger::Drowning,1).is_some());assert!(a.observe(Danger::Fire,2).is_none());}
  #[test]fn flicker_does_not_reset(){let mut a=Alerts::default();a.observe(Danger::Fall,0);a.observe(Danger::None,1);assert!(a.observe(Danger::Fall,2).is_none());}
- #[test]fn reset_allows_new_world(){let mut a=Alerts::default();a.observe(Danger::Fire,10);a.clear();assert!(a.observe(Danger::Fire,0).is_some());assert!(a.observe(Danger::Lava,-1).is_none());}
+    #[test]fn reset_allows_new_world(){let mut a=Alerts::default();a.observe(Danger::Fire,10);a.clear();assert!(a.observe(Danger::Fire,0).is_some());assert!(a.observe(Danger::Lava,-1).is_none());}
+    #[test]fn each_hazard_has_independent_cooldown(){let mut a=Alerts::default();assert!(a.observe(Danger::Lava,0).is_some());assert!(a.observe(Danger::Fire,1).is_some());assert!(a.observe(Danger::Lava,1).is_none());assert!(a.observe(Danger::Fire,1).is_none());}
+    #[test]fn negative_tick_rejected(){assert!(Alerts::default().observe(Danger::Lava,-1).is_none());}
+    #[test]fn clear_resets_all_cooldowns(){let mut a=Alerts::default();a.observe(Danger::Lava,0);a.observe(Danger::Fire,0);a.clear();assert!(a.observe(Danger::Lava,0).is_some());assert!(a.observe(Danger::Fire,0).is_some());}
 }

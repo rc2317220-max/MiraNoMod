@@ -133,4 +133,8 @@ mod tests{
     #[test]fn limits(){assert_eq!(plan(&Stock::new(),&st(&[(1,1)]),&[],&[0].into(),0),Err(Error::Budget));}
     #[test]fn rejects_bad_catalogue(){assert_eq!(plan(&Stock::new(),&st(&[(1,1)]),&[r(1,1,0,&[(2,1)],0,1)],&[0].into(),100),Err(Error::Invalid));}
     #[test]fn overflow_is_rejected(){assert_eq!(plan(&Stock::new(),&st(&[(2,u32::MAX)]),&[r(1,2,2,&[(1,1)],0,1)],&[0].into(),100),Err(Error::Overflow));}
+    #[test]fn plan_returns_empty_for_met_requirements(){let p=plan(&st(&[(1,1)]),&st(&[]),&[r(1,2,1,&[(1,1)],0,1)],&[0].into(),100).unwrap();assert_eq!(p.steps.len(),0);}
+    #[test]fn plan_respects_station_availability(){let recipes=[r(1,2,1,&[(1,1)],0,1),r(2,2,1,&[(1,1)],1,1)];assert_eq!(plan(&st(&[(1,1)]),&st(&[(2,1)]),&recipes,&[0].into(),100),Err(Error::Missing));let p=plan(&st(&[(1,1)]),&st(&[(2,1)]),&recipes,&[0,1].into(),100).unwrap();assert_eq!(p.steps.len(),1);}
+    #[test]fn beam_width_limits_trials(){let mut recipes=Vec::new();for i in 1..=20{recipes.push(r(i,i+1,1,&[(1,1)],0,1));}let p=plan(&st(&[(1,20)]),&st(&[(21,1)]),&recipes,&[0].into(),100).unwrap();assert!(p.steps.len()<=12);}
+    #[test]fn plan_preserves_original_stock(){let original=st(&[(1,5),(2,3)]);let _=plan(&original,&st(&[(3,1)]),&[r(1,3,1,&[(1,1)],0,1),r(2,3,1,&[(2,1)],0,1)],&[0].into(),100);assert_eq!(original,st(&[(1,5),(2,3)]));}
 }
