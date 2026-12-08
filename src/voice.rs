@@ -1,5 +1,6 @@
-//! Offline voice boundary. Validated envelopes, bounded queue, isolated synthesis
-//! and owned mono PCM. No world access, remote service, raw chat or mixer locks.
+//! Voice boundary. Validated envelopes, bounded queue, isolated synthesis
+//! and owned mono PCM. No world access, raw chat or mixer locks.
+#[path="voice_performance.rs"] pub mod performance;
 use std::{collections::VecDeque,sync::{mpsc,Arc,atomic::{AtomicBool,Ordering}},thread};
 #[path="voice_text.rs"] mod voice_text;
 pub use voice_text::normalize;

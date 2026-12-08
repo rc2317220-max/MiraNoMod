@@ -97,7 +97,7 @@ V3 Fase 02,CHAT-02,Remover comandos legados,"Sem registro /mira ou aliases; sem 
 V3 Fase 02,CHAT-03,Contexto e audiência,"UUID; toda confirmação exige @Mira; sem autoacionamento e vazamento",Contexto isolado e expirável testado; audiência runtime pendente
 V3 Fase 02,LANG-01,Gramática e léxico PT-BR,"Gírias, erros após menção, números, negação, pronomes, paráfrases",Cardinais compostos e rascunhos testados; léxico amplo pendente
 V3 Fase 02,LANG-02,Intenções compostas e restrições,"192 pedras e conversão parcial; depósito e entrega exata; área protegida",Consultas compostas somente leitura; execução composta pendente
-V3 Fase 03,VOICE-01,TTS offline PT-BR,"Voz feminina suave, licença, frase inédita, sem rede",Kokoro/pf_dora candidato opt-in; síntese neural e Android não validados
+V3 Fase 03,VOICE-01,TTS offline PT-BR,"Voz feminina suave, licença, frase inédita, sem rede",Kokoro/pf_dora candidato opt-in; síntese neural e Android não validados; ensaio remoto ElevenLabs separado
 V3 Fase 03,VOICE-02,Áudio PCM e espacial,"Validar API da revisão; posição e audiência correta",PCM espacial ligado à feature neural; SDK alvo e runtime pendentes
 V3 Fase 03,VOICE-03,Fila e desempenho de voz,"Latência, cache limitado, interrupção e sem bloquear tick",Fila limitada e prioridade; normalização e divisão neural escritas; desempenho A55 pendente
 V3 Fase 04,TASK-01,Primeira coleta física completa,"Receber ferramenta, coletar 15, entregar exatamente ao solicitante",Pendente

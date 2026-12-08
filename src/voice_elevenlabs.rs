@@ -1,0 +1,138 @@
+//! Isolated, opt-in network voice experiment. Never receives player raw chat,
+//! never decides dialogue, never retries or falls back to a different voice.
+use std::{fs::File,io::Read,path::{Path,PathBuf},sync::atomic::{AtomicBool,Ordering},time::Duration};
+use reqwest::{blocking::Client,header::{HeaderValue,CONTENT_TYPE}};
+use serde_json::{Value,json};
+use crate::voice::{self,Pcm,Speech,Synth,Tone,performance::{Delivery,Performance,VocalEvent}};
+const RATE:u32=24_000;
+const MODEL:&str="eleven_v3";
+const MAX_PCM:usize=RATE as usize*voice::MAX_SECONDS as usize*2;
+const MAX_CONFIG:u64=4096;
+struct Config { key:HeaderValue, voice_id:String, limit:usize, preview:Option<Performance> }
+fn parse_config(bytes:&[u8])->Result<Config,&'static str>{
+    if bytes.len() as u64>MAX_CONFIG{return Err("ElevenLabs config too large");}
+    let v:Value=serde_json::from_slice(bytes).map_err(|_|"ElevenLabs config invalid")?;
+    if v.get("enabled").and_then(Value::as_bool)!=Some(true){return Err("ElevenLabs disabled");}
+    let id=v.get("voice_id").and_then(Value::as_str).ok_or("ElevenLabs voice_id missing")?;
+    if id.is_empty()||id.len()>64||!id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-'){return Err("ElevenLabs voice_id invalid");}
+    let key=v.get("api_key").and_then(Value::as_str).ok_or("ElevenLabs key missing")?;
+    if key.is_empty()||key.len()>512||!key.bytes().all(|b|b.is_ascii_graphic()){return Err("ElevenLabs key invalid");}
+    let mut key=HeaderValue::from_str(key).map_err(|_|"ElevenLabs key invalid")?;
+    key.set_sensitive(true);
+    let limit=match v.get("session_char_limit"){
+        None=>3000,
+        Some(n)=>n.as_u64().filter(|n|(1..=10_000).contains(n)).ok_or("ElevenLabs character limit invalid")? as usize,
+    };
+    let preview=match v.get("test_performance"){
+        None=>None,
+        Some(n)=>match n.as_str(){Some("auto")=>None,Some(name)=>Some(Performance::preview(name).ok_or("ElevenLabs preview invalid")?),None=>return Err("ElevenLabs preview invalid")},
+    };
+    Ok(Config{key,voice_id:id.into(),limit,preview})
+}
+fn read_config(path:&Path)->Result<Config,&'static str>{
+    let file=File::open(path).map_err(|_|"ElevenLabs local config missing")?;
+    let mut bytes=Vec::new();
+    file.take(MAX_CONFIG+1).read_to_end(&mut bytes).map_err(|_|"ElevenLabs config unreadable")?;
+    parse_config(&bytes)
+}
+fn render_text(s:&Speech,preview:Option<Performance>)->Result<String,&'static str>{
+    let p=Performance::select(s.tone,preview);
+    // Only the local performance adapter may introduce control tags.
+    let clean=voice::normalize(&s.text).replace('[',"(").replace(']',")");
+    let delivery=match p.delivery{
+        Delivery::Neutral=>"",Delivery::Soft=>"[softly] ",Delivery::Happy=>"[happily] ",
+        Delivery::Sad=>"[sad] ",Delivery::Whisper=>"[whispers] ",Delivery::Tired=>"[tired] ",Delivery::Worried=>"[worried] ",
+    };
+    let event=match p.event{VocalEvent::None=>"",VocalEvent::Laugh=>"[laughs] ",VocalEvent::Sigh=>"[sighs] ",VocalEvent::Gasp=>"[gasps] "};
+    let text=format!("{event}{delivery}{clean}");
+    if text.chars().count()>1000{return Err("ElevenLabs text too long");}
+    Ok(text)
+}
+fn decode_pcm(bytes:&[u8])->Result<Pcm,&'static str>{
+    if bytes.is_empty()||bytes.len()%2!=0||bytes.len()>MAX_PCM{return Err("ElevenLabs invalid PCM length");}
+    Pcm::new(RATE,bytes.chunks_exact(2).map(|b|i16::from_le_bytes([b[0],b[1]])).collect()).ok_or("ElevenLabs invalid PCM")
+}
+struct Session { config:Config, client:Client, remaining:usize, halted:bool }
+impl Session {
+    fn load(path:&Path)->Result<Self,&'static str>{
+        let config=read_config(path)?;
+        // Fixed HTTPS origin, verified TLS, no redirects, no proxy, no retries.
+        let client=Client::builder().https_only(true).no_proxy()
+            .redirect(reqwest::redirect::Policy::none()).retry(reqwest::retry::never())
+            .connect_timeout(Duration::from_secs(3)).timeout(Duration::from_secs(12))
+            .build().map_err(|_|"ElevenLabs HTTPS client unavailable")?;
+        let remaining=config.limit;
+        Ok(Self{config,client,remaining,halted:false})
+    }
+    fn render(&mut self,s:&Speech,cancel:&AtomicBool)->Result<Pcm,&'static str>{
+        if cancel.load(Ordering::Relaxed){return Err("voice cancelled");}
+        if self.halted{return Err("ElevenLabs stopped for this session");}
+        let text=render_text(s,self.config.preview)?;
+        let cost=text.chars().count();
+        if cost>self.remaining{self.halted=true;return Err("ElevenLabs local character limit reached");}
+        // Charge attempts conservatively before network IO; this is a character
+        // guard, not an authoritative provider credit balance.
+        self.remaining-=cost;
+        let url=format!("https://api.elevenlabs.io/v1/text-to-speech/{}?output_format=pcm_24000",self.config.voice_id);
+        let timeout=if s.tone==Tone::Alert{7}else{12};
+        if cancel.load(Ordering::Relaxed){return Err("voice cancelled");}
+        let mut response=self.client.post(url).header("xi-api-key",self.config.key.clone())
+            .timeout(Duration::from_secs(timeout))
+            .json(&json!({"text":text,"model_id":MODEL,"language_code":"pt"}))
+            .send().map_err(|_|"ElevenLabs network or timeout")?;
+        let status=response.status().as_u16();
+        if matches!(status,401|402|403|429){self.halted=true;return Err("ElevenLabs authorization, quota or rate limit; stopped");}
+        if status!=200{return Err("ElevenLabs request refused");}
+        let kind=response.headers().get(CONTENT_TYPE).and_then(|v|v.to_str().ok()).unwrap_or("").split(';').next().unwrap_or("").trim();
+        if !matches!(kind,"audio/pcm"|"audio/x-pcm"|"audio/raw"|"application/octet-stream"){return Err("ElevenLabs unexpected audio format");}
+        if response.content_length().is_some_and(|n|n>MAX_PCM as u64){return Err("ElevenLabs audio too large");}
+        let mut bytes=Vec::new();let mut buf=[0u8;8192];
+        loop{
+            if cancel.load(Ordering::Relaxed){return Err("voice cancelled");}
+            let n=response.read(&mut buf).map_err(|_|"ElevenLabs audio read failed")?;
+            if n==0{break;}
+            if bytes.len()+n>MAX_PCM{return Err("ElevenLabs audio too large");}
+            bytes.extend_from_slice(&buf[..n]);
+        }
+        if cancel.load(Ordering::Relaxed){return Err("voice cancelled");}
+        decode_pcm(&bytes)
+    }
+}
+pub struct ElevenLabs { path:PathBuf, session:Option<Result<Session,&'static str>> }
+impl ElevenLabs {
+    pub fn new(path:PathBuf)->Self{Self{path,session:None}}
+}
+impl Synth for ElevenLabs{
+    fn synthesize(&mut self,s:&Speech)->Result<Pcm,&'static str>{self.synthesize_cancellable(s,&AtomicBool::new(false))}
+    fn synthesize_cancellable(&mut self,s:&Speech,cancel:&AtomicBool)->Result<Pcm,&'static str>{
+        if cancel.load(Ordering::Relaxed){return Err("voice cancelled");}
+        let path=&self.path;
+        match self.session.get_or_insert_with(||Session::load(path)){
+            Ok(session)=>session.render(s,cancel),
+            Err(reason)=>Err(*reason),
+        }
+    }
+}
+#[cfg(test)] mod tests{
+    use super::*;
+    #[test] fn explicit_enable_and_valid_id(){
+        assert!(parse_config(br#"{"api_key":"dummy","voice_id":"test"}"#).is_err());
+        assert!(parse_config(br#"{"enabled":true,"api_key":"dummy","voice_id":"../bad"}"#).is_err());
+        assert_eq!(parse_config(br#"{"enabled":true,"api_key":"dummy","voice_id":"test"}"#).unwrap().limit,3000);
+    }
+    #[test] fn limit_and_preview_validation(){
+        assert!(parse_config(br#"{"enabled":true,"api_key":"dummy","voice_id":"test","session_char_limit":10001}"#).is_err());
+        assert!(parse_config(br#"{"enabled":true,"api_key":"dummy","voice_id":"test","test_performance":"arbitrary"}"#).is_err());
+    }
+    #[test] fn local_tags_and_alert_priority(){
+        let s=Speech::new(1,1,Tone::Normal,"Olá [shouts], 2 blocos.").unwrap();
+        let t=render_text(&s,Performance::preview("laugh")).unwrap();
+        assert!(t.starts_with("[laughs] [happily] "));assert!(!t.contains("[shouts]"));assert!(t.contains("dois"));
+        let a=Speech::new(2,1,Tone::Alert,"Perigo!").unwrap();
+        assert_eq!(render_text(&a,Performance::preview("whisper")).unwrap(),"[worried] Perigo!");
+    }
+    #[test] fn bounded_pcm(){
+        let p=decode_pcm(&[1,0,255,255]).unwrap();assert_eq!(p.rate(),RATE);assert_eq!(p.samples(),&[1,-1]);
+        assert!(decode_pcm(&[]).is_err());assert!(decode_pcm(&[0]).is_err());assert!(decode_pcm(&vec![0;MAX_PCM+2]).is_err());
+    }
+}

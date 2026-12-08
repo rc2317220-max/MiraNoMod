@@ -295,3 +295,6 @@ Baú simples/barril: inspeção, transferência real com journal e recibo bilate
 
 ### Voz — preparação de teste
 - Branch voice-kokoro-test ativa a feature por padrão; main continua opt-in. Preparador Python verificado: 2/2 testes com fixtures sintéticas e blobs exatos. Cinco amostras eSpeak host medidas; nenhum WAV neural. Cancelamento cooperativo, prazos de prioridade, cache de falas fixas e descarregamento ocioso implementados; benchmark com latência, RTF, RSS e clipping preparado. Sem rustc, download de modelo, Cargo.lock da feature, SDK/ARM64 ou execução in-game. Não promover a F03 como concluída.
+
+## Ensaio isolado ElevenLabs — VOICE-01/02/03 (2026-12-08)
+- Candidato de renderização remota provisória com voz única, ativação local explícita, direção vocal local e PCM espacial existente. Branch de ensaio, sem alteração da meta definitiva ou cognição offline. Sem build, teste, chamada API ou áudio real nesta rodada. Ver docs/VOICE_ELEVENLABS_TEST.md e evidence/voice-elevenlabs-test.md.

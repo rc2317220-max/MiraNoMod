@@ -6,3 +6,6 @@
 /dist/
 *.blend1
 .env
+
+# Local ElevenLabs experiment credentials; never commit them.
+elevenlabs.json

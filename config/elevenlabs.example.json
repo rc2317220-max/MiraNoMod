@@ -1,0 +1,7 @@
+{
+  "enabled": false,
+  "api_key": "",
+  "voice_id": "",
+  "session_char_limit": 3000,
+  "test_performance": "auto"
+}
