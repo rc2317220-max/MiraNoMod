@@ -88,7 +88,7 @@ pub fn advise(host:&dyn Host,e:EntityRef,kind:Farm)->String {
         let scan=level.visit_entities_in(host,min,max,&mut |other|{
             if remaining==0{return ControlFlow::Break(());}
             remaining-=1;
-            if other.kind(host).and_then(|k|k.id(host))==Some("minecraft:villager")
+            if other.kind(host).and_then(|k|k.id(host)).is_some_and(|id|id.as_str()=="minecraft:villager")
                 &&host.living(other).and_then(|l|l.alive(host))==Some(true)
                 &&living.has_line_of_sight(host,other)==Some(true) {
                 if let Some(p)=other.position(host).filter(|p|crate::dist(eye,*p)<=8.)

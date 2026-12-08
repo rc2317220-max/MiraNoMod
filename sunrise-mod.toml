@@ -1,6 +1,6 @@
 id = "mira"
 name = "Mira"
-version = "0.1.0-alpha.8"
+version = "0.1.0-alpha.9"
 description = "Companheira autônoma offline — inteligência contextual experimental, entidade e modelo R08."
 side = "both"
 authors = []

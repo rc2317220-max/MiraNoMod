@@ -38,7 +38,7 @@ mod native{
             if !l.in_place(host)||l.entity_ticking(host,pos)!=Some(true)||l.block_state(host,pos)!=Some(self.state)
                 ||host.block_entity(l,pos)!=Some(self.entity)||l.block(host,pos).and_then(|b|b.id(host))!=Some(self.kind.block()){return false;}
             let Some(data)=self.entity.data(host)else{return false;};
-            if data.get("LootTable").is_some()||data.get("LootTableSeed").is_some()||data.get("loot_table").is_some()
+            if data.contains_key(&"LootTable".into())||data.contains_key(&"LootTableSeed".into())||data.contains_key(&"loot_table".into())
                 ||self.entity.lock(host).is_some()||!self.entity.viewers(host).is_some_and(|v|v.is_empty()){return false;}
             if self.kind==Container::Chest{
                 if l.block_property(host,pos,"type")!=Some("single"){return false;}
