@@ -13,3 +13,9 @@ Ativar com feature voice-kokoro. Arquivos em config/mira/voice/kokoro da instân
 - Testes unitários Rust escritos, ainda não executados. Teste do preparador: `python tools/test_prepare_voice.py` (dados sintéticos, não prova síntese).
 
 - Cancelamento cooperativo: alertas, mudança de mundo e expiração sinalizam o worker. Kokoro interrompe entre segmentos; uma operação interna Candle já iniciada não é interrompida à força. Fala normal expira em 30 s e alerta em 8 s; a prioridade é preservar relevância, não prometer latência. Um panic encerra o worker para não reutilizar estado potencialmente corrompido.
+
+## Benchmark real
+
+`cargo run --release --features voice-kokoro --example voice_bench -- CAMINHO_MODELO CAMINHO_WAVS` executa exatamente o backend do jogo sem host. Se o SDK estiver preparado, mede 12 falas (6 inéditas no primeiro ciclo, 6 repetições), latência fria e aquecida, RTF, picos, RMS, clipping e memória residente/pico quando /proc/self/status estiver disponível. A primeira amostra inclui carregamento; p95 aquecido não inclui a primeira. O diretório WAV é opcional. A execução offline e o áudio dos WAVs são gates, não resultados presumidos.
+
+Comparação host executada nesta sessão (eSpeak 1.48.15, pt-br+f3, 5 frases diferentes, subprocesso local): 9,0–15,1 ms por clipe, 22.050 Hz, duração 3,176–5,180 s, pico absoluto 21.467–23.425. Isso é apenas referência do sintetizador antigo no ambiente Linux, não desempenho do Kokoro nem do A55. O download de pf_dora.pt foi tentado e falhou; nenhum WAV neural foi produzido.
