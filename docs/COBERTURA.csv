@@ -64,3 +64,5 @@ Engenharia R19,"Geometria de ferro e diagnóstico de produção",Núcleo puro es
 Engenharia R20,"Leitura de luz, limites e aldeões visíveis",Candidato integrado não compilado,"Concorrência possível e alternativas por posições reais; comparação de RegistryName corrigida para Preview 8; sem levantamento oculto, produção ou construção"
 Engenharia R21,"Projeto de irrigação para solo irregular",Candidato integrado não compilado,"Cobertura geométrica de água; consulta local de solo/luz; sem ações físicas, hidratação medida ou colheita"
 Regressão BODY-04,"Restaurar tipos de autorreparo ausentes e acesso por entidade",Candidato não compilado,"Máquina de estado pura restaurada; verificação de cura e SDK ainda pendentes"
+
+Engenharia R22,"Catálogo de farms técnicas e adaptação ambiental",Candidato integrado não compilado,"39 métodos; bioma, dimensão, água, pontos escuros, spawners e cana por raios visíveis; execução, calibração e rendimento pendentes"
