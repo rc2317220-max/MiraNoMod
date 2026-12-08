@@ -3,7 +3,7 @@ use crate::voice::{Pcm,Speech,Synth,Tone};
 use any_tts::{TtsConfig,ModelType,DeviceSelection,DType,SynthesisRequest,TtsModel};
 use any_tts::models::kokoro::KokoroModel;
 use sha2::{Digest,Sha256};
-use std::{path::{Path,PathBuf},io::Read,time::{Duration,Instant}};
+use std::{path::{Path,PathBuf},io::Read,sync::atomic::{AtomicBool,Ordering},time::{Duration,Instant}};
 
 const WEIGHT_HASH:&str="496dba118d1a58f5f3db2efc88dbdc216e0483fc89fe6e47ee1f2c53f18ad1e4";
 const VOICE_HASH:&str="07e4ff987c5d5a8c3995efd15cc4f0db7c4c15e881b198d8ab7f67ecf51f5eb7";
@@ -43,17 +43,23 @@ impl Kokoro{
 }
 impl Synth for Kokoro{
     fn synthesize(&mut self,s:&Speech)->Result<Pcm,&'static str>{
+        self.synthesize_cancellable(s,&AtomicBool::new(false))
+    }
+    fn synthesize_cancellable(&mut self,s:&Speech,cancel:&AtomicBool)->Result<Pcm,&'static str>{
         let started=Instant::now();
+        if cancel.load(Ordering::Relaxed){return Err("voice cancelled");}
         self.load()?;
         let model=self.model.as_ref().ok_or("voice model unavailable")?;
         let speed=match s.tone{Tone::Social=>0.96,Tone::Normal=>1.0,Tone::Alert=>1.10};
         let mut out=Vec::new();
         for part in crate::voice::split_speech(&s.text)?{
+            if cancel.load(Ordering::Relaxed){return Err("voice cancelled");}
             let req=SynthesisRequest::new(part).with_language("pt-br").with_voice("pf_dora").with_speed(speed);
             let audio=model.synthesize(&req).map_err(|_|"neural synthesis failed")?;
             if audio.sample_rate!=RATE||audio.samples.len()>CAP-out.len()||audio.samples.is_empty()||audio.samples.iter().any(|s|!s.is_finite()){return Err("invalid neural PCM");}
             out.extend(audio.samples.into_iter().map(|x|(x.clamp(-1.0,1.0)*32767.0).round() as i16));
         }
+        if cancel.load(Ordering::Relaxed){return Err("voice cancelled");}
         let pcm=Pcm::new(RATE,out).ok_or("invalid neural PCM")?;
         eprintln!("[mira voice] synthesis {} ms, {} frames",started.elapsed().as_millis(),pcm.samples().len());
         Ok(pcm)
