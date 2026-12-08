@@ -10,3 +10,4 @@
 #[path="crafting_plan.rs"] mod crafting_plan;
 #[path="defense.rs"] mod defense;
 #[path="landmarks.rs"] mod landmarks;
+#[path="engineering.rs"] mod engineering;

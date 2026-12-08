@@ -7,6 +7,8 @@ mod voice;
 #[cfg(all(target_os="linux",mira_host_voice))]
 mod voice_client;
 mod construction;
+mod engineering;
+mod engineering_host;
 mod resources;
 mod crafting_plan;
 mod identity;
@@ -228,6 +230,7 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
             return if matches!(intent,D::Survey(_)){survey::observe(host,e,goal)}else{survey::recall(host,e,goal)};
         },
         D::Landmark(request)=>return handle_landmark(host,p,e,request),
+        D::FarmPlan(kind)=>return engineering_host::advise(host,e,kind),
         D::Build(design)=>{
             agent.with_context(host,p,e,|c|c.remember(design));
             return project_summary(agent,host,e,design);

@@ -268,3 +268,10 @@ Baú simples/barril: inspeção, transferência real com journal e recibo bilate
 - `src/dialogue.rs` e `src/lib.rs`: recusas explícitas e contextualizadas (`Intent::Refuse`) para autolesão/lava, ataque injustificado a jogadores/aldeões, saque/destruição de propriedade e pedidos excessivos (`>=1000` diamantes), mantendo bloqueio a comandos e preservação da negação/compostos anteriores.
 - Testes locais puros (`scripts/test-core.sh`): 10/10 em `metabolism`, 217/217 em `dialogue_tests`, total 444 aprovados (1 ignorado de voz host) com `rustc 1.99.1`. SDK Preview 8, ARM64 e teste in-game permanecem pendentes.
 - Próximo item concreto: autenticar SDK Preview 8 para `cargo sunrise-mod check/build`, validar `server_chat`, `landmarks`, `BODY-04` e `TOKEN-02` (estado durável e recuperação idempotente com 1/3 Tokens) em mundo descartável.
+
+## R19 — engenharia de farms: avaliação de local e diagnóstico (BUILD-02 / BUILD-04 / PLAN-02)
+- Núcleo independente `src/engineering.rs`: compara alternativas próximas ao chão/elevadas, utiliza extremos tridimensionais de toda plataforma e trajeto de mobs, cota calculada para isolamento de terreno, concorrência observada, jogadores adicionais e custo inferior de acesso. Sem sensor suficiente, registra incerteza; não calcula produção hipotética como fato.
+- Geometria de ferro separada por aldeão; diagnóstico de geração, transporte, coleta e armazenamento por observação atribuída e ticks ativos.
+- Adaptador de consulta `@Mira, planeje uma farm de mobs/pólvora/ferro` (texto literal, sem construção); pontos de apoio visíveis limitados, nenhum acesso a cavernas ocultas. Mostra alternativas provisórias; não escreve blocos.
+- 13 testes de engenharia e um teste de parser adicionados; execução pendente por ausência de rustc neste ambiente, sem SDK, Actions, ARM64 ou teste in-game. Referências, limites e próximos gates em [ENGINEERING.md](ENGINEERING.md).
+- Próximo item: levantamento incremental de volumes observados e desconhecidos, incluindo evidência de concorrência, cota de terreno, permissões e regras de simulação, seguido de composição de módulos funcionais e ordem física de construção.

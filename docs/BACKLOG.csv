@@ -70,7 +70,7 @@ F7 Conhecimento e projetos,KNOW-02,Propriedades e compatibilidade,Dados reais em
 F7 Conhecimento e projetos,EXP-01,Biomas e estruturas,Somente descoberta e memória,Pendente de validação/implementação específica
 F7 Conhecimento e projetos,EXP-02,Mapas e bússolas,Itens e localização legítima,Pendente de validação/implementação específica
 F7 Conhecimento e projetos,BUILD-01,Blueprint e materiais,Construção por ações e consumo,Adaptação de orçamento R07 testada; execução física pendente
-F7 Conhecimento e projetos,BUILD-02,Farms e automação,Projeto e manutenção verificáveis,Pendente de validação/implementação específica
+F7 Conhecimento e projetos,BUILD-02,Farms e automação,Projeto e manutenção verificáveis,"R19 seleção geométrica candidata; composição funcional, execução e produção pendentes"
 F7 Conhecimento e projetos,RED-01,"Alavancas, botões, sensores, pistões, comparadores",Estados e ticks reais,Pendente de validação/implementação específica
 F7 Conhecimento e projetos,PROG-01,Progressão de ferramentas e armaduras,Recursos reais e aquisição em survival,Pendente de validação/implementação específica
 F7 Conhecimento e projetos,PROG-02,Nether/End/chefes,"Preparação, retirada e objetivos",Pendente de validação/implementação específica
@@ -109,10 +109,10 @@ V3 Fase 06,MEM-01,Memória espacial e semântica,"Coordenadas e dimensão, fonte
 V3 Fase 06,MEM-02,Memória longa e privada,"Restart, morte, migração, leitura inválida, backup e ACL",Persistência com checksum, backup e ACL testados; migração e runtime pendentes
 V3 Fase 07,TRANS-06,Camelos e veículos adicionais,Interação e movimento conforme versão,Pendente
 V3 Fase 09,LEARN-01,Aprendizado por casos,"Custos e estratégias validados; sem reescrever código",Pendente
-V3 Fase 09,PLAN-02,Adaptação de estratégia,"Bioma, dimensão, shulkers, risco, falhas e replanejamento",Pendente
+V3 Fase 09,PLAN-02,Adaptação de estratégia,"Bioma, dimensão, shulkers, risco, falhas e replanejamento","R19 alternativas de local de farm por geometria/concorrência; adaptador de levantamento e integração cognitiva pendentes"
 V3 Fase 11,SOC-05,Personalidade e limites,"Recusa, negociação, perdão, iniciativa, silêncio e proteção",Recusas fundamentadas (Intent::Refuse) e memória social testadas; runtime pendente
 V3 Fase 12,BUILD-03,Projetos paramétricos,"Terreno, materiais, estilos, restrições e ordem física",Dimensões e orçamento paramétricos testados; terreno e construção física pendentes
-V3 Fase 12,BUILD-04,Farm de ferro funcional,"Módulo testado, produção observada, diagnóstico e expansão",Pendente
+V3 Fase 12,BUILD-04,Farm de ferro funcional,"Módulo testado, produção observada, diagnóstico e expansão","R19 geometria pura por aldeão e diagnóstico genérico escritos; construção, sensores e produção pendentes"
 V3 Fase 13,UI-03,Interface sem comandos,"Perfil, inventário, tarefas, memórias, projetos, configurações e recovery",Pendente
 V3 Fase 13,ART-05,Animação vocal e social,"Visemas, gestos, olhar, emoções, prioridade física",Pendente
 V3 Fase 13,UI-04,Transições e HUD Android,"Toque, voltar, escala, responsividade e barras animadas",Pendente

@@ -13,7 +13,7 @@ pub enum Refusal {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Intent {
-    Summon, Attention, Greeting, Follow, Stay, Autonomous, Status, ReceiveTool, ReturnTool, Transfer(crate::materials::Transfer), Pack(crate::materials::PackRequest), Storage(crate::storage_contract::Request), Survey(crate::materials::Search), Recall(crate::materials::Search), Landmark(crate::landmarks::Request), Work(crate::work::Request), Build(crate::construction::Design), MarkBuild, ExecuteBuild, ExecuteBuildWithGather, Language(crate::language::Request), Refuse(Refusal), Clarify,
+    Summon, Attention, Greeting, Follow, Stay, Autonomous, Status, ReceiveTool, ReturnTool, Transfer(crate::materials::Transfer), Pack(crate::materials::PackRequest), Storage(crate::storage_contract::Request), Survey(crate::materials::Search), Recall(crate::materials::Search), Landmark(crate::landmarks::Request), Work(crate::work::Request), Build(crate::construction::Design), FarmPlan(crate::engineering::Farm), MarkBuild, ExecuteBuild, ExecuteBuildWithGather, Language(crate::language::Request), Refuse(Refusal), Clarify,
 }
 
 fn identifier(c: char) -> bool {
@@ -81,7 +81,7 @@ pub fn parse(raw: &str) -> Option<Intent> {
         "marque o local do projeto" | "marque a construção onde estou olhando" => Intent::MarkBuild,
         "execute o projeto marcado" | "construa o projeto marcado" => Intent::ExecuteBuild,
         "execute o projeto marcado e extraia os materiais que faltarem" | "construa o projeto marcado e extraia os materiais que faltarem" => Intent::ExecuteBuildWithGather,
-        _ => crate::storage_contract::parse(words).map(Intent::Storage).or_else(||crate::materials::parse_pack(words).map(Intent::Pack)).or_else(||crate::materials::parse(words).map(Intent::Transfer)).or_else(||crate::materials::Search::parse(words).map(Intent::Survey)).or_else(||crate::materials::Search::recall(words).map(Intent::Recall)).or_else(||crate::landmarks::parse(words).map(Intent::Landmark)).or_else(||crate::work::parse(words).map(Intent::Work)).or_else(||crate::construction::Design::parse(words).map(Intent::Build)).or_else(||crate::language::parse(words).map(Intent::Language)).or_else(||parse_refusal(words).map(Intent::Refuse)).unwrap_or(Intent::Clarify),
+        _ => crate::storage_contract::parse(words).map(Intent::Storage).or_else(||crate::materials::parse_pack(words).map(Intent::Pack)).or_else(||crate::materials::parse(words).map(Intent::Transfer)).or_else(||crate::materials::Search::parse(words).map(Intent::Survey)).or_else(||crate::materials::Search::recall(words).map(Intent::Recall)).or_else(||crate::landmarks::parse(words).map(Intent::Landmark)).or_else(||crate::work::parse(words).map(Intent::Work)).or_else(||crate::engineering::parse(words).map(Intent::FarmPlan)).or_else(||crate::construction::Design::parse(words).map(Intent::Build)).or_else(||crate::language::parse(words).map(Intent::Language)).or_else(||parse_refusal(words).map(Intent::Refuse)).unwrap_or(Intent::Clarify),
     })
 }
 
@@ -128,6 +128,16 @@ fn parse_refusal(s: &str) -> Option<Refusal> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn farm_plan_is_read_only_and_addressed(){
+        use crate::engineering::Farm;
+        assert_eq!(parse("@Mira, planeje uma farm de mobs"),Some(Intent::FarmPlan(Farm::Hostile)));
+        assert_eq!(parse("@Mira, planeje uma farm de pólvora"),Some(Intent::FarmPlan(Farm::Gunpowder)));
+        assert_eq!(parse("@Mira, projete uma farm de ferro"),Some(Intent::FarmPlan(Farm::Iron)));
+        assert_eq!(parse("planeje uma farm de ferro"),None);
+        assert_eq!(parse("@mira, planeje uma farm de ferro"),None);
+        assert_eq!(parse("@Mira, não planeje uma farm de ferro"),Some(Intent::Clarify));
+        assert_eq!(parse("@Mira, planeje uma farm de ferro e roube um baú"),Some(Intent::Clarify));
+    }
     #[test] fn construction_confirmation_is_explicit(){
         assert_eq!(parse("@Mira, marque o local do projeto"),Some(Intent::MarkBuild));
         assert_eq!(parse("@Mira, execute o projeto marcado"),Some(Intent::ExecuteBuild));
