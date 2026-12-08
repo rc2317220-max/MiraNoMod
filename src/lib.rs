@@ -973,8 +973,8 @@ impl Hooks for MiraMod {
         }
         if tick%100==0{
             let active=self.work.lock().unwrap_or_else(|e|e.into_inner()).as_ref().map(|j|j.body);
-            if let Some(body)=active{if host.entity_residency(body)==EntityResidency::Gone{self.cancel_work(host,body);}}
-            let gone:Vec<_>=tracked.into_iter().filter(|e|host.entity_residency(*e)==EntityResidency::Gone).collect();
+            if let Some(body)=active{if body.residency(host)==EntityResidency::Gone{self.cancel_work(host,body);}}
+            let gone:Vec<_>=tracked.into_iter().filter(|e|e.residency(host)==EntityResidency::Gone).collect();
             let mut rt=self.runtime.lock().unwrap_or_else(|e|e.into_inner());
             for e in gone{rt.remove(&e);}
         }

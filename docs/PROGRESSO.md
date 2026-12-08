@@ -302,3 +302,5 @@ Baú simples/barril: inspeção, transferência real com journal e recibo bilate
 - Revisão de compatibilidade ElevenLabs: Voice ID de teste preenchido, configuração Client registrada (desabilitada e chave vazia), dependências TLS alinhadas ao Cargo.lock do pin oficial. Sem compilação ou teste. Main preservada.
 
 - Alpha.8 laboratório: corrigida recusa previsível whole-game Compile (tabela [features] raiz proibida pelo serviço oficial). Dependências não opcionais, integração única sem cfg de feature, opt-in local preservado. Sem build executado.
+
+- Corrigidas duas chamadas de residência de entidade na branch ElevenLabs: EntityRef::residency(host), conforme teste oficial do pin. Sem alterar semântica. E0308 pendentes de diagnóstico; sem build.
