@@ -275,3 +275,8 @@ Baú simples/barril: inspeção, transferência real com journal e recibo bilate
 - Adaptador de consulta `@Mira, planeje uma farm de mobs/pólvora/ferro` (texto literal, sem construção); pontos de apoio visíveis limitados, nenhum acesso a cavernas ocultas. Mostra alternativas provisórias; não escreve blocos.
 - 13 testes de engenharia e um teste de parser adicionados; execução pendente por ausência de rustc neste ambiente, sem SDK, Actions, ARM64 ou teste in-game. Referências, limites e próximos gates em [ENGINEERING.md](ENGINEERING.md).
 - Próximo item: levantamento incremental de volumes observados e desconhecidos, incluindo evidência de concorrência, cota de terreno, permissões e regras de simulação, seguido de composição de módulos funcionais e ordem física de construção.
+
+## R20 — sensores de engenharia no mundo (candidato)
+- Consulta de farm usa limites verticais e borda do nível, flags, limite natural e dificuldade. Pontos caminháveis visíveis com luz de céu e bloco zero entram como evidência parcial de concorrência. Sem leitura de cavernas ocultas ou presunção de ausência de concorrentes.
+- Ferro: seleção geométrica de plataformas por aldeões reais vivos e visíveis, até 48 entidades examinadas, não por centro de vila hipotético. Interseção de regiões não comprova capacidade de produção. Duas provas unitárias escritas; sem execução.
+- Próximo item: levantamento incremental com exploração física, regras de simulação e mapa de incerteza; depois componentes funcionais e recibos. Nenhuma construção liberada, sem check SDK/ARM64.

@@ -189,6 +189,40 @@ pub fn iron_geometry(villagers: &[Pos], platform: Bounds, external: &[Bounds]) -
     Some(result)
 }
 
+/// Candidate platform for the villagers already observed. A different height
+/// or footprint is considered only as geometry; moving villagers requires
+/// its own authorized physical transport skill.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IronCandidate { pub platform: Bounds, pub geometry: IronGeometry }
+pub fn rank_iron(villagers: &[Pos], external: &[Bounds], rules: Rules) -> Result<Vec<IronCandidate>,SearchError> {
+    if !rules.valid() {return Err(SearchError::InvalidRules);}
+    if villagers.len()>32 || external.len()>MAX_COMPETITORS {return Err(SearchError::Budget);}
+    let mut result=Vec::new();
+    for &v in villagers {
+        for dy in [-4_i32,0,4] {
+            let Some(y)=v[1].checked_add(dy) else{continue;};
+            for half in [4_i32,8] {
+                let Some(platform)=Bounds::offset([v[0],y,v[2]],[-half,0,-half],[half,0,half])else{continue;};
+                let Some(top)=y.checked_add(3)else{continue;};
+                if !rules.contains(platform.min())||!rules.contains([v[0],top,v[2]]) {continue;}
+                // A planned platform replaces only its own volume; do not
+                // erase partially overlapping observed competitor volumes.
+                let remaining:Vec<_>=external.iter().copied().filter(|b|{
+                    !(0..3).all(|i|b.min()[i]>=platform.min()[i]&&b.max()[i]<=platform.max()[i])
+                }).collect();
+                let Some(geometry)=iron_geometry(villagers,platform,&remaining) else{continue;};
+                let c=IronCandidate{platform,geometry};
+                if !result.contains(&c){result.push(c);}
+            }
+        }
+    }
+    result.sort_by_key(|c| (std::cmp::Reverse(c.geometry.villagers_with_platform),
+        c.geometry.competing_pairs,
+        c.platform.min()[0].abs_diff(c.platform.max()[0]),
+        c.platform.min()));
+    if result.is_empty(){Err(SearchError::NoSite)}else{Ok(result)}
+}
+
 /// Commissioning only counts attributed native events/receipts during actual
 /// active ticks. A chest's raw delta is not proof of production.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -293,6 +327,18 @@ mod tests {
         let outside=Bounds::new([8,70,8],[9,70,9]).unwrap();
         let r=iron_geometry(&[[0,64,0],[50,64,0]],platform,&[outside]).unwrap();
         assert_eq!(r,IronGeometry{villagers_with_platform:1,competing_pairs:1});
+    }
+    #[test] fn iron_platform_adapts_to_separated_villagers(){
+        let villagers=[[0,70,0],[12,70,0],[14,70,0]];
+        let r=rank_iron(&villagers,&[],Rules::JAVA_OVERWORLD_HYPOTHESIS).unwrap();
+        assert_eq!(r[0].geometry.villagers_with_platform,3);
+        assert!(r.iter().any(|c|c.geometry.villagers_with_platform<3));
+    }
+    #[test] fn iron_ranking_preserves_partial_competitor_volume(){
+        let villagers=[[0,70,0]];
+        let outside=Bounds::new([-10,66,0],[0,66,0]).unwrap();
+        let r=rank_iron(&villagers,&[outside],Rules::JAVA_OVERWORLD_HYPOTHESIS).unwrap();
+        assert!(r.iter().all(|c|c.geometry.competing_pairs==1));
     }
     #[test] fn diagnoses_distinct_failure_stages() {
         let w=Window{active_ticks:2400,expected_events_observed:0,arrived:0,output_units:0,

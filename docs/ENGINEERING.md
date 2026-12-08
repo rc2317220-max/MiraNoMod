@@ -26,3 +26,9 @@ Nenhum código externo copiado; implementação Rust original.
 
 ## Evidência
 13 testes unitários escritos no núcleo, mais um caso de diálogo; script inclui o módulo. Não executados nesta sessão: rustc ausente no ambiente, resolução de github.com indisponível no terminal; publicação via conector GitHub. Sem Actions, SDK autenticado, ARM64 ou mundo. A revisão base possui regressões conhecidas de IronRepair em metabolism/lib que devem ser corrigidas separadamente antes do build integral.
+
+## R20 — evidência real candidata no adaptador
+- O pin da engine declara leituras de altura real, luz de bloco/céu, dificuldade, limites e flags naturais de spawn. O adaptador passa a usar essas leituras e a borda real; em Pacífico ou bloqueio confirmado de monstros, não recomenda uma farm natural como viável.
+- Pontos locais cobertos com luz de céu e bloco iguais a zero são considerados concorrência possível, não prova de spawn; nenhuma leitura de espaço oculto. Candidatos elevados podem passar à frente quando eliminam pontos escuros observados da faixa prevista. Um levantamento local nunca vira prova de cota regional.
+- Ferro: visita limitada a 48 entidades em raio de 8 blocos, aldeões vivos e visíveis. Gera plataformas alternativas a partir das posições reais, compara número de regiões de geração intersectadas e superfícies concorrentes observadas. Não captura aldeões, não confirma sono, pânico, colisão de golem ou produção.
+- 2 testes puros adicionais de geometria de ferro escritos; não executados. Assinaturas consultadas no fonte pinado, ainda sem check SDK: `crates/sunrise-mod-vocab/src/host/level_light.rs`, `level_dimension.rs`, `level_spawning.rs`, `level_rules.rs`, `level_entities.rs` e `world/types.rs`. A regra de distância permanece modelo Java geral não calibrado na engine. Não houve Actions.
