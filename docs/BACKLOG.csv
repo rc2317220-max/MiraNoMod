@@ -104,13 +104,13 @@ V3 Fase 04,TASK-01,Primeira coleta física completa,"Receber ferramenta, coletar
 V3 Fase 04,TASK-02,Fila e reservas,"Pedido concorrente, cancelamento, logout, excedente e entrega",Pendente
 V3 Fase 05,TOKEN-01,Receita shaped 3.0,"4 ferro 2 redstone 2 ametista 1 ouro; único item novo",Candidato escrito; teste pendente
 V3 Fase 05,TOKEN-02,Recuperação idempotente,"1 ou 3 Tokens; falha de spawn e reload; sem cópia ou perda",Pendente
-V3 Fase 05,BODY-04,Autorreparo com ferro,"Até +4 HP, consumo, duração, interrupção e equilíbrio",Pendente
-V3 Fase 06,MEM-01,Memória espacial e semântica,"Coordenadas e dimensão, fonte, confiança, TTL, correção",Memória espacial parcial V1; semântica e runtime pendentes
-V3 Fase 06,MEM-02,Memória longa e privada,"Restart, morte, migração, leitura inválida, backup e ACL",Persistência espacial testada; recovery e migração pendentes
+V3 Fase 05,BODY-04,Autorreparo com ferro,"Até +4 HP, consumo, duração, interrupção e equilíbrio",Núcleo puro testado (IronRepair) e adaptador candidato em pack/lib; runtime pendente
+V3 Fase 06,MEM-01,Memória espacial e semântica,"Coordenadas e dimensão, fonte, confiança, TTL, correção",Memória espacial V1 + lugares nomeados (Observed/PlayerClaim) testados; runtime pendente
+V3 Fase 06,MEM-02,Memória longa e privada,"Restart, morte, migração, leitura inválida, backup e ACL",Persistência com checksum, backup e ACL testados; migração e runtime pendentes
 V3 Fase 07,TRANS-06,Camelos e veículos adicionais,Interação e movimento conforme versão,Pendente
 V3 Fase 09,LEARN-01,Aprendizado por casos,"Custos e estratégias validados; sem reescrever código",Pendente
 V3 Fase 09,PLAN-02,Adaptação de estratégia,"Bioma, dimensão, shulkers, risco, falhas e replanejamento",Pendente
-V3 Fase 11,SOC-05,Personalidade e limites,"Recusa, negociação, perdão, iniciativa, silêncio e proteção",Pendente
+V3 Fase 11,SOC-05,Personalidade e limites,"Recusa, negociação, perdão, iniciativa, silêncio e proteção",Recusas fundamentadas (Intent::Refuse) e memória social testadas; runtime pendente
 V3 Fase 12,BUILD-03,Projetos paramétricos,"Terreno, materiais, estilos, restrições e ordem física",Dimensões e orçamento paramétricos testados; terreno e construção física pendentes
 V3 Fase 12,BUILD-04,Farm de ferro funcional,"Módulo testado, produção observada, diagnóstico e expansão",Pendente
 V3 Fase 13,UI-03,Interface sem comandos,"Perfil, inventário, tarefas, memórias, projetos, configurações e recovery",Pendente

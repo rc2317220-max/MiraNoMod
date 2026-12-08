@@ -38,7 +38,7 @@ Voz V3.0,"TTS feminino offline e PCM espacial",Síntese host comprovada e PCM ca
 Recuperação V3.0,"HP zero, incapacitação, 1 Token ou 3 Tokens",Pendente,"Preservar identidade e memória; sem recriar itens ou clone"
 Memória longa V3.0,"Locais, relações, fatos, estratégias",Núcleo puro testado e adaptador candidato (R06/F06),"256 observações históricas + 128 lugares nomeados com checksum, backup e ACL testados; relações, migração e runtime pendentes"
 Engenharia V3.0,"Geração paramétrica de farms e diagnóstico",Pendente,"Farm física com produção medida; módulos não presumidos funcionais"
-Personalidade V3.0,"Autonomia, negociação, recusa e reconciliação",Pendente,"Comportamento contextual; sem submissão ou vingança"
+Personalidade V3.0,"Autonomia, negociação, recusa e reconciliação",Núcleo testado e adaptador candidato (F11),"Recusa fundamentada para lava, ataque injustificado, saque e demandas excessivas testada; negociação avançada e runtime pendentes"
 UI V3.0,"Perfil, inventário, tarefas, memórias, projetos e configurações",Pendente,"Sem comandos; animações e recovery pela interface"
 Offline V3.0,"Cérebro, diálogo, voz, ações sem internet",Pendente,"Teste integral com rede desligada; sem LLM"
 Coleta R05,"Pilhas oferecidas pelo anfitrião",Candidato Rust integrado,"Transação e recibo posterior; teste de conservação no jogo pendente"

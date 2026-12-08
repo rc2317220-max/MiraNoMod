@@ -196,6 +196,42 @@ mod native {
             if !accepted&&observed==Some(h){let _=self.change_energy(host,e,after,before);}
             observed.is_some_and(|next|next.is_finite()&&next>h)
         }
+        pub fn has_plain_iron(&self,host:&mut dyn ServerHost,e:EntityRef)->bool{
+            if self.pending_for(e)||!crate::body::registered(host,e){return false;}
+            let Some(key)=self.key()else{return false;};
+            let Some(before)=read(&key,host,e)else{return false;};
+            before.values().any(|(r,n)|*n>0&&item_is(host,r,"minecraft:iron_ingot")&&Self::default_components(host,r))
+        }
+        /// Consumes 1 plain iron ingot in a verified journal transaction, then invokes native heal (+4 HP max).
+        pub fn iron_repair(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,now:u64)->Result<(),&'static str>{
+            if !authorized(host,p,e)||!crate::body::registered(host,e){return Err("autorreparo indisponível fora das condições autorizadas.");}
+            if self.pending.lock().unwrap_or_else(|e|e.into_inner()).is_some(){return Err("há uma movimentação pendente na mochila.");}
+            let level=e.level(host).filter(|l|l.in_place(host)).ok_or("mundo indisponível.")?;
+            if p.entity().level(host)!=Some(level){return Err("precisamos estar na mesma dimensão.");}
+            let tick=level.game_time(host).ok_or("tempo indisponível.")?;
+            let uuid=e.uuid(host).ok_or("identidade indisponível.")?;
+            let l=host.living(e).ok_or("corpo indisponível.")?;
+            let (h,max)=(l.health(host).ok_or("vida indisponível.")?,l.max_health(host).ok_or("vida máxima indisponível.")?);
+            if l.alive(host)!=Some(true)||!crate::metabolism::IronRepair::eligible(h,max){return Err("não preciso de reparo agora.");}
+            let key=self.key().ok_or("mochila indisponível.")?;
+            let before=read(&key,host,e).ok_or("não consegui ler a mochila.")?;
+            let resource=before.values().find(|(r,n)|*n>0&&item_is(host,r,"minecraft:iron_ingot")&&Self::default_components(host,r)).map(|(r,_)|r.clone()).ok_or("não tenho uma barra de ferro comum na mochila.")?;
+            let (after,moves)=withdraw(&before,&resource,1).ok_or("falha ao separar a barra de ferro.")?;
+            let slots=AttachedItems::new(&key,Holder::Entity(e.id()),SLOTS,64,|_|true);
+            if host.transaction(|host,tx|->Result<(),()>{
+                if !authorized(host,p,e)||e.uuid(host)!=Some(uuid)||e.level(host)!=Some(level)||read(&key,host,e).as_ref()!=Some(&before){return Err(());}
+                if !crate::perception::observe(host,e,l).is_some_and(|(_,s)|s.danger(1.,false)==crate::survival::Danger::None){return Err(());}
+                for &(i,n) in &moves{if slots.extract_at(host,tx,i,&resource,n).map_err(|_|())?!=n{return Err(());}}
+                if read(&key,host,e).as_ref()!=Some(&after){return Err(());}
+                Ok(())
+            }).is_err(){return Err("não consegui confirmar o consumo da barra de ferro; não repetirei.");}
+            let _=l.heal(host,crate::metabolism::IRON_REPAIR_HP);
+            *self.pending.lock().unwrap_or_else(|e|e.into_inner())=Some(Receipt{
+                player:p,body:e,uuid,level,tick,deadline:now.saturating_add(5000),after,resource,
+                expected:Destination::StorageOnly,line:"Mira: Usei uma barra de ferro para me reparar.".into(),
+            });
+            Ok(())
+        }
         fn key(&self)->Option<Key>{self.key.lock().unwrap_or_else(|e|e.into_inner()).clone()}
         pub fn pending_for(&self,e:EntityRef)->bool{self.pending.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|p|p.body==e)}
         pub fn reset(&self){self.pending.lock().unwrap_or_else(|e|e.into_inner()).take();self.meal_blocked.lock().unwrap_or_else(|e|e.into_inner()).take();}
@@ -292,10 +328,13 @@ mod native {
                 self.meal_blocked.lock().unwrap_or_else(|e|e.into_inner()).take();
                 return "Mira: Voltei a permitir refeições futuras com o estoque atual; não repetirei a operação antiga.".into();
             }
+            if request==PackRequest::IronRepair{
+                return "Mira: O autorreparo com ferro é iniciado pelo estado ativo do corpo.".into();
+            }
             if request==PackRequest::Status{
-                let(mut oak,mut cobble,mut logs,mut sticks,mut tables,mut other)=(0u32,0u32,0u32,0u32,0u32,0u32);
-                for (r,n) in before.values(){match material(host,r){Some(Material::Oak)=>oak+=*n,Some(Material::Cobble)=>cobble+=*n,None if is_log(host,r)=>logs+=*n,None if item_is(host,r,CraftProduct::Sticks.output_id())=>sticks+=*n,None if item_is(host,r,CraftProduct::Table.output_id())=>tables+=*n,None=>other+=*n}}
-                return format!("Mira: Mochila: {}/36 espaços ocupados; {oak} tábuas de carvalho, {cobble} pedregulhos, {logs} troncos de carvalho, {sticks} gravetos, {tables} bancadas de trabalho e {other} outros itens. A mão secundária é separada.",before.len());
+                let(mut oak,mut cobble,mut logs,mut sticks,mut tables,mut iron,mut other)=(0u32,0u32,0u32,0u32,0u32,0u32,0u32);
+                for (r,n) in before.values(){match material(host,r){Some(Material::Oak)=>oak+=*n,Some(Material::Cobble)=>cobble+=*n,None if is_log(host,r)=>logs+=*n,None if item_is(host,r,CraftProduct::Sticks.output_id())=>sticks+=*n,None if item_is(host,r,CraftProduct::Table.output_id())=>tables+=*n,None if item_is(host,r,"minecraft:iron_ingot")=>iron+=*n,None=>other+=*n}}
+                return format!("Mira: Mochila: {}/36 espaços ocupados; {oak} tábuas de carvalho, {cobble} pedregulhos, {logs} troncos de carvalho, {sticks} gravetos, {tables} bancadas de trabalho, {iron} barras de ferro e {other} outros itens. A mão secundária é separada.",before.len());
             }
             let Some(level)=e.level(host).filter(|l|l.in_place(host))else{return "Mira: Mundo indisponível.".into();};
             let Some(tick)=level.game_time(host)else{return "Mira: Tempo do mundo indisponível.".into();};
@@ -344,7 +383,7 @@ mod native {
                     let Some((after,changes))=withdraw(&before,&res,n)else{return "Mira: Não tenho essa quantidade compatível na mochila.".into();};
                     (false,res,n,total,after,changes,format!("Mira: Retirei {n} blocos; agora tenho {total} na mão."))
                 }
-                PackRequest::Status|PackRequest::ResumeMeals|PackRequest::Deliver(_,_)|PackRequest::ReceiveLogs(_)|PackRequest::ReceiveMaterial(_,_)|PackRequest::ReceiveFood(_,_)|PackRequest::CraftPlanks(_)|PackRequest::CraftOther(_,_)|PackRequest::DeliverCrafted(_,_)|PackRequest::Equip(_)|PackRequest::StowTool|PackRequest::PrepareMining|PackRequest::PrepareKit=>unreachable!(),
+                PackRequest::Status|PackRequest::ResumeMeals|PackRequest::IronRepair|PackRequest::Deliver(_,_)|PackRequest::ReceiveLogs(_)|PackRequest::ReceiveMaterial(_,_)|PackRequest::ReceiveFood(_,_)|PackRequest::ReceiveIron(_)|PackRequest::CraftPlanks(_)|PackRequest::CraftOther(_,_)|PackRequest::DeliverCrafted(_,_)|PackRequest::Equip(_)|PackRequest::StowTool|PackRequest::PrepareMining|PackRequest::PrepareKit=>unreachable!(),
             };
             let result=host.transaction(|host,tx|->Result<(),()>{
                 if !authorized(host,p,e)||e.uuid(host)!=Some(uuid)||e.level(host)!=Some(level)
@@ -914,6 +953,8 @@ impl Inventory{
     pub fn exert(&self,_:&mut dyn ServerHost,_:EntityRef,_:bool,_:bool){}
     pub fn auto_meal(&self,_:&mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:u64)->Option<crate::metabolism::Meal>{None}
     pub fn recover(&self,_:&mut dyn ServerHost,_:EntityRef)->bool{false}
+    pub fn has_plain_iron(&self,_:&mut dyn ServerHost,_:EntityRef)->bool{false}
+    pub fn iron_repair(&self,_:&mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:u64)->Result<(),&'static str>{Err("autorreparo indisponível neste SDK legado.")}
     pub fn storage_request(&self,_:&mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:crate::storage_contract::Request,_:Option<&crate::storage::Anchor>,_:u64)->String{"Mira: Recipientes indisponíveis neste SDK legado.".into()}
     pub fn request(&self,_:&mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:PackRequest,_:Option<&StockOffer>,_:u64)->String{
         "Mira: Inventário persistente indisponível neste SDK legado.".into()

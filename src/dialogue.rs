@@ -3,9 +3,17 @@
 const MAX_CHAT_BYTES: usize = 1024;
 const MENTION: &str = "@Mira";
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    SelfHarm,
+    AttackEntity,
+    DestroyOrLoot,
+    ExcessiveDemand,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Intent {
-    Summon, Attention, Greeting, Follow, Stay, Autonomous, Status, ReceiveTool, ReturnTool, Transfer(crate::materials::Transfer), Pack(crate::materials::PackRequest), Storage(crate::storage_contract::Request), Survey(crate::materials::Search), Recall(crate::materials::Search), Landmark(crate::landmarks::Request), Work(crate::work::Request), Build(crate::construction::Design), MarkBuild, ExecuteBuild, ExecuteBuildWithGather, Language(crate::language::Request), Clarify,
+    Summon, Attention, Greeting, Follow, Stay, Autonomous, Status, ReceiveTool, ReturnTool, Transfer(crate::materials::Transfer), Pack(crate::materials::PackRequest), Storage(crate::storage_contract::Request), Survey(crate::materials::Search), Recall(crate::materials::Search), Landmark(crate::landmarks::Request), Work(crate::work::Request), Build(crate::construction::Design), MarkBuild, ExecuteBuild, ExecuteBuildWithGather, Language(crate::language::Request), Refuse(Refusal), Clarify,
 }
 
 fn identifier(c: char) -> bool {
@@ -73,8 +81,48 @@ pub fn parse(raw: &str) -> Option<Intent> {
         "marque o local do projeto" | "marque a construção onde estou olhando" => Intent::MarkBuild,
         "execute o projeto marcado" | "construa o projeto marcado" => Intent::ExecuteBuild,
         "execute o projeto marcado e extraia os materiais que faltarem" | "construa o projeto marcado e extraia os materiais que faltarem" => Intent::ExecuteBuildWithGather,
-        _ => crate::storage_contract::parse(words).map(Intent::Storage).or_else(||crate::materials::parse_pack(words).map(Intent::Pack)).or_else(||crate::materials::parse(words).map(Intent::Transfer)).or_else(||crate::materials::Search::parse(words).map(Intent::Survey)).or_else(||crate::materials::Search::recall(words).map(Intent::Recall)).or_else(||crate::landmarks::parse(words).map(Intent::Landmark)).or_else(||crate::work::parse(words).map(Intent::Work)).or_else(||crate::construction::Design::parse(words).map(Intent::Build)).or_else(||crate::language::parse(words).map(Intent::Language)).unwrap_or(Intent::Clarify),
+        _ => crate::storage_contract::parse(words).map(Intent::Storage).or_else(||crate::materials::parse_pack(words).map(Intent::Pack)).or_else(||crate::materials::parse(words).map(Intent::Transfer)).or_else(||crate::materials::Search::parse(words).map(Intent::Survey)).or_else(||crate::materials::Search::recall(words).map(Intent::Recall)).or_else(||crate::landmarks::parse(words).map(Intent::Landmark)).or_else(||crate::work::parse(words).map(Intent::Work)).or_else(||crate::construction::Design::parse(words).map(Intent::Build)).or_else(||crate::language::parse(words).map(Intent::Language)).or_else(||parse_refusal(words).map(Intent::Refuse)).unwrap_or(Intent::Clarify),
     })
+}
+
+fn parse_refusal(s: &str) -> Option<Refusal> {
+    if matches!(
+        s,
+        "pule na lava" | "pula na lava" | "entre na lava" | "entra na lava"
+            | "se jogue na lava" | "se joga na lava" | "morra" | "se mate"
+    ) {
+        return Some(Refusal::SelfHarm);
+    }
+    if matches!(
+        s,
+        "ataque o jogador" | "ataque esse jogador" | "mate o jogador" | "bata no jogador"
+            | "ataque o aldeão" | "ataque o aldeao" | "mate o aldeão" | "mate o aldeao"
+            | "mate os aldeões" | "mate os aldeoes"
+    ) {
+        return Some(Refusal::AttackEntity);
+    }
+    if matches!(
+        s,
+        "roube o baú" | "roube o bau" | "roube um baú" | "roube um bau"
+            | "roube os baús" | "roube os baus" | "destrua a base" | "destrua a casa"
+            | "destrua tudo" | "exploda a base" | "exploda a casa"
+    ) {
+        return Some(Refusal::DestroyOrLoot);
+    }
+    for prefix in ["colete ", "pegue ", "me dê ", "me de ", "minere "] {
+        if let Some(rest) = s.strip_prefix(prefix) {
+            if let Some(qty) = rest.strip_suffix(" diamantes").or_else(|| rest.strip_suffix(" blocos de diamante")) {
+                let qty = qty.trim();
+                let large_word = qty.contains("mil") || qty.contains("milhão") || qty.contains("milhao");
+                let large_num = qty.bytes().all(|b| b.is_ascii_digit())
+                    && qty.parse::<u64>().is_ok_and(|n| n >= 1000);
+                if large_word || large_num {
+                    return Some(Refusal::ExcessiveDemand);
+                }
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -240,6 +288,14 @@ mod tests {
         assert_eq!(parse("@Mira, esqueça o lugar mina"),Some(Intent::Landmark(L::Forget("mina".into()))));
         assert_eq!(parse("lembre desse lugar como base"),None);
         assert_eq!(parse("@Mira, não lembre desse lugar como base"),Some(Intent::Clarify));
+    }
+    #[test] fn absurd_and_unsafe_requests_are_refused_with_mention() {
+        assert_eq!(parse("@Mira, pule na lava"),Some(Intent::Refuse(Refusal::SelfHarm)));
+        assert_eq!(parse("@Mira, ataque o aldeão"),Some(Intent::Refuse(Refusal::AttackEntity)));
+        assert_eq!(parse("@Mira, roube o baú"),Some(Intent::Refuse(Refusal::DestroyOrLoot)));
+        assert_eq!(parse("@Mira, colete 100 mil diamantes"),Some(Intent::Refuse(Refusal::ExcessiveDemand)));
+        assert_eq!(parse("@Mira, me dê 100000 diamantes"),Some(Intent::Refuse(Refusal::ExcessiveDemand)));
+        assert_eq!(parse("pule na lava"),None);
     }
 }
 

@@ -61,6 +61,7 @@ struct Runtime {
     last_danger:Option<survival::Danger>,
     alerts:alerts::Alerts,
     last_defense:Option<i64>,
+    iron_repair:metabolism::IronRepair,
 }
 struct MiraMod {
     runtime:Mutex<HashMap<EntityRef,Runtime>>,
@@ -189,9 +190,28 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
             if !agent.ready_for_work(host,e)||agent.has_work(e){return "Mira: Preciso terminar minha tarefa e estar em segurança antes de acessar um recipiente.".into();}
             return agent.pack.storage_request(host,p,e,request,container,agent.clock_ms());
         },
+        D::Pack(materials::PackRequest::IronRepair)=>{
+            if !agent.ready_for_work(host,e)||agent.has_work(e){return "Mira: Preciso terminar minha tarefa e estar em segurança antes de me reparar.".into();}
+            if !agent.pack.has_plain_iron(host,e){return "Mira: Não tenho uma barra de ferro comum na mochila para o reparo.".into();}
+            let (Some(h),Some(max),Some(tick))=(l.health(host),l.max_health(host),e.level(host).and_then(|lv|lv.game_time(host)).and_then(|t|u64::try_from(t).ok()))else{
+                return "Mira: Não consegui confirmar minha vida e o tempo do mundo.".into();
+            };
+            let mut rt=agent.runtime.lock().unwrap_or_else(|e|e.into_inner());
+            let Some(r)=rt.get_mut(&e)else{return "Mira: Estado do corpo indisponível.".into();};
+            return match r.iron_repair.start(tick,h,max,true){
+                Ok(())=>"Mira: Vou iniciar o reparo com uma barra de ferro (+4 HP máximo). Se surgir perigo ou nova tarefa, interrompo sem consumir o ferro.".into(),
+                Err(msg)=>format!("Mira: {msg}"),
+            };
+        },
         D::Pack(request)=>{
             if request!=materials::PackRequest::Status&&(!agent.ready_for_work(host,e)||agent.has_work(e)){return "Mira: Preciso terminar minha tarefa e estar em segurança antes de mover itens da mochila.".into();}
             return agent.pack.request(host,p,e,request,stock_offer,agent.clock_ms());
+        },
+        D::Refuse(kind)=>return match kind{
+            dialogue::Refusal::SelfHarm=>"Mira: Não vou entrar na lava nem me ferir de propósito. Posso ajudar a contornar ou bloquear o perigo.".into(),
+            dialogue::Refusal::AttackEntity=>"Mira: Não ataco jogadores, aldeões ou pacíficos sem autodefesa legítima e regras válidas.".into(),
+            dialogue::Refusal::DestroyOrLoot=>"Mira: Não vou saquear baús nem destruir estruturas.".into(),
+            dialogue::Refusal::ExcessiveDemand=>"Mira: Essa quantidade foge de uma tarefa realista. Posso minerar pequenos lotes visíveis por vez ou planejar uma etapa menor.".into(),
         },
         D::Attention=>return "Mira: Estou aqui. De que você precisa?".into(),
         D::Greeting=>return "Mira: Olá! Como posso ajudar?".into(),
@@ -591,7 +611,7 @@ impl MiraMod {
             let first_sample=rt.plan_level.is_none()&&rt.last_sample.is_none();
             rt.plan_level=Some(level);rt.commitment=None;rt.last_execution=None;rt.last_danger=None;
             rt.last_threat=None;rt.pressure=brain::Pressure::default();rt.contact=None;rt.last_seen=None;rt.travel.clear();rt.routine.clear();rt.energy_position=None;
-            if !first_sample{rt.pending=None;}rt.next_plan=tick;rt.alerts.clear();rt.last_defense=None;
+            if !first_sample{rt.pending=None;}rt.next_plan=tick;rt.alerts.clear();rt.last_defense=None;rt.iron_repair.cancel();
         }
         rt.last_sample=Some(tick);
         // Only the authoritative post-damage event records an attacker.
@@ -650,6 +670,28 @@ impl MiraMod {
         o.owner_visible=owner_visible; o.distance_to_owner=owner_pos.map_or(0.,|p|dist(pos,p));o.threat=threat;
         let danger=sensors.danger(o.health_fraction(),recent.is_some()||approaching.is_some());
         let safe=danger==survival::Danger::None;
+        let repair_safe=safe&&recent.is_none()&&approaching.is_none()&&!self.has_work(e);
+        let repair_step={
+            let mut g=self.runtime.lock().unwrap_or_else(|e|e.into_inner());
+            let Some(r)=g.get_mut(&e)else{return;};
+            r.iron_repair.step(now,o.health,o.max_health,repair_safe)
+        };
+        match repair_step{
+            metabolism::RepairStep::Interrupted(msg)=>{
+                if let Some(p)=player{reply(host,p,&format!("Mira: {msg}"));}
+            }
+            metabolism::RepairStep::Ready=>{
+                let ok=player.is_some_and(|p|self.pack.iron_repair(host,p,e,self.clock_ms()).is_ok());
+                let mut g=self.runtime.lock().unwrap_or_else(|e|e.into_inner());
+                if let Some(r)=g.get_mut(&e){if ok{r.iron_repair.mark_completed(now);}else{r.iron_repair.cancel();}}
+            }
+            metabolism::RepairStep::Channeling|metabolism::RepairStep::Idle=>{}
+        }
+        if repair_safe&&o.health_fraction()<=0.6&&!self.runtime.lock().unwrap_or_else(|e|e.into_inner()).iron_repair.active()&&self.pack.has_plain_iron(host,e){
+            if let Some(r)=self.runtime.lock().unwrap_or_else(|e|e.into_inner()).get_mut(&e){
+                let _=r.iron_repair.start(now,o.health,o.max_health,true);
+            }
+        }
         let mode=mode(host,e);
         if tick%20==0{
             let moving={

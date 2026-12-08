@@ -22,7 +22,7 @@ impl Transfer {
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PackRequest { Status, ResumeMeals, Store, Take(Material,u32), Deliver(Material,u32), ReceiveLogs(u32), ReceiveMaterial(Material,u32), ReceiveFood(crate::storage_contract::Kind,u32), CraftPlanks(u32), CraftOther(CraftProduct,u32), DeliverCrafted(CraftProduct,u32), Equip(CraftProduct), StowTool, PrepareMining, PrepareKit }
+pub enum PackRequest { Status, ResumeMeals, IronRepair, Store, Take(Material,u32), Deliver(Material,u32), ReceiveLogs(u32), ReceiveMaterial(Material,u32), ReceiveFood(crate::storage_contract::Kind,u32), ReceiveIron(u32), CraftPlanks(u32), CraftOther(CraftProduct,u32), DeliverCrafted(CraftProduct,u32), Equip(CraftProduct), StowTool, PrepareMining, PrepareKit }
 
 impl PackRequest {
     /// Explicit offers bind to the selected real source stack at chat receipt.
@@ -31,6 +31,7 @@ impl PackRequest {
             Self::ReceiveLogs(n)=>Some(("minecraft:oak_log",n)),
             Self::ReceiveMaterial(kind,n)=>Some((kind_id(kind),n)),
             Self::ReceiveFood(kind,n) if matches!(kind,crate::storage_contract::Kind::Bread|crate::storage_contract::Kind::CookedBeef)=>Some((kind.id(),n)),
+            Self::ReceiveIron(n)=>Some(("minecraft:iron_ingot",n)),
             _=>None
         }
     }
@@ -84,6 +85,7 @@ pub fn parse_pack(s:&str)->Option<PackRequest>{
     match s{
         "o que você tem na mochila"|"como está seu inventário"|"mostre seu inventário"=>return Some(PackRequest::Status),
         "retome sua alimentação"|"retome sua alimentacao"=>return Some(PackRequest::ResumeMeals),
+        "repare-se com ferro"|"use uma barra de ferro para se reparar"|"faça autorreparo com ferro"|"faca autorreparo com ferro"=>return Some(PackRequest::IronRepair),
         "guarde os materiais na mochila"|"guarde os materiais da sua mão"=>return Some(PackRequest::Store),
         "guarde sua ferramenta na mochila"|"guarde a ferramenta na mochila"=>return Some(PackRequest::StowTool),
         "prepare uma picareta para minerar"|"se prepare para minerar"|"prepare-se para minerar"|"prepare uma picareta"=>return Some(PackRequest::PrepareMining),
@@ -97,6 +99,10 @@ pub fn parse_pack(s:&str)->Option<PackRequest>{
     }
     if let Some(rest)=s.strip_prefix("receba ").and_then(|s|s.strip_suffix(" da minha mão na mochila")){
         for (i,_) in rest.match_indices(' '){
+            if matches!(&rest[i+1..],"barra de ferro"|"barras de ferro"){
+                let n=crate::language::number(&rest[..i])?;
+                return (1..=64).contains(&n).then_some(PackRequest::ReceiveIron(n));
+            }
             let food=match &rest[i+1..]{"pão"|"pães"=>crate::storage_contract::Kind::Bread,"filé assado"|"filés assados"|"carne assada"=>crate::storage_contract::Kind::CookedBeef,_=>continue};
             let n=crate::language::number(&rest[..i])?;
             return (1..=64).contains(&n).then_some(PackRequest::ReceiveFood(food,n));
@@ -214,6 +220,9 @@ mod tests {
     #[test]fn direct_stock_offers_require_explicit_destination(){
         assert_eq!(parse_pack("receba sessenta e quatro tábuas de carvalho da minha mão na mochila"),Some(PackRequest::ReceiveMaterial(Material::Oak,64)));
         assert_eq!(parse_pack("receba quinze pedregulhos da minha mão na mochila").and_then(PackRequest::receive_spec),Some(("minecraft:cobblestone",15)));
+        assert_eq!(parse_pack("receba duas barras de ferro da minha mão na mochila"),Some(PackRequest::ReceiveIron(2)));
+        assert_eq!(PackRequest::ReceiveIron(2).receive_spec(),Some(("minecraft:iron_ingot",2)));
+        assert_eq!(parse_pack("repare-se com ferro"),Some(PackRequest::IronRepair));
         assert_eq!(PackRequest::ReceiveLogs(8).receive_spec(),Some(("minecraft:oak_log",8)));
         assert_eq!(PackRequest::Status.receive_spec(),None);
         for s in ["receba 15 pedregulhos da minha mão","receba 15 pedregulhos do baú na mochila","receba 65 pedregulhos da minha mão na mochila","não receba 15 pedregulhos da minha mão na mochila"]{assert_eq!(parse_pack(s),None);}
