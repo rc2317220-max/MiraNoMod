@@ -72,10 +72,10 @@ impl ClientVoice{
             let (job,pcm)=state.ready.take().unwrap();drop(state);
             if !scope_valid(host,job.scope){return;}
             let spec=StreamSpec::new(SoundSource::Voice,1,pcm.rate()).with_placement(StreamPlacement::Entity(job.scope.1)).with_range(16.);
-            if let Ok(handle)=host.open_audio_stream(&spec,Box::new(Source(voice::Clip::new(pcm)))){
+            match host.open_audio_stream(&spec,Box::new(Source(voice::Clip::new(pcm)))){Ok(handle)=>{
                 let mut state=self.state.lock().unwrap_or_else(|e|e.into_inner());
                 if state.queue.live(&job,state.now())&&state.level==Some(job.scope.0){state.playing=Some(Playing{handle,scope:job.scope,tone:job.speech.tone});}
-            }
+            },Err(reason)=>eprintln!("[mira voice] mixer refused: {reason}")}
             return;
         }
         if state.worker.as_ref().is_some_and(Worker::failed){state.worker=None;state.backend_failed=true;eprintln!("[mira voice] worker disconnected");}

@@ -76,7 +76,7 @@ impl<K> Queue<K>{
     }
     pub fn higher_than(&mut self,tone:Tone,now:u64)->bool{self.purge(now);self.jobs.iter().any(|j|j.speech.tone>tone)}
 }
-#[derive(Debug)]
+#[derive(Clone,Debug)]
 pub struct Pcm{rate:u32,samples:Vec<i16>}
 impl Pcm{
     pub fn rate(&self)->u32{self.rate}
@@ -116,15 +116,21 @@ pub struct Clip(std::vec::IntoIter<i16>);
 impl Clip{pub fn new(p:Pcm)->Self{Self(p.samples.into_iter())}pub fn read(&mut self,out:&mut [i16])->usize{let mut n=0;for (o,s) in out.iter_mut().zip(self.0.by_ref()){*o=s;n+=1;}n}}
 /// Bound each neural inference request, without splitting UTF-8 words.
 pub fn split_speech(text:&str)->Result<Vec<String>,&'static str>{
-    let mut parts=Vec::new();let mut part=String::new();
     let normalized=normalize(text);
+    let mut parts=Vec::new();let mut words:Vec<&str>=Vec::new();let mut len=0;
     for word in normalized.split_whitespace(){
         if word.len()>96{return Err("voice word too long");}
-        if !part.is_empty()&&part.len()+1+word.len()>96{parts.push(std::mem::take(&mut part));}
-        if !part.is_empty(){part.push(' ');}
-        part.push_str(word);
+        while !words.is_empty()&&len+1+word.len()>96{
+            // Favor the latest clause ending, but avoid tiny fragments.
+            let cut=words.iter().enumerate().rev().find(|(i,w)|*i+1>=words.len().div_ceil(2)&&w.chars().last().is_some_and(|c|matches!(c,'.'|'!'|'?'|';'|','|':'))).map(|(i,_)|i+1).unwrap_or(words.len());
+            parts.push(words.drain(..cut).collect::<Vec<_>>().join(" "));
+            len=words.iter().map(|w|w.len()).sum::<usize>()+words.len().saturating_sub(1);
+            if parts.len()>12{return Err("voice text too long");}
+        }
+        if !words.is_empty(){len+=1;}
+        len+=word.len();words.push(word);
     }
-    if !part.is_empty(){parts.push(part);}
+    if !words.is_empty(){parts.push(words.join(" "));}
     if parts.is_empty()||parts.len()>12{return Err("voice text too long");}
     Ok(parts)
 }
@@ -137,6 +143,7 @@ pub fn split_speech(text:&str)->Result<Vec<String>,&'static str>{
 }
 pub trait Synth:Send+'static{
     fn synthesize(&mut self,s:&Speech)->Result<Pcm,&'static str>;
+    fn on_idle(&mut self){}
     fn synthesize_cancellable(&mut self,s:&Speech,cancel:&AtomicBool)->Result<Pcm,&'static str>{
         if cancel.load(Ordering::Relaxed){return Err("voice cancelled");}
         self.synthesize(s)
@@ -153,7 +160,15 @@ impl<K:Send+'static> Worker<K>{
     pub fn new(mut backend:impl Synth)->std::io::Result<Self>{
         let (tx,work)=mpsc::sync_channel::<(Job<K>,Arc<AtomicBool>)>(1);
         let (done,rx)=mpsc::sync_channel(1);
-        thread::Builder::new().name("mira-tts".into()).spawn(move||while let Ok((job,cancel))=work.recv(){
+        thread::Builder::new().name("mira-tts".into()).spawn(move||loop{
+            let (job,cancel)=match work.recv_timeout(std::time::Duration::from_secs(60)){
+                Ok(job)=>job,
+                Err(mpsc::RecvTimeoutError::Timeout)=>{
+                    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(||backend.on_idle())).is_err(){break;}
+                    continue;
+                },
+                Err(mpsc::RecvTimeoutError::Disconnected)=>break,
+            };
             let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||backend.synthesize_cancellable(&job.speech,&cancel)));
             let panicked=result.is_err();
             let result=result.unwrap_or(Err("backend panic"));
