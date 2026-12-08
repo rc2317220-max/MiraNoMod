@@ -1,6 +1,8 @@
 //! Offline voice boundary. Validated envelopes, bounded queue, isolated synthesis
 //! and owned mono PCM. No world access, remote service, raw chat or mixer locks.
 use std::{collections::VecDeque,sync::mpsc,thread};
+#[path="voice_text.rs"] mod voice_text;
+pub use voice_text::normalize;
 pub const MAX_TEXT:usize=512;
 pub const MAX_SECONDS:u32=20;
 pub const MAX_BYTES:usize=48_000*MAX_SECONDS as usize*2;
@@ -113,7 +115,8 @@ impl Clip{pub fn new(p:Pcm)->Self{Self(p.samples.into_iter())}pub fn read(&mut s
 /// Bound each neural inference request, without splitting UTF-8 words.
 pub fn split_speech(text:&str)->Result<Vec<String>,&'static str>{
     let mut parts=Vec::new();let mut part=String::new();
-    for word in text.split_whitespace(){
+    let normalized=normalize(text);
+    for word in normalized.split_whitespace(){
         if word.len()>96{return Err("voice word too long");}
         if !part.is_empty()&&part.len()+1+word.len()>96{parts.push(std::mem::take(&mut part));}
         if !part.is_empty(){part.push(' ');}
