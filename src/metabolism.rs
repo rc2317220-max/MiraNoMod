@@ -23,6 +23,44 @@ impl Energy{
         (self.0>=MEAL_AT+RECOVERY_COST).then(||Self(self.0-RECOVERY_COST))
     }
 }
+/// Iron repair is a timed, interruptible preparation, not a world mutation.
+/// Consumption and native heal are performed by the inventory adapter.
+pub const IRON_REPAIR_HP:f32=4.;
+pub const IRON_REPAIR_TICKS:u64=60;
+pub const IRON_REPAIR_COOLDOWN:u64=200;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RepairStep { Idle, Channeling, Ready, Interrupted(&'static str) }
+#[derive(Default, Debug)]
+pub struct IronRepair { started:Option<(u64,u64)>, last_attempt:Option<u64> }
+impl IronRepair {
+    pub fn eligible(h:f32,max:f32)->bool {
+        h.is_finite()&&max.is_finite()&&h>0.&&max>0.&&max-h>=1.
+    }
+    pub fn active(&self)->bool {self.started.is_some()}
+    pub fn cancel(&mut self){self.started=None;}
+    pub fn start(&mut self,now:u64,h:f32,max:f32,safe:bool)->Result<(),&'static str>{
+        if self.active(){return Err("Já estou preparando o reparo.");}
+        if !safe||!Self::eligible(h,max){return Err("Não preciso de reparo ou não estou em segurança.");}
+        if self.last_attempt.is_some_and(|t|now.checked_sub(t).is_none_or(|age|age<IRON_REPAIR_COOLDOWN)){
+            return Err("Preciso aguardar o intervalo de reparo.");
+        }
+        self.started=Some((now,now));Ok(())
+    }
+    pub fn step(&mut self,now:u64,h:f32,max:f32,safe:bool)->RepairStep{
+        let Some((start,last))=self.started else{return RepairStep::Idle;};
+        // The host samples every five ticks. Do not credit time during unload,
+        // a rewind, or a gap in observation as continuous safe channeling.
+        if !safe||!Self::eligible(h,max)||now.checked_sub(last).is_none_or(|gap|gap>10){
+            self.cancel();return RepairStep::Interrupted("Interrompi o reparo; não consumi ferro nesta preparação.");
+        }
+        if now.checked_sub(start).is_some_and(|age|age>=IRON_REPAIR_TICKS){
+            self.started=None;self.last_attempt=Some(now);return RepairStep::Ready;
+        }
+        self.started=Some((start,now));RepairStep::Channeling
+    }
+    pub fn mark_completed(&mut self,now:u64){self.started=None;self.last_attempt=Some(now);}
+}
+
 /// Food items Mira can receive and consume for her own physiology.
 /// Values are proportional to real vanilla hunger points * 1 000 to keep the
 /// 0–20 000 energy scale consistent without matching vanilla saturation exactly.
@@ -125,6 +163,26 @@ impl Meal{
 
 #[cfg(test)]mod tests{
  use super::*;
+ #[test]fn iron_repair_requires_continuous_safe_time(){
+     let mut r=IronRepair::default();assert_eq!(r.start(0,10.,20.,true),Ok(()));
+     for t in (5..60).step_by(5){assert_eq!(r.step(t,10.,20.,true),RepairStep::Channeling);}
+     assert_eq!(r.step(60,10.,20.,true),RepairStep::Ready);
+     assert_eq!(r.step(65,10.,20.,true),RepairStep::Idle);
+     assert!(r.start(259,10.,20.,true).is_err());
+     assert!(r.start(260,10.,20.,true).is_ok());
+ }
+ #[test]fn iron_repair_interrupted_by_gap_danger_or_full_health(){
+     for (tick,h,safe) in [(11,10.,true),(5,10.,false),(5,20.,true)]{
+         let mut r=IronRepair::default();r.start(0,10.,20.,true).unwrap();
+         assert!(matches!(r.step(tick,h,20.,safe),RepairStep::Interrupted(_)));
+         assert!(!r.active());
+     }
+ }
+ #[test]fn iron_repair_rejects_invalid_health_and_rewind(){
+     assert!(!IronRepair::eligible(f32::NAN,20.));assert!(!IronRepair::eligible(0.,20.));
+     let mut r=IronRepair::default();r.start(10,10.,20.,true).unwrap();
+     assert!(matches!(r.step(9,10.,20.,true),RepairStep::Interrupted(_)));
+ }
  #[test]fn no_free_food(){assert_eq!(Energy::default().eat(Meal::Bread),None);assert_eq!(Energy::new(12000).unwrap().eat(Meal::Steak).unwrap().units(),MAX);}
  #[test]fn bounded_loaded_tick_cost(){let e=Energy::default();assert_eq!(e.drain(u32::MAX,true,true).units(),MAX-80);assert_eq!(Energy::new(1).unwrap().drain(20,false,false).units(),0);}
  #[test]fn energy_gates_regeneration(){assert_eq!(Energy::new(12799).unwrap().recovery(),None);assert_eq!(Energy::new(12800).unwrap().recovery().unwrap().units(),12000);}

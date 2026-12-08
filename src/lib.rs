@@ -201,7 +201,7 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
             let mut rt=agent.runtime.lock().unwrap_or_else(|e|e.into_inner());
             let Some(r)=rt.get_mut(&e)else{return "Mira: Estado do corpo indisponível.".into();};
             return match r.iron_repair.start(tick,h,max,true){
-                Ok(())=>"Mira: Vou iniciar o reparo com uma barra de ferro (+4 HP máximo). Se surgir perigo ou nova tarefa, interrompo sem consumir o ferro.".into(),
+                Ok(())=>"Mira: Vou iniciar o reparo com uma barra de ferro (até 4 HP restaurados). Se surgir perigo ou nova tarefa, interrompo sem consumir o ferro.".into(),
                 Err(msg)=>format!("Mira: {msg}"),
             };
         },
@@ -673,7 +673,7 @@ impl MiraMod {
         o.owner_visible=owner_visible; o.distance_to_owner=owner_pos.map_or(0.,|p|dist(pos,p));o.threat=threat;
         let danger=sensors.danger(o.health_fraction(),recent.is_some()||approaching.is_some());
         let safe=danger==survival::Danger::None;
-        let repair_safe=safe&&recent.is_none()&&approaching.is_none()&&!self.has_work(e);
+        let repair_safe=safe&&recent.is_none()&&approaching.is_none()&&player.is_some()&&!self.has_work(e);
         let repair_step={
             let mut g=self.runtime.lock().unwrap_or_else(|e|e.into_inner());
             let Some(r)=g.get_mut(&e)else{return;};
@@ -690,7 +690,8 @@ impl MiraMod {
             }
             metabolism::RepairStep::Channeling|metabolism::RepairStep::Idle=>{}
         }
-        if repair_safe&&o.health_fraction()<=0.6&&!self.runtime.lock().unwrap_or_else(|e|e.into_inner()).iron_repair.active()&&self.pack.has_plain_iron(host,e){
+        let repair_inactive=self.runtime.lock().unwrap_or_else(|e|e.into_inner()).get(&e).is_some_and(|r|!r.iron_repair.active());
+        if repair_safe&&o.health_fraction()<=0.6&&repair_inactive&&self.pack.has_plain_iron(host,e){
             if let Some(r)=self.runtime.lock().unwrap_or_else(|e|e.into_inner()).get_mut(&e){
                 let _=r.iron_repair.start(now,o.health,o.max_health,true);
             }

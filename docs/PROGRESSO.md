@@ -285,3 +285,7 @@ Baú simples/barril: inspeção, transferência real com journal e recibo bilate
 - Gera distribuição de água e cultivo em terreno arbitrário, inclusive buracos e terraços quando fornecidos ao núcleo, compara ganho líquido de plantas por fonte e identifica áreas sem irrigação e iluminação insuficiente/desconhecida. Não usa um esquema fixo 9x9.
 - Candidato de consulta no chat para trigo/cenoura/batata/beterraba, com levantamento até 49 células locais visíveis e duas fontes hipotéticas. Não coloca água, planta ou colhe.
 - 4 testes escritos, nenhum executado nesta rodada. Próximo item: levantamento persistente por exploração, módulos físicos de água, arado, plantio, coleta e validação de crescimento, incluindo regras/permissões e armazenamento.
+
+## Correção de regressão da base — BODY-04
+- A revisão 4213f9a referenciava IronRepair/RepairStep/IRON_REPAIR_HP em lib/pack, mas o módulo metabolism publicado não continha as definições. Restaurado o contrato puro com 60 ticks, cooldown de 200, interrupção por perigo, saúde cheia, rewind ou lacuna de observação; emissão Ready única por tentativa. Corrigido acesso a campo de HashMap em lib (consulta pelo corpo); reparo automático só com proprietário disponível, mensagem distingue cura de aumento de HP máximo.
+- 3 testes novos escritos; sem compilação. O adaptador de débito/curagem nativa ainda exige verificação explícita de resultado da cura, restituição quando recusada e testes de recibo, sem promover BODY-04.
