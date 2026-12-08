@@ -1,0 +1,17 @@
+Mira offline voice research session, host evidence only
+Target: Preview 8 / ARM64 (not compiled in this environment).
+Python unit tests executed from exact Git blobs:
+  50236760350b4d3d6f68be023cc18c314e79a048 tools/prepare_voice.py
+  ddff65ef03e91f1564a7014c05c4fe01a2ac3480 tools/test_prepare_voice.py
+  test_hash_and_cap ... ok
+  test_install_and_failure_preserve_existing ... ok
+  Ran 2 tests in 0.008s; OK
+  Fixtures synthetic; no claim that the neural weights were loaded.
+eSpeak baseline, executable /usr/bin/espeak 1.48.15; pt-br+f3 -s 155 -p 50 --stdout --stdin:
+  1: 13.3 ms; 22050 Hz; 3.471 s; peak 22147
+  2: 9.0 ms; 22050 Hz; 3.176 s; peak 21957
+  3: 9.7 ms; 22050 Hz; 4.675 s; peak 22597
+  4: 10.3 ms; 22050 Hz; 5.180 s; peak 23425
+  5: 15.1 ms; 22050 Hz; 3.590 s; peak 21467
+  Measured subprocess wall time on Linux, not game, not A55, not neural.
+Network download of pf_dora.pt attempted and failed. No rustc/cargo found on PATH or searched local toolchain directories; no SDK/ARM64 compilation, no Actions run by assistant. All new Rust tests unexecuted. No neural WAV or successful audio playback asserted.
