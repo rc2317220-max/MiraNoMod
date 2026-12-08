@@ -78,6 +78,51 @@ Próximo item concreto: F00 — localizar e completar arquivos R08 faltantes, co
 ## R05 — coleta candidata e integração da árvore Rust
 - Consolidada a árvore Rust local, inclusive R02/R04 experimentais, com os hashes dos 19 arquivos de src; preservados os docs normativos e o pin Preview 8. Recursos R08 continuam no pacote local completo, importação binária remota pendente.
 - work.rs: tarefa com estado, prazo, autorização, replanejamento, BFS limitado e recibo; Dig puro sem ação de quebra.
+
+## Cobertura de testes puros (2026-12-08) — expansão de casos de borda
+- Adicionados ~200 novos testes unitários puros em 21 módulos src/, totalizando ~450+ testes abrangendo:
+  - dialogue.rs: menção @mira minúscula para despertar, pedidos de mineração com contagem, armazenamento com container
+  - work.rs: supply com logs ausentes, budget excedendo limite, sem permissão, job step requer autorização/segurança, receipt apenas de estado issued, alternatives limite, next_step altura
+  - materials.rs: search parse/recall rejeita negação
+  - language.rs: fit preserva material/forma, budget inválido, number rejeita valores grandes, dimensions/draft rejeita inválidos, context batch valida todas cláusulas
+  - navigation.rs: navigator bloqueia células rejeitadas, orçamento horizontal, visit rastreia células únicas
+  - spatial.rs: nearest retorna None para kind desconhecido, observe rejeita dimensão/coords inválidas, reconcile_clock remove entradas futuras
+  - perception.rs: walk_cell/walk_edge rejeitam casos não-ar/vertical gap
+  - routine.rs: prefere células não visitadas, raio Manhattan
+  - survival.rs: prefere terreno mais alto, exclui sites atrás do atacante, flags de danger
+  - defense.rs: hostile_kind inclui todos hostis vanilla, exclui neutros/passivos, todas condições requeridas, cooldown previne strikes rápidos
+  - alerts.rs: cooldown independente por hazard, tick negativo rejeitado, clear reseta todos
+  - handover_contract.rs: tool inclui todos materiais vanilla, exclui espadas/outros, admissible requer tool válido
+  - pending.rs: insert rejeita TTL zero/limite, purge remove expirados, take_matching respeita max/preserva não-matching
+  - crafting_plan.rs: supply_planks requer contagem exata de logs, more rejeita zero/excesso, kit inclui três ferramentas, product_key único
+  - resources.rs: plan retorna vazio para requisitos atendidos, respeita disponibilidade de estação, largura do beam, preserva stock original
+  - identity.rs: transições de estado em ordem, reserve/record requerem estados corretos, initialize_new_world apenas uma vez
+  - storage_contract.rs: parse rejeita negação/container errado/zero/excesso, changes respeita limites de capacidade, kind parse reconhece variantes
+  - survey.rs: kind mapeia Search para Kind espacial
+  - construction.rs: blueprint contagens corretas para shelter/wall/platform, parse rejeita dimensões/material inválido, snapshot rastreia faces alcançáveis
+  - animation.rs: emergence atinge 1.0, gesture duration correto, code roundtrip
+  - voice.rs: spoken_text extrai primeira sentença, trata interrogação/exclamação, queue purge/clear, PCM valida taxa/amostras, speech encode/decode preserva tone
+- Todos testes são puros (não requerem SDK, não são testes in-game). Executados localmente com rustc 1.99.1.
+
+## R03 — inteligência de projetos e recursos
+- Blueprint paramétrico para abrigo (5–12 blocos de lado), muro e plataforma; piso, paredes, teto, abertura de entrada e espaço interno; contagem por material. Chat literal @Mira interpreta um subconjunto de pedidos e calcula um projeto, sem alegar execução.
+- Planejador de construção puro: ordem de fases, escopo mundo/dimensão fornecido pelo futuro adaptador, observação com validade, autorização, estoque, faces alcançáveis, apoio real, prioridade por distância, até três falhas confirmadas por célula, pausa em emergência, confirmação de estado e consumo. Nenhum bloco é alterado pelo módulo.
+- Planejador de recursos com receitas tipadas, estações autorizadas, lotes, excedentes e alternativas: beam de 12 estados e orçamento, ciclos/overflow bloqueados. Mantém alternativas para preservar ingrediente escasso para demandas futuras. Busca não completa/globalmente ótima; catálogo real e executor pendentes.
+- Testes locais da árvore R03 completa, com R02 experimental: 114/114 (brain 21, identity 21, survival 17, handover_contract 4, pending 6, dialogue/construction 32, resources 13). Checagem de metadata da árvore local com SDK recuperado: exit 0. Não equivale a autenticação do SDK Preview 8 nem execução no jogo.
+- Variante do parser do main (sem transferência R02 experimental): 31/31 testes de diálogo/construção, mais 13/13 resources; hashes conferidos. Código novo incorporado preservando assinatura do hook do pin. Não houve check completo do main nesta sessão.
+- R02 local não estava integralmente publicada no main. Preservar pacote integral R03 (inclui R02, R08 e logs), não substituir pela árvore remota parcial. R10 permanece meta de primeira versão jogável; nenhuma fase encerrada por contagem de testes.
+- Próximo item: reconciliar fontes R02 com SDK oficial, implementar primeira operação física de colocação/mineração com verificação de inventário e recibo, conectar observação por visibilidade e aquisição de recursos aos planejadores. Depois expandir tarefas e memória, sem atalhos.
+
+## R04 — inventário e percepção (candidato local, importação parcial)
+- Árvore local completa R04: 131 testes puros aprovados com Rust 1.99.1 (21 brain, 21 identity, 17 survival, 4 handover_contract, 6 pending, 49 dialogue/construction/materials, 13 resources). Checagem metadata do SDK antigo com cfg mira_legacy_sdk_check exit 0; sensor visual novo desabilitado e join legado nesse check. Sem build oficial ou runtime.
+- Transferência local de ferramenta e 1–64 tábuas de carvalho/pedregulho por ItemPlace::Equipment e PlayerSlot, snapshot de ambos slots e UUID do corpo, verificação intra e pós-transação. Consulta de estoque da mão secundária pelo planejador. Não equivale a inventário de 36 slots; handover nativo não está conectado no main.
+- Main: materials.rs, handover_contract.rs, survey.rs e integração inicial de reconhecimento visual somente leitura. Variante do parser remoto testada localmente, 47/47 (incluindo construção e contrato); blobs conferidos. API ClipOutcome/CollisionContext consultada no pin Preview 8. Sem checagem do sensor nativo contra SDK oficial. Campo de visão limitado; não varre chunks nem afirma ausência de recursos.
+- O pacote completo Mira_R04_mod_projeto.zip preserva as alterações experimentais R02/R04 e a arte R08. Reconciliar a árvore remota sem apagar mudanças normativas nem promover candidato a release.
+- Próximo: autenticar SDK oficial e validar despertar, transferência de materiais, persistência dos equipamentos, inventário completo e primeiro executor real de colocação/mineração com recibo e conservação. FakePlayer scoped não roda dentro de transação aberta e não é salvo; não usar cópia de item como atalho.
+
+## R05 — coleta candidata e integração da árvore Rust
+- Consolidada a árvore Rust local, inclusive R02/R04 experimentais, com os hashes dos 19 arquivos de src; preservados os docs normativos e o pin Preview 8. Recursos R08 continuam no pacote local completo, importação binária remota pendente.
+- work.rs: tarefa com estado, prazo, autorização, replanejamento, BFS limitado e recibo; Dig puro sem ação de quebra.
 - pickup.rs: coleta de pilha oferecida pelo anfitrião offline, mão secundária vazia, navegação física, transferência de pilha real e confirmação no tick posterior. Sem retry ambíguo.
 - 157/157 testes puros executados localmente, 26 novos em relação à R04. Check metadata com SDK antigo/cfg mira_legacy_sdk_check exit 0; check padrão com o SDK antigo incompatível. Nenhum teste no mundo, build oficial ou SMOD.
 - FakePlayer da revisão alvo depende de LAN; não contornar com alterações diretas de bloco. Mineração e colocação continuam bloqueadas. Próximo: memória de observações e navegação ampliada, autenticação SDK e executor offline verificável. Ver docs/R05_TAREFAS.md.
