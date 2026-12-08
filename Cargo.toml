@@ -1,6 +1,6 @@
 [package]
 name = "mod-mira"
-version = "0.1.0-alpha.7"
+version = "0.1.0-alpha.8"
 edition = "2024"
 
 [lib]
@@ -9,9 +9,5 @@ crate-type = ["cdylib"]
 [dependencies]
 sunrise-mod-api = { path = ".sunrise/sdk/api/crates/sunrise-mod-api" }
 # Versions already present in the exact Preview 8 engine Cargo.lock.
-ureq = { version = "=2.12.1", default-features = false, features = ["tls"], optional = true }
-serde_json = { version = "=1.0.151", optional = true }
-
-[features]
-default = ["voice-elevenlabs"]
-voice-elevenlabs = ["dep:ureq", "dep:serde_json"]
+ureq = { version = "=2.12.1", default-features = false, features = ["tls"] }
+serde_json = { version = "=1.0.151" }

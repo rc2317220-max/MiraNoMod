@@ -1,4 +1,4 @@
-//! One explicitly selected renderer: experimental ElevenLabs, offline neural, or Linux host.
+//! One renderer in this experimental package: ElevenLabs, disabled by default at runtime.
 //! The server sends only its own private Mira reply, never the player's raw chat.
 //! No runtime download, raw chat speech, or automatic robotic fallback.
 use mod_api::*;
@@ -84,10 +84,7 @@ impl ClientVoice{
         if state.worker.as_ref().is_some_and(|w|!w.idle()){return;}
         let Some(job)=state.queue.take(now)else{return;};
         if state.worker.is_none(){
-            #[cfg(feature="voice-elevenlabs")]
             let backend=crate::voice_elevenlabs::ElevenLabs::new(host.config_dir().join("mira/voice/elevenlabs.json"));
-            #[cfg(not(feature="voice-elevenlabs"))]
-            let backend=voice::HostEspeak;
             match Worker::new(backend){Ok(w)=>state.worker=Some(w),Err(_)=>{state.backend_failed=true;eprintln!("[mira voice] worker creation failed");return;}}
         }
         if !state.worker.as_mut().is_some_and(|w|w.submit(job)){state.backend_failed=true;}

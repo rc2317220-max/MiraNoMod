@@ -300,3 +300,5 @@ Baú simples/barril: inspeção, transferência real com journal e recibo bilate
 - Candidato de renderização remota provisória com voz única, ativação local explícita, direção vocal local e PCM espacial existente. Branch de ensaio, sem alteração da meta definitiva ou cognição offline. Sem build, teste, chamada API ou áudio real nesta rodada. Ver docs/VOICE_ELEVENLABS_TEST.md e evidence/voice-elevenlabs-test.md.
 
 - Revisão de compatibilidade ElevenLabs: Voice ID de teste preenchido, configuração Client registrada (desabilitada e chave vazia), dependências TLS alinhadas ao Cargo.lock do pin oficial. Sem compilação ou teste. Main preservada.
+
+- Alpha.8 laboratório: corrigida recusa previsível whole-game Compile (tabela [features] raiz proibida pelo serviço oficial). Dependências não opcionais, integração única sem cfg de feature, opt-in local preservado. Sem build executado.
