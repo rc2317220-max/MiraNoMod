@@ -12,7 +12,7 @@ struct Playing{handle:AudioStreamRef,scope:Scope,tone:Tone}
 struct State{clock:Instant,level:Option<LevelRef>,queue:Queue<Scope>,worker:Option<Worker<Scope>>,ready:Option<(voice::Job<Scope>,Pcm)>,playing:Option<Playing>,backend_failed:bool}
 impl State{
     fn now(&self)->u64{self.clock.elapsed().as_millis().min(u128::from(u64::MAX)) as u64}
-    fn reset(&mut self,level:Option<LevelRef>){self.level=level;self.queue.reset();self.ready=None;self.playing=None;self.backend_failed=false;}
+    fn reset(&mut self,level:Option<LevelRef>){if let Some(w)=&self.worker{w.cancel();}self.level=level;self.queue.reset();self.ready=None;self.playing=None;self.backend_failed=false;}
 }
 impl Default for ClientVoice{fn default()->Self{Self{state:Arc::new(Mutex::new(State{clock:Instant::now(),level:None,queue:Queue::new(),worker:None,ready:None,playing:None,backend_failed:false}))}}}
 struct Source(voice::Clip);
@@ -53,9 +53,14 @@ impl ClientVoice{
             let tone=p.tone;let stopped=p.handle.state()!=AudioStreamState::Playing;
             if stopped||!still_tracked||state.queue.higher_than(tone,now){state.playing=None;}
         }
+        {
+            let State{worker,queue,..}=&mut *state;
+            if let Some(w)=worker.as_ref(){w.preempt(queue,now);}
+        }
         if let Some((job,result))=state.worker.as_mut().and_then(Worker::poll){
             match result{
                 Ok(pcm) if state.queue.live(&job,now)&&!state.queue.higher_than(job.speech.tone,now)=>state.ready=Some((job,pcm)),
+                Err("voice cancelled")=>{},
                 Err(reason)=>eprintln!("[mira voice] {reason}"),
                 _=>{}
             }
@@ -67,10 +72,10 @@ impl ClientVoice{
             let (job,pcm)=state.ready.take().unwrap();drop(state);
             if !scope_valid(host,job.scope){return;}
             let spec=StreamSpec::new(SoundSource::Voice,1,pcm.rate()).with_placement(StreamPlacement::Entity(job.scope.1)).with_range(16.);
-            if let Ok(handle)=host.open_audio_stream(&spec,Box::new(Source(voice::Clip::new(pcm)))){
+            match host.open_audio_stream(&spec,Box::new(Source(voice::Clip::new(pcm)))){Ok(handle)=>{
                 let mut state=self.state.lock().unwrap_or_else(|e|e.into_inner());
                 if state.queue.live(&job,state.now())&&state.level==Some(job.scope.0){state.playing=Some(Playing{handle,scope:job.scope,tone:job.speech.tone});}
-            }
+            },Err(reason)=>eprintln!("[mira voice] mixer refused: {reason}")}
             return;
         }
         if state.worker.as_ref().is_some_and(Worker::failed){state.worker=None;state.backend_failed=true;eprintln!("[mira voice] worker disconnected");}

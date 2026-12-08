@@ -292,3 +292,6 @@ Baú simples/barril: inspeção, transferência real com journal e recibo bilate
 
 ## Voz neural — candidato opcional
 - Backend Kokoro-82M/pf_dora em Rust/Candle no worker, assets verificados por SHA-256 e sem download no jogo; ligação ao canal PCM existente. Feature desativada por padrão. Ver docs/VOICE_NEURAL.md. Sem compilação ou síntese neural comprovada.
+
+### Voz — preparação de teste
+- Branch voice-kokoro-test ativa a feature por padrão; main continua opt-in. Preparador Python verificado: 2/2 testes com fixtures sintéticas e blobs exatos. Cinco amostras eSpeak host medidas; nenhum WAV neural. Cancelamento cooperativo, prazos de prioridade, cache de falas fixas e descarregamento ocioso implementados; benchmark com latência, RTF, RSS e clipping preparado. Sem rustc, download de modelo, Cargo.lock da feature, SDK/ARM64 ou execução in-game. Não promover a F03 como concluída.

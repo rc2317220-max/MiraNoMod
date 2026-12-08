@@ -1,0 +1,3 @@
+Kokoro-82M by hexgrad, model weights by rzvzn; architecture based on StyleTTS2 and ISTFTNet.
+Upstream https://huggingface.co/hexgrad/Kokoro-82M (Apache-2.0).
+Only the numerical configuration in src/voice_kokoro_config.json is reproduced here, in reconstructed JSON form from upstream config.json revision 4a34baf. Model weights and voice embedding are not redistributed in this repository. The code integration and PT-BR preprocessing are original Mira work.

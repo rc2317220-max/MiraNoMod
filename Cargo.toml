@@ -14,3 +14,8 @@ sunrise-mod-api = { path = ".sunrise/sdk/api/crates/sunrise-mod-api" }
 [features]
 default = ["voice-kokoro"]
 voice-kokoro = ["dep:any-tts", "dep:sha2"]
+
+[[example]]
+name = "voice_bench"
+path = "tools/voice_bench.rs"
+required-features = ["voice-kokoro"]

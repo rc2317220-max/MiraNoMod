@@ -1,13 +1,14 @@
 //! Offline voice boundary. Validated envelopes, bounded queue, isolated synthesis
 //! and owned mono PCM. No world access, remote service, raw chat or mixer locks.
-use std::{collections::VecDeque,sync::mpsc,thread};
+use std::{collections::VecDeque,sync::{mpsc,Arc,atomic::{AtomicBool,Ordering}},thread};
 #[path="voice_text.rs"] mod voice_text;
 pub use voice_text::normalize;
 pub const MAX_TEXT:usize=512;
 pub const MAX_SECONDS:u32=20;
 pub const MAX_BYTES:usize=48_000*MAX_SECONDS as usize*2;
 const MAX_QUEUE:usize=8;
-const TTL:u64=12_000;
+const TTL:u64=30_000;
+const ALERT_TTL:u64=8_000;
 #[derive(Clone,Copy,Debug,PartialEq,Eq,PartialOrd,Ord)]
 pub enum Tone{Social,Normal,Alert}
 #[derive(Clone,Debug,PartialEq,Eq)]
@@ -66,7 +67,8 @@ impl<K> Queue<K>{
         if self.jobs.len()>=MAX_QUEUE{
             let Some(i)=self.jobs.iter().enumerate().filter(|(_,j)|j.speech.tone<=speech.tone).min_by_key(|(_,j)|j.speech.tone).map(|(i,_)|i)else{return false;};self.jobs.remove(i);
         }
-        self.jobs.push_back(Job{speech,scope,epoch:self.epoch,deadline:now.saturating_add(TTL)});true
+        let ttl=if speech.tone==Tone::Alert{ALERT_TTL}else{TTL};
+        self.jobs.push_back(Job{speech,scope,epoch:self.epoch,deadline:now.saturating_add(ttl)});true
     }
     pub fn take(&mut self,now:u64)->Option<Job<K>>{
         self.purge(now);let tone=self.jobs.iter().map(|j|j.speech.tone).max()?;
@@ -74,7 +76,7 @@ impl<K> Queue<K>{
     }
     pub fn higher_than(&mut self,tone:Tone,now:u64)->bool{self.purge(now);self.jobs.iter().any(|j|j.speech.tone>tone)}
 }
-#[derive(Debug)]
+#[derive(Clone,Debug)]
 pub struct Pcm{rate:u32,samples:Vec<i16>}
 impl Pcm{
     pub fn rate(&self)->u32{self.rate}
@@ -114,15 +116,21 @@ pub struct Clip(std::vec::IntoIter<i16>);
 impl Clip{pub fn new(p:Pcm)->Self{Self(p.samples.into_iter())}pub fn read(&mut self,out:&mut [i16])->usize{let mut n=0;for (o,s) in out.iter_mut().zip(self.0.by_ref()){*o=s;n+=1;}n}}
 /// Bound each neural inference request, without splitting UTF-8 words.
 pub fn split_speech(text:&str)->Result<Vec<String>,&'static str>{
-    let mut parts=Vec::new();let mut part=String::new();
     let normalized=normalize(text);
+    let mut parts=Vec::new();let mut words:Vec<&str>=Vec::new();let mut len=0;
     for word in normalized.split_whitespace(){
         if word.len()>96{return Err("voice word too long");}
-        if !part.is_empty()&&part.len()+1+word.len()>96{parts.push(std::mem::take(&mut part));}
-        if !part.is_empty(){part.push(' ');}
-        part.push_str(word);
+        while !words.is_empty()&&len+1+word.len()>96{
+            // Favor the latest clause ending, but avoid tiny fragments.
+            let cut=words.iter().enumerate().rev().find(|(i,w)|*i+1>=words.len().div_ceil(2)&&w.chars().last().is_some_and(|c|matches!(c,'.'|'!'|'?'|';'|','|':'))).map(|(i,_)|i+1).unwrap_or(words.len());
+            parts.push(words.drain(..cut).collect::<Vec<_>>().join(" "));
+            len=words.iter().map(|w|w.len()).sum::<usize>()+words.len().saturating_sub(1);
+            if parts.len()>12{return Err("voice text too long");}
+        }
+        if !words.is_empty(){len+=1;}
+        len+=word.len();words.push(word);
     }
-    if !part.is_empty(){parts.push(part);}
+    if !words.is_empty(){parts.push(words.join(" "));}
     if parts.is_empty()||parts.len()>12{return Err("voice text too long");}
     Ok(parts)
 }
@@ -133,23 +141,66 @@ pub fn split_speech(text:&str)->Result<Vec<String>,&'static str>{
     assert_eq!(parts.join(" "),s.trim());
     assert!(split_speech(&"a".repeat(97)).is_err());
 }
-pub trait Synth:Send+'static{fn synthesize(&mut self,s:&Speech)->Result<Pcm,&'static str>;}
+pub trait Synth:Send+'static{
+    fn synthesize(&mut self,s:&Speech)->Result<Pcm,&'static str>;
+    fn on_idle(&mut self){}
+    fn synthesize_cancellable(&mut self,s:&Speech,cancel:&AtomicBool)->Result<Pcm,&'static str>{
+        if cancel.load(Ordering::Relaxed){return Err("voice cancelled");}
+        self.synthesize(s)
+    }
+}
 /// Exactly one synthesis thread. No blocking send, wait or model calls on the client.
-pub struct Worker<K>{tx:mpsc::SyncSender<Job<K>>,rx:mpsc::Receiver<(Job<K>,Result<Pcm,&'static str>)>,busy:bool,failed:bool}
+struct Flight{epoch:u64,deadline:u64,tone:Tone,cancel:Arc<AtomicBool>}
+pub struct Worker<K>{
+    tx:mpsc::SyncSender<(Job<K>,Arc<AtomicBool>)>,
+    rx:mpsc::Receiver<(Job<K>,Result<Pcm,&'static str>)>,
+    flight:Option<Flight>,failed:bool,
+}
 impl<K:Send+'static> Worker<K>{
     pub fn new(mut backend:impl Synth)->std::io::Result<Self>{
-        let (tx,work)=mpsc::sync_channel::<Job<K>>(1);let (done,rx)=mpsc::sync_channel(1);
-        thread::Builder::new().name("mira-tts".into()).spawn(move||while let Ok(job)=work.recv(){
-            let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||backend.synthesize(&job.speech))).unwrap_or(Err("backend panic"));
-            if done.send((job,result)).is_err(){break;}
-        })?;Ok(Self{tx,rx,busy:false,failed:false})
+        let (tx,work)=mpsc::sync_channel::<(Job<K>,Arc<AtomicBool>)>(1);
+        let (done,rx)=mpsc::sync_channel(1);
+        thread::Builder::new().name("mira-tts".into()).spawn(move||loop{
+            let (job,cancel)=match work.recv_timeout(std::time::Duration::from_secs(60)){
+                Ok(job)=>job,
+                Err(mpsc::RecvTimeoutError::Timeout)=>{
+                    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(||backend.on_idle())).is_err(){break;}
+                    continue;
+                },
+                Err(mpsc::RecvTimeoutError::Disconnected)=>break,
+            };
+            let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||backend.synthesize_cancellable(&job.speech,&cancel)));
+            let panicked=result.is_err();
+            let result=result.unwrap_or(Err("backend panic"));
+            let result=if cancel.load(Ordering::Relaxed){Err("voice cancelled")}else{result};
+            if done.send((job,result)).is_err()||panicked{break;}
+        })?;
+        Ok(Self{tx,rx,flight:None,failed:false})
     }
-    pub fn idle(&self)->bool{!self.busy&&!self.failed}
+    pub fn idle(&self)->bool{self.flight.is_none()&&!self.failed}
     pub fn failed(&self)->bool{self.failed}
-    pub fn submit(&mut self,j:Job<K>)->bool{
-        if !self.idle(){return false;}match self.tx.try_send(j){Ok(())=>{self.busy=true;true},Err(_)=>{self.failed=true;false}}
+    pub fn cancel(&self){if let Some(f)=&self.flight{f.cancel.store(true,Ordering::Relaxed);}}
+    pub fn preempt(&self,queue:&mut Queue<K>,now:u64){
+        if let Some(f)=&self.flight{
+            if f.epoch!=queue.epoch()||now>=f.deadline||queue.higher_than(f.tone,now){self.cancel();}
+        }
     }
-    pub fn poll(&mut self)->Option<(Job<K>,Result<Pcm,&'static str>)>{match self.rx.try_recv(){Ok(r)=>{self.busy=false;Some(r)},Err(mpsc::TryRecvError::Empty)=>None,Err(mpsc::TryRecvError::Disconnected)=>{self.failed=true;self.busy=false;None}}}
+    pub fn submit(&mut self,j:Job<K>)->bool{
+        if !self.idle(){return false;}
+        let cancel=Arc::new(AtomicBool::new(false));
+        let f=Flight{epoch:j.epoch,deadline:j.deadline,tone:j.speech.tone,cancel:cancel.clone()};
+        match self.tx.try_send((j,cancel)){Ok(())=>{self.flight=Some(f);true},Err(_)=>{self.failed=true;false}}
+    }
+    pub fn poll(&mut self)->Option<(Job<K>,Result<Pcm,&'static str>)>{
+        match self.rx.try_recv(){
+            Ok(r)=>{self.flight=None;Some(r)},
+            Err(mpsc::TryRecvError::Empty)=>None,
+            Err(mpsc::TryRecvError::Disconnected)=>{self.failed=true;self.flight=None;None}
+        }
+    }
+}
+impl<K> Drop for Worker<K>{
+    fn drop(&mut self){if let Some(f)=&self.flight{f.cancel.store(true,Ordering::Relaxed);}}
 }
 /// Host-only experimental backend. Never built into Android/default SMOD.
 /// A fixed local binary and explicit timeout; no shell, URLs or user-supplied paths.
@@ -182,7 +233,7 @@ impl Synth for HostEspeak{
  #[test]fn queue_replay_and_bound(){let mut q=Queue::new();for i in 1..=20{assert!(q.push(s(i,Tone::Normal),3,0));}assert_eq!(q.jobs.len(),8);assert!(!q.push(s(19,Tone::Alert),3,0));assert_eq!(q.take(0).unwrap().speech.serial,13);}
  #[test]fn priority(){let mut q=Queue::new();q.push(s(1,Tone::Social),3,0);q.push(s(2,Tone::Alert),3,1);assert!(q.higher_than(Tone::Normal,1));assert_eq!(q.take(1).unwrap().speech.serial,2);assert!(q.take(1).is_none());}
  #[test]fn alert_not_evicted(){let mut q=Queue::new();for i in 1..=8{q.push(s(i,Tone::Alert),3,0);}assert!(!q.push(s(9,Tone::Normal),3,0));assert_eq!(q.take(0).unwrap().speech.serial,1);}
- #[test]fn expiry_and_epoch(){let mut q=Queue::new();q.push(s(1,Tone::Normal),1,0);let j=q.take(1).unwrap();assert!(q.live(&j,11_999));assert!(!q.live(&j,12_000));q.reset();assert!(!q.live(&j,2));assert!(q.push(s(1,Tone::Normal),2,3));}
+ #[test]fn expiry_and_epoch(){let mut q=Queue::new();q.push(s(1,Tone::Normal),1,0);let j=q.take(1).unwrap();assert!(q.live(&j,29_999));assert!(!q.live(&j,30_000));q.reset();assert!(!q.live(&j,2));assert!(q.push(s(1,Tone::Normal),2,3));}
  #[test]fn wav_roundtrip(){let p=Pcm::new(24_000,vec![-32768,0,32767]).unwrap();let q=Pcm::from_wav(&p.wav(),false).unwrap();assert_eq!(q.samples,p.samples);assert_eq!(q.rate,p.rate);}
  #[test]fn wav_invalid(){let mut b=Pcm::new(24_000,vec![1,2,3]).unwrap().wav();b[22]=2;assert!(Pcm::from_wav(&b,false).is_none());b[22]=1;b.pop();assert!(Pcm::from_wav(&b,false).is_none());assert!(Pcm::new(48_001,vec![1]).is_none());assert!(Pcm::new(8000,vec![0;160001]).is_none());}
  #[test]fn clip_no_lock_or_padding(){let mut c=Clip::new(Pcm::new(22050,vec![1,2,3]).unwrap());let mut a=[0;2];assert_eq!(c.read(&mut a),2);assert_eq!(a,[1,2]);assert_eq!(c.read(&mut a),1);assert_eq!(a[0],3);assert_eq!(c.read(&mut a),0);}
@@ -193,9 +244,38 @@ impl Synth for HostEspeak{
   fn real_backend_host_only(){let mut t=HostEspeak;let a=t.synthesize(&s(1,Tone::Normal)).unwrap();assert!(a.samples.iter().any(|x|x.abs_diff(0)>100));let b=t.synthesize(&Speech::new(2,1,Tone::Normal,"O projeto precisa de trinta e duas tábuas de carvalho.").unwrap()).unwrap();assert_ne!(a.samples,b.samples);}
   #[test]fn spoken_text_extracts_first_sentence(){let line=format!("Mira: Primeiro bloco. {}","Segundo bloco com detalhes extras. ".repeat(8));let s=spoken_text(&line).unwrap();assert_eq!(s,"Primeiro bloco. Os detalhes estão no chat.");}
   #[test]fn spoken_text_handles_question_and_exclamation(){let q=format!("Mira: Onde está a madeira? {}","Precisamos conferir o estoque antes. ".repeat(8));assert_eq!(spoken_text(&q).unwrap(),"Onde está a madeira? Os detalhes estão no chat.");let ex=format!("Mira: Cuidado ali! {}","Há uma ameaça perto da entrada. ".repeat(8));assert_eq!(spoken_text(&ex).unwrap(),"Cuidado ali! Os detalhes estão no chat.");}
-  #[test]fn queue_purge_removes_expired(){let mut q=Queue::new();q.push(s(1,Tone::Normal),3,0);q.purge(20_000);assert!(q.take(20_000).is_none());}
+  #[test]fn queue_purge_removes_expired(){let mut q=Queue::new();q.push(s(1,Tone::Normal),3,0);q.purge(30_000);assert!(q.take(30_000).is_none());}
   #[test]fn queue_clear_removes_all(){let mut q=Queue::new();q.push(s(1,Tone::Normal),3,0);q.clear_pending();assert!(q.take(0).is_none());}
   #[test]fn pcm_validates_rate_bounds(){assert!(Pcm::new(7999,vec![1]).is_none());assert!(Pcm::new(48001,vec![1]).is_none());assert!(Pcm::new(22050,vec![]).is_none());}
   #[test]fn pcm_validates_sample_count(){assert!(Pcm::new(22050,vec![0;48000*21]).is_none());}
   #[test]fn speech_encode_decode_preserves_tone(){for t in [Tone::Social,Tone::Normal,Tone::Alert]{let s=Speech::new(1,1,t,"teste").unwrap();assert_eq!(Speech::decode(&s.encode()).unwrap().tone,t);}}
+}
+
+#[cfg(test)]
+mod cancellation_tests{
+    use super::*;
+    struct Waiting;
+    impl Synth for Waiting{
+        fn synthesize(&mut self,_:&Speech)->Result<Pcm,&'static str>{Err("unexpected path")}
+        fn synthesize_cancellable(&mut self,_:&Speech,cancel:&AtomicBool)->Result<Pcm,&'static str>{
+            let start=std::time::Instant::now();
+            while !cancel.load(Ordering::Relaxed){
+                if start.elapsed().as_secs()>=2{return Err("timeout");}
+                thread::sleep(std::time::Duration::from_millis(1));
+            }
+            Err("voice cancelled")
+        }
+    }
+    #[test]fn alert_cancels_lower_priority_inflight(){
+        let mut q=Queue::new();let mut w=Worker::new(Waiting).unwrap();
+        q.push(Speech::new(1,1,Tone::Normal,"Estou aqui.").unwrap(),1,0);
+        assert!(w.submit(q.take(0).unwrap()));
+        q.push(Speech::new(2,1,Tone::Alert,"Cuidado!").unwrap(),1,1);
+        w.preempt(&mut q,1);
+        let start=std::time::Instant::now();
+        loop{if let Some((j,r))=w.poll(){assert_eq!(j.speech.serial,1);assert_eq!(r.unwrap_err(),"voice cancelled");break;}
+            assert!(start.elapsed().as_secs()<3);thread::sleep(std::time::Duration::from_millis(1));}
+        assert!(w.idle());assert_eq!(q.take(1).unwrap().speech.tone,Tone::Alert);
+    }
+    #[test]fn urgent_deadline(){let mut q=Queue::new();q.push(Speech::new(1,1,Tone::Alert,"Cuidado!").unwrap(),1,0);assert!(q.take(ALERT_TTL).is_none());}
 }
