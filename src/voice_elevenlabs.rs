@@ -1,14 +1,22 @@
 //! Isolated, opt-in network voice experiment. Never receives player raw chat,
 //! never decides dialogue, never retries or falls back to a different voice.
 use std::{fs::File,io::Read,path::{Path,PathBuf},sync::atomic::{AtomicBool,Ordering},time::Duration};
-use reqwest::{blocking::Client,header::{HeaderValue,CONTENT_TYPE}};
+use ureq::{Agent,AgentBuilder};
 use serde_json::{Value,json};
 use crate::voice::{self,Pcm,Speech,Synth,Tone,performance::{Delivery,Performance,VocalEvent}};
 const RATE:u32=24_000;
 const MODEL:&str="eleven_v3";
 const MAX_PCM:usize=RATE as usize*voice::MAX_SECONDS as usize*2;
 const MAX_CONFIG:u64=4096;
-struct Config { key:HeaderValue, voice_id:String, limit:usize, preview:Option<Performance> }
+pub const DEFAULT_CONFIG:&str=r#"{
+  "enabled": false,
+  "api_key": "",
+  "voice_id": "9nFKM6SjNjWa07yoBpLT",
+  "session_char_limit": 3000,
+  "test_performance": "auto"
+}
+"#;
+struct Config { key:String, voice_id:String, limit:usize, preview:Option<Performance> }
 fn parse_config(bytes:&[u8])->Result<Config,&'static str>{
     if bytes.len() as u64>MAX_CONFIG{return Err("ElevenLabs config too large");}
     let v:Value=serde_json::from_slice(bytes).map_err(|_|"ElevenLabs config invalid")?;
@@ -17,8 +25,7 @@ fn parse_config(bytes:&[u8])->Result<Config,&'static str>{
     if id.is_empty()||id.len()>64||!id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-'){return Err("ElevenLabs voice_id invalid");}
     let key=v.get("api_key").and_then(Value::as_str).ok_or("ElevenLabs key missing")?;
     if key.is_empty()||key.len()>512||!key.bytes().all(|b|b.is_ascii_graphic()){return Err("ElevenLabs key invalid");}
-    let mut key=HeaderValue::from_str(key).map_err(|_|"ElevenLabs key invalid")?;
-    key.set_sensitive(true);
+    let key=key.to_owned();
     let limit=match v.get("session_char_limit"){
         None=>3000,
         Some(n)=>n.as_u64().filter(|n|(1..=10_000).contains(n)).ok_or("ElevenLabs character limit invalid")? as usize,
@@ -52,15 +59,14 @@ fn decode_pcm(bytes:&[u8])->Result<Pcm,&'static str>{
     if bytes.is_empty()||bytes.len()%2!=0||bytes.len()>MAX_PCM{return Err("ElevenLabs invalid PCM length");}
     Pcm::new(RATE,bytes.chunks_exact(2).map(|b|i16::from_le_bytes([b[0],b[1]])).collect()).ok_or("ElevenLabs invalid PCM")
 }
-struct Session { config:Config, client:Client, remaining:usize, halted:bool }
+struct Session { config:Config, client:Agent, remaining:usize, halted:bool }
 impl Session {
     fn load(path:&Path)->Result<Self,&'static str>{
         let config=read_config(path)?;
         // Fixed HTTPS origin, verified TLS, no redirects, no proxy, no retries.
-        let client=Client::builder().https_only(true).no_proxy()
-            .redirect(reqwest::redirect::Policy::none()).retry(reqwest::retry::never())
-            .connect_timeout(Duration::from_secs(3)).timeout(Duration::from_secs(12))
-            .build().map_err(|_|"ElevenLabs HTTPS client unavailable")?;
+        let client=AgentBuilder::new().redirects(0).try_proxy_from_env(false)
+            .timeout_connect(Duration::from_secs(3)).timeout(Duration::from_secs(12))
+            .build();
         let remaining=config.limit;
         Ok(Self{config,client,remaining,halted:false})
     }
@@ -76,16 +82,22 @@ impl Session {
         let url=format!("https://api.elevenlabs.io/v1/text-to-speech/{}?output_format=pcm_24000",self.config.voice_id);
         let timeout=if s.tone==Tone::Alert{7}else{12};
         if cancel.load(Ordering::Relaxed){return Err("voice cancelled");}
-        let mut response=self.client.post(url).header("xi-api-key",self.config.key.clone())
-            .timeout(Duration::from_secs(timeout))
-            .json(&json!({"text":text,"model_id":MODEL,"language_code":"pt"}))
-            .send().map_err(|_|"ElevenLabs network or timeout")?;
-        let status=response.status().as_u16();
-        if matches!(status,401|402|403|429){self.halted=true;return Err("ElevenLabs authorization, quota or rate limit; stopped");}
-        if status!=200{return Err("ElevenLabs request refused");}
-        let kind=response.headers().get(CONTENT_TYPE).and_then(|v|v.to_str().ok()).unwrap_or("").split(';').next().unwrap_or("").trim();
+        let body=json!({"text":text,"model_id":MODEL,"language_code":"pt"}).to_string();
+        let response=match self.client.post(&url).set("xi-api-key",&self.config.key)
+            .set("Content-Type","application/json").set("Accept","audio/pcm, application/octet-stream")
+            .timeout(Duration::from_secs(timeout)).send_string(&body){
+            Ok(response)=>response,
+            Err(ureq::Error::Status(status,_))=>{
+                if matches!(status,401|402|403|429){self.halted=true;return Err("ElevenLabs authorization, quota or rate limit; stopped");}
+                return Err("ElevenLabs request refused");
+            },
+            Err(_)=>return Err("ElevenLabs network or timeout"),
+        };
+        if response.status()!=200{return Err("ElevenLabs request refused");}
+        let kind=response.header("Content-Type").unwrap_or("").split(';').next().unwrap_or("").trim();
         if !matches!(kind,"audio/pcm"|"audio/x-pcm"|"audio/raw"|"application/octet-stream"){return Err("ElevenLabs unexpected audio format");}
-        if response.content_length().is_some_and(|n|n>MAX_PCM as u64){return Err("ElevenLabs audio too large");}
+        if response.header("Content-Length").and_then(|n|n.parse::<u64>().ok()).is_some_and(|n|n>MAX_PCM as u64){return Err("ElevenLabs audio too large");}
+        let mut response=response.into_reader();
         let mut bytes=Vec::new();let mut buf=[0u8;8192];
         loop{
             if cancel.load(Ordering::Relaxed){return Err("voice cancelled");}

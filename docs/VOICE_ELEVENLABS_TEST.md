@@ -2,7 +2,7 @@
 Exceção de laboratório solicitada em 2026-12-08: síntese remota opcional para testes pessoais in-game. Não altera a meta final de voz própria sustentável nem o cérebro offline. Branch isolada, não release; a feature voice-elevenlabs é padrão apenas nesta branch de ensaio, mas sem arquivo local explicitamente habilitado não há rede. Nunca combinar com voice-kokoro. Nenhum fallback audível.
 
 ## Preparar pelo celular
-1. Conta gratuita em https://elevenlabs.io/ . Voice Design: criar e salvar uma única voz adulta feminina brasileira, doce, delicada, natural e sem caricatura. Usar voz própria criada, não voz comunitária (API free não permite Voice Library) nem clone sem autorização. Copiar o Voice ID.
+1. Conta gratuita em https://elevenlabs.io/ . Voice Design: criar e salvar uma única voz adulta feminina brasileira, doce, delicada, natural e sem caricatura. Usar voz própria criada, não voz comunitária (API free não permite Voice Library) nem clone sem autorização. O Voice ID já fornecido está no modelo local.
 2. Criar chave API restrita a Text to Speech, com limite de créditos se a interface permitir. Não enviar a chave no chat, Git, CI, APK ou SMOD. Não habilitar cobrança/overage.
 3. Copiar config/elevenlabs.example.json para o diretório de configuração real da instância (host.config_dir()/mira/voice/elevenlabs.json). Preencher localmente api_key e voice_id, enabled=true. O caminho absoluto Android depende da instalação e pode exigir acesso ao armazenamento privado do app; ainda não confirmado. Arquivo local contém segredo em texto simples; manter privado, não compartilhar backup. Revogar a chave se exposta.
 4. Compilar esta branch com SDK Preview 8 autenticado e cargo sunrise-mod check/build; sem Actions automático. Não existe SMOD desta branch ainda. Reiniciar o jogo após editar configuração.
@@ -21,4 +21,9 @@ Exceção de laboratório solicitada em 2026-12-08: síntese remota opcional par
 - https://elevenlabs.io/blog/v3-audiotags
 - https://elevenlabs.io/pricing
 - https://elevenlabs.io/voice-design
-- reqwest 0.12.28 (MIT/Apache-2.0), serde_json 1.0.145 (MIT/Apache-2.0); dependências pinadas diretas, sem Cargo.lock autenticado nesta rodada.
+- ureq 2.12.1 (MIT/Apache-2.0), serde_json 1.0.151 (MIT/Apache-2.0); dependências pinadas diretas, sem Cargo.lock autenticado nesta rodada.
+
+## Revisão de compatibilidade Preview 8
+- Voice ID de laboratório fornecido pelo proprietário já está preenchido no modelo de configuração; chave vazia e enabled=false. O registro ConfigSpec Client cria o arquivo na primeira inicialização sem sobrescrever configuração existente. Não colocar a chave no pacote. Reiniciar após edição.
+- Substituído reqwest por ureq 2.12.1 com TLS, e serde_json 1.0.151; ambos aparecem no Cargo.lock do pin oficial 7a34d592. Removidas dependências Kokoro desta branch de teste para evitar resolução de crates desnecessários. Main preservada. Isso reduz risco de falha no cache offline do compilador, mas não comprova que o serviço tenha o cache ou aceite o mod.
+- AndroidManifest oficial declara INTERNET e importação .smod. O guia de mods nativos admite pacote fonte e o serviço Compile é separado do runtime. Não há compilador ARM64 conectado nesta sessão; não foi executado cargo check/build. O pacote fonte, se produzido, não é binário ARM64 e exige Compile no Starling.

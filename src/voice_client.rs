@@ -86,9 +86,7 @@ impl ClientVoice{
         if state.worker.is_none(){
             #[cfg(feature="voice-elevenlabs")]
             let backend=crate::voice_elevenlabs::ElevenLabs::new(host.config_dir().join("mira/voice/elevenlabs.json"));
-            #[cfg(all(not(feature="voice-elevenlabs"),feature="voice-kokoro"))]
-            let backend=crate::voice_kokoro::Kokoro::new(host.config_dir().join("mira/voice/kokoro"));
-            #[cfg(not(any(feature="voice-elevenlabs",feature="voice-kokoro")))]
+            #[cfg(not(feature="voice-elevenlabs"))]
             let backend=voice::HostEspeak;
             match Worker::new(backend){Ok(w)=>state.worker=Some(w),Err(_)=>{state.backend_failed=true;eprintln!("[mira voice] worker creation failed");return;}}
         }

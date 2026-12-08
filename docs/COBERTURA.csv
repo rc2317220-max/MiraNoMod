@@ -34,7 +34,7 @@ Progressão,"Equipamentos, chefes, metas de longo prazo",Pendente,Planejador hie
 Equilíbrio,"Sem rede/LLM, sem ataques não autorizados, sem teleporte",Código inspecionado + testes,Entidade de base zombie ainda tem efeitos herdados; não equivale a jogador
 Chat V3.0,"Menção literal @Mira e ausência de comandos",Núcleo testado e adaptador candidato R07,"Filtro case-sensitive, fronteiras e ausência de registro de comandos verificados; runtime pendente"
 Linguagem V3.0,"Gramática semântica PT-BR e contexto",Gramática parcial R07 testada,"Rascunhos, números compostos, orçamento e consultas compostas de leitura; intenções físicas compostas e vocabulário amplo pendentes"
-Voz V3.0,"TTS feminino offline e PCM espacial",Síntese host comprovada; neural candidato,"eSpeak Linux; backend Kokoro/pf_dora opcional, hashes oficiais, normalização PT-BR e preparador; ARM64 e audição pendentes; ensaio ElevenLabs isolado não comprova voz offline"
+Voz V3.0,"TTS feminino offline e PCM espacial",Síntese host comprovada; neural candidato,"eSpeak Linux; backend Kokoro/pf_dora opcional, hashes oficiais, normalização PT-BR e preparador; ARM64 e audição pendentes; ensaio ElevenLabs isolado com config e dependências alinhadas ao pin; não comprova voz offline"
 Recuperação V3.0,"HP zero, incapacitação, 1 Token ou 3 Tokens",Pendente,"Preservar identidade e memória; sem recriar itens ou clone"
 Memória longa V3.0,"Locais, relações, fatos, estratégias",Núcleo puro testado e adaptador candidato (R06/F06),"256 observações históricas + 128 lugares nomeados com checksum, backup e ACL testados; relações, migração e runtime pendentes"
 Engenharia V3.0,"Geração paramétrica de farms e diagnóstico",Pendente,"Farm física com produção medida; módulos não presumidos funcionais"

@@ -7,20 +7,11 @@ edition = "2024"
 crate-type = ["cdylib"]
 
 [dependencies]
-any-tts = { version = "=0.2.0", default-features = false, features = ["kokoro"], optional = true }
-sha2 = { version = "=0.10.9", optional = true }
 sunrise-mod-api = { path = ".sunrise/sdk/api/crates/sunrise-mod-api" }
-
-reqwest = { version = "=0.12.28", default-features = false, features = ["blocking", "json", "rustls-tls"], optional = true }
-serde_json = { version = "=1.0.145", optional = true }
+# Versions already present in the exact Preview 8 engine Cargo.lock.
+ureq = { version = "=2.12.1", default-features = false, features = ["tls"], optional = true }
+serde_json = { version = "=1.0.151", optional = true }
 
 [features]
-# Only this isolated test branch enables the experimental network renderer.
 default = ["voice-elevenlabs"]
-voice-elevenlabs = ["dep:reqwest", "dep:serde_json"]
-voice-kokoro = ["dep:any-tts", "dep:sha2"]
-
-[[example]]
-name = "voice_bench"
-path = "tools/voice_bench.rs"
-required-features = ["voice-kokoro"]
+voice-elevenlabs = ["dep:ureq", "dep:serde_json"]
