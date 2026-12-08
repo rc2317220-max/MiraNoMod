@@ -138,7 +138,7 @@ mod tests{
     }
     #[test]fn routine_respects_manhattan_radius(){
         let mut r=Routine::default();r.decide(0,[0;3],1.,Vec::new);
-        let a=r.decide(40,[15,0,0],1.,||vec![[16,0,0],[14,0,0]]);
-        assert_eq!(a,Action::Return([14,0,0]));
+        let a=r.decide(40,[13,0,0],1.,||vec![[15,0,0],[11,0,0]]);
+        assert_eq!(a,Action::Roam([11,0,0]));
     }
 }

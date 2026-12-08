@@ -167,10 +167,10 @@ impl Synth for HostEspeak{
   #[test]
   #[ignore="requires /usr/bin/espeak and /usr/bin/timeout; run in local voice lab"]
   fn real_backend_host_only(){let mut t=HostEspeak;let a=t.synthesize(&s(1,Tone::Normal)).unwrap();assert!(a.samples.iter().any(|x|x.abs_diff(0)>100));let b=t.synthesize(&Speech::new(2,1,Tone::Normal,"O projeto precisa de trinta e duas tábuas de carvalho.").unwrap()).unwrap();assert_ne!(a.samples,b.samples);}
-  #[test]fn spoken_text_extracts_first_sentence(){let line="Mira: Primeiro bloco. Segundo bloco.";let s=spoken_text(line).unwrap();assert_eq!(s,"Primeiro bloco. Os detalhes estão no chat.");}
-  #[test]fn spoken_text_handles_question_and_exclamation(){let line="Mira: Onde está a madeira? Precisamos dela.";let s=spoken_text(line).unwrap();assert_eq!(s,"Onde está a madeira? Os detalhes estão no chat.");}
+  #[test]fn spoken_text_extracts_first_sentence(){let line=format!("Mira: Primeiro bloco. {}","Segundo bloco com detalhes extras. ".repeat(8));let s=spoken_text(&line).unwrap();assert_eq!(s,"Primeiro bloco. Os detalhes estão no chat.");}
+  #[test]fn spoken_text_handles_question_and_exclamation(){let q=format!("Mira: Onde está a madeira? {}","Precisamos conferir o estoque antes. ".repeat(8));assert_eq!(spoken_text(&q).unwrap(),"Onde está a madeira? Os detalhes estão no chat.");let ex=format!("Mira: Cuidado ali! {}","Há uma ameaça perto da entrada. ".repeat(8));assert_eq!(spoken_text(&ex).unwrap(),"Cuidado ali! Os detalhes estão no chat.");}
   #[test]fn queue_purge_removes_expired(){let mut q=Queue::new();q.push(s(1,Tone::Normal),3,0);q.purge(20_000);assert!(q.take(20_000).is_none());}
-  #[test]fn queue_clear_removes_all(){let mut q=Queue::new();q.push(s(1,Tone::Normal),3,0);q.clear();assert!(q.take(0).is_none());}
+  #[test]fn queue_clear_removes_all(){let mut q=Queue::new();q.push(s(1,Tone::Normal),3,0);q.clear_pending();assert!(q.take(0).is_none());}
   #[test]fn pcm_validates_rate_bounds(){assert!(Pcm::new(7999,vec![1]).is_none());assert!(Pcm::new(48001,vec![1]).is_none());assert!(Pcm::new(22050,vec![]).is_none());}
   #[test]fn pcm_validates_sample_count(){assert!(Pcm::new(22050,vec![0;48000*21]).is_none());}
   #[test]fn speech_encode_decode_preserves_tone(){for t in [Tone::Social,Tone::Normal,Tone::Alert]{let s=Speech::new(1,1,t,"teste").unwrap();assert_eq!(Speech::decode(&s.encode()).unwrap().tone,t);}}

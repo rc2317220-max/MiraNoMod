@@ -230,7 +230,7 @@ impl Dig{
       assert_eq!(supply(Material::Oak,10,None,true,128),Supply::Unknown);
   }
   #[test]fn supply_budget_exceeds_harvest_limit(){
-      assert_eq!(supply(Material::Oak,200,Some(0),true,128),Supply::Budget(MineKind::Wood,200));
+      assert_eq!(supply(Material::Oak,516,Some(0),true,128),Supply::Budget(MineKind::Wood,129));
   }
   #[test]fn supply_no_permission_for_cobble(){
       assert_eq!(supply(Material::Cobble,5,None,false,128),Supply::NoPermission(MineKind::Stone,5));
@@ -251,13 +251,14 @@ impl Dig{
   #[test]fn alternatives_reject_limit_enforced(){
       let mut a=Alternatives::default();
       for i in 0..Alternatives::LIMIT{
-          assert!(a.reject([i,0,0]));
+          assert!(a.reject([i as i32,0,0]));
       }
       assert!(!a.reject([99,0,0]));
       assert_eq!(a.rejected.len(),Alternatives::LIMIT);
   }
   #[test]fn next_step_respects_height_constraint(){
-      assert_eq!(next_step([0,0,0],[0,1,0],false,|_|true,|_|0),None);
-      assert_eq!(next_step([0,0,0],[0,1,0],true,|_|true,|_|0),Some([0,1,0]));
+      assert_eq!(next_step([0,0,0],[0,1,0],|_|true),None);
+      assert_eq!(next_step([0,0,0],[0,0,1],|_|false),None);
+      assert_eq!(next_step([0,0,0],[0,0,1],|_|true),Some([0,0,1]));
   }
 }

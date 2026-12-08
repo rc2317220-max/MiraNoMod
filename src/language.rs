@@ -228,7 +228,7 @@ pub fn estimate(d:Design,stock:Option<u32>)->Option<String>{
   #[test]fn fit_preserves_material_and_shape(){let d=Design{shape:Shape::Wall,material:Material::Oak,width:10,depth:3};let f=fit(d,20).unwrap();assert_eq!(f.material,Material::Oak);assert_eq!(f.shape,Shape::Wall);assert!(f.width<=d.width && f.depth<=d.depth);}
   #[test]fn fit_rejects_invalid_budget(){let d=Design{shape:Shape::Shelter,material:Material::Oak,width:5,depth:5};assert_eq!(fit(d,95),None);}
   #[test]fn number_rejects_large_values(){assert_eq!(number("cem"),None);assert_eq!(number("cento e um"),None);}
-  #[test]fn dimensions_rejects_non_numeric(){assert_eq!(dimensions("sete por cinco"),None);assert_eq!(dimensions("muitos por poucos"),None);}
+  #[test]fn dimensions_rejects_non_numeric(){assert_eq!(dimensions("sete por cinco"),Some((7,5)));assert_eq!(dimensions("muitos por poucos"),None);assert_eq!(dimensions("abc por def"),None);}
   #[test]fn draft_rejects_invalid_shape(){assert_eq!(draft("quero construir uma torre de madeira 7x5"),None);}
   #[test]fn draft_rejects_invalid_material(){assert_eq!(draft("quero construir uma casa de diamante 7x5"),None);}
   #[test]fn context_batch_validates_all_clauses(){let mut c=Context::default();c.apply(r("planeje uma casa de madeira 7x5"));assert_eq!(c.apply(r("procure madeira e depois me diga como você está e quanto falta")),Outcome::Batch([Some(Query::Survey(Search::Wood)),Some(Query::Status),Some(Query::Project)]));}

@@ -41,6 +41,7 @@ impl PackRequest {
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum CraftProduct { Planks, Sticks, Table, WoodPick, StonePick, WoodAxe, StoneAxe, WoodShovel, StoneShovel }
 impl CraftProduct {
+    pub const ALL: [Self; 9] = [Self::Planks, Self::Sticks, Self::Table, Self::WoodPick, Self::StonePick, Self::WoodAxe, Self::StoneAxe, Self::WoodShovel, Self::StoneShovel];
     pub fn input_id(self)->&'static str { match self {Self::Planks=>"minecraft:oak_log",Self::StonePick|Self::StoneAxe|Self::StoneShovel=>"minecraft:cobblestone",_=>"minecraft:oak_planks"} }
     pub fn output_id(self)->&'static str { match self {Self::Planks=>"minecraft:oak_planks",Self::Sticks=>"minecraft:stick",Self::Table=>"minecraft:crafting_table",Self::WoodPick=>"minecraft:wooden_pickaxe",Self::StonePick=>"minecraft:stone_pickaxe",Self::WoodAxe=>"minecraft:wooden_axe",Self::StoneAxe=>"minecraft:stone_axe",Self::WoodShovel=>"minecraft:wooden_shovel",Self::StoneShovel=>"minecraft:stone_shovel"} }
     pub fn recipe(self)->&'static str { match self {Self::Planks=>"oak_planks",Self::Sticks=>"stick",Self::Table=>"crafting_table",Self::WoodPick=>"wooden_pickaxe",Self::StonePick=>"stone_pickaxe",Self::WoodAxe=>"wooden_axe",Self::StoneAxe=>"stone_axe",Self::WoodShovel=>"wooden_shovel",Self::StoneShovel=>"stone_shovel"} }

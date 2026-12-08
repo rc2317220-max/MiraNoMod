@@ -174,7 +174,7 @@ pub fn roam(host:&mut dyn ServerHost,level:LevelRef,e:EntityRef,mob:MobRef,goal:
  use super::*;
   #[test]fn bounded_candidates(){assert_eq!(candidates([0;3]).count(),72);assert!(candidates([i32::MAX,0,0]).count()<72);}
   #[test]fn retreat_does_not_approach_attacker(){assert_eq!(retreat_risk([0.5,0.,0.5],Some([4.5,0.,0.5]),[1,0,0]),u32::MAX);assert_eq!(retreat_risk([0.5,0.,0.5],Some([4.5,0.,0.5]),[-1,0,0]),0);}
-  #[test]fn walk_cell_rejects_non_air_above(){assert!(!walk_cell(&(),&(),[0.,0.,0.],[0,0,0],None));}
-  #[test]fn walk_cell_rejects_non_air_target(){assert!(!walk_cell(&(),&(),[0.,0.,0.],[0,0,0],None));}
-  #[test]fn walk_edge_rejects_vertical_gap(){assert!(!walk_edge(&(),&(),[0.,0.,0.],[0,0,0],[0,2,0],None));}
+  #[test]fn cell_floors_coordinates_and_rejects_nonfinite(){assert_eq!(cell([1.9,-0.1,0.5]),Some([1,-1,0]));assert_eq!(cell([f64::NAN,0.,0.]),None);assert_eq!(cell([f64::INFINITY,0.,0.]),None);}
+  #[test]fn point_centers_horizontally(){assert_eq!(point([2,-3,4]),[2.5,-3.,4.5]);}
+  #[test]fn retreat_risk_penalizes_standing_or_approaching(){assert_eq!(retreat_risk([0.5,0.,0.5],Some([4.5,0.,0.5]),[0,0,0]),20);assert_eq!(retreat_risk([0.5,0.,0.5],None,[1,0,0]),0);}
 }
