@@ -20,6 +20,7 @@ mod handover;
 mod materials;
 mod survey;
 mod spatial;
+mod landmarks;
 mod navigation;
 mod pending;
 mod work;
@@ -206,6 +207,7 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
             agent.with_context(host,p,e,|c|c.resource(goal));
             return if matches!(intent,D::Survey(_)){survey::observe(host,e,goal)}else{survey::recall(host,e,goal)};
         },
+        D::Landmark(request)=>return handle_landmark(host,p,e,request),
         D::Build(design)=>{
             agent.with_context(host,p,e,|c|c.remember(design));
             return project_summary(agent,host,e,design);
@@ -243,7 +245,7 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
                 O::Forgot=>"Mira: Descartei o rascunho desta conversa, sem modificar o mundo.".into(),
                 O::Resource(q)=>query(q,host),
                 O::NoResource=>"Mira: De qual recurso você está falando, madeira ou pedra?".into(),
-                O::Capabilities=>"Mira: Nesta revisão posso interpretar modos de movimento, consultar meu estado, planejar casas, muros e plataformas, observar e lembrar madeira e pedra, tentar transferir ou recolher materiais oferecidos e usar a mochila experimental. Também posso tentar fabricar tábuas, gravetos e bancadas, e ferramentas de madeira e pedra perto de uma bancada real. Posso tentar equipá-las pela mochila e preparar um kit ou uma picareta fabricando ingredientes intermediários. A mineração experimental de carvalho e pedra em mundo local pode preparar ferramentas próprias. A construção exige marcar o terreno e confirmar o projeto; uma confirmação separada pode autorizar a extração de materiais visíveis fora da área protegida. Tudo depende de estoque, segurança e verificação real. A voz no Android ainda não está disponível.".into(),
+                O::Capabilities=>"Mira: Nesta revisão posso interpretar modos de movimento, consultar meu estado, planejar casas, muros e plataformas, observar e lembrar madeira e pedra, guardar e consultar lugares nomeados com persistência, tentar transferir ou recolher materiais oferecidos e usar a mochila experimental. Também posso tentar fabricar tábuas, gravetos e bancadas, e ferramentas de madeira e pedra perto de uma bancada real. Posso tentar equipá-las pela mochila e preparar um kit ou uma picareta fabricando ingredientes intermediários. A mineração experimental de carvalho e pedra em mundo local pode preparar ferramentas próprias. A construção exige marcar o terreno e confirmar o projeto; uma confirmação separada pode autorizar a extração de materiais visíveis fora da área protegida. Tudo depende de estoque, segurança e verificação real. A voz no Android ainda não está disponível.".into(),
                 O::Batch(queries)=>{
                     let mut lines=Vec::new();
                     for q in queries.into_iter().flatten(){let line=query(q,host);lines.push(line.strip_prefix("Mira: ").unwrap_or(&line).to_owned());}
@@ -297,6 +299,84 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
         },
         Decision::Refuse(s)=>format!("Mira: {s}"),
         Decision::Adapt(_)=>"Mira: Preciso cuidar da minha segurança primeiro.".into(),
+    }
+}
+fn handle_landmark(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,req:landmarks::Request)->String{
+    let Some(id)=body::registered_identity(host,e) else{return "Mira: Não consegui confirmar minha identidade registrada.".into();};
+    let Some(world)=host.world_dir() else{return "Mira: Diretório do mundo indisponível.".into();};
+    let Some(level)=p.entity().level(host).filter(|l|l.in_place(host)) else{return "Mira: Mundo indisponível.".into();};
+    let Some(dim)=level.dimension().id(host).map(|s|s.to_owned()) else{return "Mira: Não consegui confirmar a dimensão.".into();};
+    let Some(tick)=level.game_time(host).and_then(|t|u64::try_from(t).ok()) else{return "Mira: Relógio do mundo indisponível.".into();};
+    let Ok((mut mem,used_bak))=landmarks::PlaceMemory::load_with_backup(&world,id.owner) else{
+        return "Mira: Minha memória de lugares não pôde ser lida com segurança; não vou sobrescrever o arquivo existente.".into();
+    };
+    let bak_note=if used_bak{" (Atenção: o arquivo principal falhou na leitura; carreguei o backup somente para leitura.)"}else{""};
+    match req{
+        landmarks::Request::Remember{name,overwrite}=>{
+            let Some(raw_pos)=p.entity().position(host).filter(|v|v.iter().all(|x|x.is_finite()&&*x>=f64::from(i32::MIN)&&*x<=f64::from(i32::MAX))) else{
+                return "Mira: Não consegui confirmar sua posição atual.".into();
+            };
+            let pos=raw_pos.map(|x|x.floor() as i32);
+            let origin=if e.level(host)==Some(level)&&e.position(host).is_some_and(|m|dist(m,raw_pos)<=10.){
+                landmarks::Origin::Observed
+            }else{
+                landmarks::Origin::PlayerClaim
+            };
+            match mem.remember(&name,&dim,pos,origin,p.uuid(),tick,tick,landmarks::Access::Shared,"",overwrite){
+                landmarks::RememberOutcome::Saved|landmarks::RememberOutcome::Updated=>{
+                    if mem.save(&world).is_err(){return "Mira: Não consegui gravar a memória de lugares sem risco aos dados existentes.".into();}
+                    let [x,y,z]=pos;
+                    format!("Mira: Registrei '{name}' em {x}, {y}, {z} ({dim}) como {}.{bak_note}",origin.label())
+                }
+                landmarks::RememberOutcome::Conflict(old)=>{
+                    let [x,y,z]=old.pos;
+                    format!("Mira: Já existe um lugar salvo como '{}' em {x}, {y}, {z} ({}). Se quiser substituir, diga @Mira, atualize o lugar {} para cá.{bak_note}",old.name,old.dim,old.name)
+                }
+                landmarks::RememberOutcome::Full=>"Mira: Minha memória de lugares atingiu o limite de 128 registros.".into(),
+                landmarks::RememberOutcome::Denied=>"Mira: Você não tem permissão para alterar esse lugar salvo.".into(),
+                landmarks::RememberOutcome::Invalid=>"Mira: Nome, dimensão ou coordenadas inválidas para salvar esse lugar.".into(),
+            }
+        }
+        landmarks::Request::Recall(name)=>{
+            if let Some(place)=mem.get(&name,p.uuid()){
+                let [x,y,z]=place.pos;
+                format!("Mira: '{}' está em {x}, {y}, {z} ({}). Origem: {}; confiança: {}; acesso: {}.{bak_note}",place.name,place.dim,place.origin.label(),place.confidence.label(),place.access.label())
+            }else{
+                format!("Mira: Não tenho nenhum lugar salvo como '{name}' disponível para você.{bak_note}")
+            }
+        }
+        landmarks::Request::List=>{
+            let places=mem.list(p.uuid());
+            if places.is_empty(){return format!("Mira: Ainda não tenho lugares salvos disponíveis para você.{bak_note}");}
+            let total=places.len();
+            let shown:Vec<String>=places.into_iter().take(10).map(|pl|format!("{} ({}, {}, {} em {})",pl.name,pl.pos[0],pl.pos[1],pl.pos[2],pl.dim)).collect();
+            format!("Mira: Lugares salvos ({total}): {}.{bak_note}",shown.join("; "))
+        }
+        landmarks::Request::Rename{old,new}=>{
+            match mem.rename(&old,&new,p.uuid()){
+                Ok(())=>if mem.save(&world).is_err(){"Mira: Não consegui gravar a renomeação sem risco aos dados.".into()}else{format!("Mira: Renomeei '{old}' para '{new}'.")},
+                Err(landmarks::MutateError::NotFound)=>format!("Mira: Não encontrei o lugar '{old}'."),
+                Err(landmarks::MutateError::Denied)=>"Mira: Você não tem permissão para renomear esse lugar.".into(),
+                Err(landmarks::MutateError::DuplicateTarget)=>format!("Mira: Já existe um lugar salvo como '{new}'."),
+                Err(landmarks::MutateError::InvalidName)=>"Mira: Nome inválido para o lugar.".into(),
+            }
+        }
+        landmarks::Request::Forget(name)=>{
+            match mem.forget(&name,p.uuid()){
+                Ok(removed)=>if mem.save(&world).is_err(){"Mira: Não consegui gravar a remoção sem risco aos dados.".into()}else{format!("Mira: Esqueci o lugar '{}'.",removed.name)},
+                Err(landmarks::MutateError::NotFound)=>format!("Mira: Não encontrei o lugar '{name}'."),
+                Err(landmarks::MutateError::Denied)=>"Mira: Você não tem permissão para apagar esse lugar.".into(),
+                Err(_)=>"Mira: Nome inválido para remover.".into(),
+            }
+        }
+        landmarks::Request::SetAccess{name,access}=>{
+            match mem.set_access(&name,access,p.uuid()){
+                Ok(())=>if mem.save(&world).is_err(){"Mira: Não consegui gravar a permissão sem risco aos dados.".into()}else{format!("Mira: Defini o acesso de '{name}' como {}.",access.label())},
+                Err(landmarks::MutateError::NotFound)=>format!("Mira: Não encontrei o lugar '{name}'."),
+                Err(landmarks::MutateError::Denied)=>"Mira: Você não tem permissão para mudar o acesso desse lugar.".into(),
+                Err(_)=>"Mira: Nome inválido para o lugar.".into(),
+            }
+        }
     }
 }
 fn project_summary(agent:&MiraMod,host:&mut dyn ServerHost,e:EntityRef,d:construction::Design)->String{
@@ -826,9 +906,9 @@ impl Hooks for MiraMod {
                 .take_matching(self.clock_ms(),4,|d|d.level==event.level);
             for d in pending{
                 if host.player(d.player.uuid())!=Some(d.player)||d.player.entity().level(host)!=Some(event.level){continue;}
+                let tone=if matches!(d.intent,dialogue::Intent::Greeting|dialogue::Intent::Attention){voice::Tone::Social}else{voice::Tone::Normal};
                 let line=handle_dialogue(self,host,d.player,d.intent,d.ticket.as_ref(),d.stock_offer.as_ref(),d.anchor.as_ref(),d.container.as_ref());
                 if let Some(e)=nearby_owned(host,d.player,6.){
-                    let tone=if matches!(d.intent,dialogue::Intent::Greeting|dialogue::Intent::Attention){voice::Tone::Social}else{voice::Tone::Normal};
                     self.private_reply(host,d.player,e,&line,tone);
                 }else{reply(host,d.player,&line);}
             }
@@ -870,10 +950,10 @@ impl Hooks for MiraMod {
         if event.player_id<=0 || p.entity().id()!=event.player_id as u32 {return Flow::Continue;}
         if !self.admit_dialogue(p.uuid()){return Flow::Continue;}
         let Some(level)=p.entity().level(host) else{return Flow::Continue;};
-        let transfer=match intent{
+        let transfer=match &intent{
             dialogue::Intent::ReceiveTool=>Some(materials::Transfer::Tool{give:true}),
             dialogue::Intent::ReturnTool=>Some(materials::Transfer::Tool{give:false}),
-            dialogue::Intent::Transfer(t)=>Some(t),
+            dialogue::Intent::Transfer(t)=>Some(*t),
             _=>None,
         };
         let ticket=if let Some(spec)=transfer{
@@ -883,9 +963,9 @@ impl Hooks for MiraMod {
             };
             Some(t)
         }else{None};
-        let stock_offer=match intent {
+        let stock_offer=match &intent {
             dialogue::Intent::Pack(request) if request.receive_spec().is_some()=>{
-                let Some(offer)=nearby_owned(host,p,3.).and_then(|e|pack::capture_stock(host,p,e,request))else{
+                let Some(offer)=nearby_owned(host,p,3.).and_then(|e|pack::capture_stock(host,p,e,*request))else{
                     event.replies.push(Text::literal("Mira: Não consegui confirmar os materiais oferecidos na sua mão."));
                     return Flow::Continue;
                 };
@@ -893,13 +973,13 @@ impl Hooks for MiraMod {
             }
             _=>None,
         };
-        let anchor=if intent==dialogue::Intent::MarkBuild{
+        let anchor=if matches!(intent,dialogue::Intent::MarkBuild){
             let Some(anchor)=nearby_owned(host,p,6.).and_then(|e|building::capture(host,p,e))else{
                 event.replies.push(Text::literal("Mira: Não consegui confirmar o topo do bloco de chão para marcar o projeto."));return Flow::Continue;
             };
             Some(anchor)
         }else{None};
-        let container=if let dialogue::Intent::Storage(request)=intent{
+        let container=if let dialogue::Intent::Storage(request)=&intent{
             let Some(container)=nearby_owned(host,p,3.).and_then(|e|storage::capture(host,p,e,request.container))else{
                 event.replies.push(Text::literal("Mira: Olhe diretamente para um recipiente simples, acessível e próximo de nós, sem bloqueios."));return Flow::Continue;
             };

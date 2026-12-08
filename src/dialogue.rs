@@ -3,9 +3,9 @@
 const MAX_CHAT_BYTES: usize = 1024;
 const MENTION: &str = "@Mira";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Intent {
-    Summon, Attention, Greeting, Follow, Stay, Autonomous, Status, ReceiveTool, ReturnTool, Transfer(crate::materials::Transfer), Pack(crate::materials::PackRequest), Storage(crate::storage_contract::Request), Survey(crate::materials::Search), Recall(crate::materials::Search), Work(crate::work::Request), Build(crate::construction::Design), MarkBuild, ExecuteBuild, ExecuteBuildWithGather, Language(crate::language::Request), Clarify,
+    Summon, Attention, Greeting, Follow, Stay, Autonomous, Status, ReceiveTool, ReturnTool, Transfer(crate::materials::Transfer), Pack(crate::materials::PackRequest), Storage(crate::storage_contract::Request), Survey(crate::materials::Search), Recall(crate::materials::Search), Landmark(crate::landmarks::Request), Work(crate::work::Request), Build(crate::construction::Design), MarkBuild, ExecuteBuild, ExecuteBuildWithGather, Language(crate::language::Request), Clarify,
 }
 
 fn identifier(c: char) -> bool {
@@ -73,7 +73,7 @@ pub fn parse(raw: &str) -> Option<Intent> {
         "marque o local do projeto" | "marque a construção onde estou olhando" => Intent::MarkBuild,
         "execute o projeto marcado" | "construa o projeto marcado" => Intent::ExecuteBuild,
         "execute o projeto marcado e extraia os materiais que faltarem" | "construa o projeto marcado e extraia os materiais que faltarem" => Intent::ExecuteBuildWithGather,
-        _ => crate::storage_contract::parse(words).map(Intent::Storage).or_else(||crate::materials::parse_pack(words).map(Intent::Pack)).or_else(||crate::materials::parse(words).map(Intent::Transfer)).or_else(||crate::materials::Search::parse(words).map(Intent::Survey)).or_else(||crate::materials::Search::recall(words).map(Intent::Recall)).or_else(||crate::work::parse(words).map(Intent::Work)).or_else(||crate::construction::Design::parse(words).map(Intent::Build)).or_else(||crate::language::parse(words).map(Intent::Language)).unwrap_or(Intent::Clarify),
+        _ => crate::storage_contract::parse(words).map(Intent::Storage).or_else(||crate::materials::parse_pack(words).map(Intent::Pack)).or_else(||crate::materials::parse(words).map(Intent::Transfer)).or_else(||crate::materials::Search::parse(words).map(Intent::Survey)).or_else(||crate::materials::Search::recall(words).map(Intent::Recall)).or_else(||crate::landmarks::parse(words).map(Intent::Landmark)).or_else(||crate::work::parse(words).map(Intent::Work)).or_else(||crate::construction::Design::parse(words).map(Intent::Build)).or_else(||crate::language::parse(words).map(Intent::Language)).unwrap_or(Intent::Clarify),
     })
 }
 
@@ -230,6 +230,16 @@ mod tests {
         assert_eq!(parse("@Mira, pegue dez pães do baú que estou olhando"),Some(Intent::Storage(crate::storage_contract::Request{container:crate::storage_contract::Container::Chest,action:crate::storage_contract::Action::Withdraw(crate::storage_contract::Kind::Bread,10)})));
         assert_eq!(parse("examine o baú que estou olhando"),None);
         assert_eq!(parse("@Mira, pegue pães do baú"),Some(Intent::Clarify));
+    }
+    #[test] fn landmark_requests_require_mention_and_safe_grammar() {
+        use crate::landmarks::Request as L;
+        assert_eq!(parse("@Mira, lembre desse lugar como portal arruinado"),Some(Intent::Landmark(L::Remember{name:"portal arruinado".into(),overwrite:false})));
+        assert_eq!(parse("@Mira, quais as coordenadas da nossa base?"),Some(Intent::Landmark(L::Recall("nossa base".into()))));
+        assert_eq!(parse("@Mira, liste os lugares salvos"),Some(Intent::Landmark(L::List)));
+        assert_eq!(parse("@Mira, renomeie o lugar vila para vila nova"),Some(Intent::Landmark(L::Rename{old:"vila".into(),new:"vila nova".into()})));
+        assert_eq!(parse("@Mira, esqueça o lugar mina"),Some(Intent::Landmark(L::Forget("mina".into()))));
+        assert_eq!(parse("lembre desse lugar como base"),None);
+        assert_eq!(parse("@Mira, não lembre desse lugar como base"),Some(Intent::Clarify));
     }
 }
 
