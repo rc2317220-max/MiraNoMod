@@ -304,3 +304,9 @@ Baú simples/barril: inspeção, transferência real com journal e recibo bilate
 - Alpha.8 laboratório: corrigida recusa previsível whole-game Compile (tabela [features] raiz proibida pelo serviço oficial). Dependências não opcionais, integração única sem cfg de feature, opt-in local preservado. Sem build executado.
 
 - Corrigidas duas chamadas de residência de entidade na branch ElevenLabs: EntityRef::residency(host), conforme teste oficial do pin. Sem alterar semântica. E0308 pendentes de diagnóstico; sem build.
+
+## Preview 8 — correção de tipos e residência (branch ElevenLabs)
+- `engineering_host.rs`: compara o texto de `RegistryName` em vez de `Option<RegistryName>` com `Option<&str>`.
+- `storage.rs`: consulta as três chaves NBT via `Compound::contains_key(&JavaString)`; mantém a recusa de recipientes com loot pendente, inclusive semente.
+- `pickup.rs`: usa `EntityRef::residency(host)` no recibo posterior da coleta, mantendo a exigência de pilha integralmente recolhida e entidade Gone.
+- Quatro incompatibilidades E0308 identificadas por inspeção do código exato, mais uma chamada residual E0599. Rust 1.99.1 recuperado; tentativa offline de resolução do SDK interrompida por dependências ausentes (`image`, `bytemuck_derive`). Sem compilação integral, pacote ou teste ARM64. Main e branch de pacote anteriores preservadas. Ver evidence/voice-elevenlabs-test.md.
