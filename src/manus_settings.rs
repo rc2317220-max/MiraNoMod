@@ -22,7 +22,7 @@ fn valid_key(s:&str)->bool{!s.is_empty()&&s.len()<=512&&s.bytes().all(|b|b.is_as
 impl Draft{
     fn load(path:&Path)->Self{
         match read(path){
-            Ok(v)=>Self{enabled:v["enabled"].as_bool()==Some(true),stored:v["api_key"].as_str().is_some_and(valid_key),task:v["task_id"].as_str().unwrap_or("").into(),profile:v["agent_profile"].as_str().unwrap_or("lite").into(),chain:v["max_chain_steps"].as_u64().unwrap_or(32).to_string(),valid:true,..Self::default()},
+            Ok(v)=>Self{enabled:v["enabled"].as_bool()==Some(true),stored:v["api_key"].as_str().is_some_and(valid_key),task:v["task_id"].as_str().unwrap_or("").into(),profile:v["agent_profile"].as_str().unwrap_or("lite").into(),chain:v["max_chain_steps"].as_u64().unwrap_or(0).to_string(),valid:true,..Self::default()},
             Err(_)=>Self::default()
         }
     }
@@ -37,7 +37,7 @@ fn updated(mut v:Value,d:&Draft)->Result<Value,&'static str>{
     let task=if d.task.trim().is_empty()&&!enabled{String::new()}else{crate::manus::parse_task_link(&d.task).ok_or("Cole o link da Mira treinada")?};
     let profile=d.profile.trim().to_ascii_lowercase();
     if !["lite","standard","max","flex"].contains(&profile.as_str()){return Err("Perfil: lite, standard, max ou flex");}
-    let chain=d.chain.parse::<u64>().ok().filter(|n|(1..=64).contains(n)).ok_or("Etapas: 1 a 64")?;
+    let chain=d.chain.parse::<u64>().ok().filter(|n|*n<=9999).ok_or("Etapas: 0 = sem teto")?;
     let key=key.to_owned();
     let o=v.as_object_mut().ok_or("Configuração inválida")?;
     o.insert("enabled".into(),json!(enabled));o.insert("api_key".into(),json!(key));o.insert("task_id".into(),json!(task));
@@ -56,9 +56,14 @@ fn save(path:&Path,d:&Draft)->Result<(),&'static str>{
     if r.is_err(){let _=fs::remove_file(&tmp);}r
 }
 #[derive(Clone,Default)]
-pub struct Settings{draft:Arc<Mutex<Option<(PathBuf,Draft)>>>}
+pub struct Settings{draft:Arc<Mutex<Option<(PathBuf,Draft)>>>,check:Arc<Mutex<Option<Option<String>>>>}
 impl Settings{
     pub fn close(&self){self.draft.lock().unwrap_or_else(|e|e.into_inner()).take();}
+    pub fn save_current(&self)->Result<(),&'static str>{
+        let mut g=self.draft.lock().unwrap_or_else(|e|e.into_inner());
+        let Some((path,d))=g.as_mut()else{return Err("Reabra configuração Manus");};
+        save(path,d)?;*d=Draft::load(path);Ok(())
+    }
     pub fn init(&self,host:&dyn ClientHost,event:&mut ScreenInitPostEvent<'_>,x:f32,y:f32,w:f32){
         let path=host.config_dir().join(crate::manus::LOCAL_FILE);
         let mut g=self.draft.lock().unwrap_or_else(|e|e.into_inner());
@@ -81,15 +86,34 @@ impl Settings{
         let s=self.draft.clone();
         event.widgets.add_text_field(TextField::new([x,y+101.,w*0.65-2.,20.],16).value(d.profile.clone()).hint(Text::literal("Perfil lite")).on_change(move|v,_|{if let Some((_,d))=s.lock().unwrap_or_else(|e|e.into_inner()).as_mut(){d.profile=v.into();}}));
         let s=self.draft.clone();
-        event.widgets.add_text_field(TextField::new([x+w*0.65+2.,y+101.,w*0.35-2.,20.],2).value(d.chain.clone()).hint(Text::literal("Etapas")).on_change(move|v,_|{if let Some((_,d))=s.lock().unwrap_or_else(|e|e.into_inner()).as_mut(){d.chain=v.into();}}));
-        event.widgets.add_widget(Box::new(StringWidget::new([x,y+124.,w,10.],Text::literal("Perfil / etapas por objetivo"))));
+        event.widgets.add_text_field(TextField::new([x+w*0.65+2.,y+101.,w*0.35-2.,20.],4).value(d.chain.clone()).hint(Text::literal("Etapas")).on_change(move|v,_|{if let Some((_,d))=s.lock().unwrap_or_else(|e|e.into_inner()).as_mut(){d.chain=v.into();}}));
+        event.widgets.add_widget(Box::new(StringWidget::new([x,y+124.,w,10.],Text::literal("Perfil / etapas (0 = sem teto)"))));
         let s=self.draft.clone();
         event.widgets.add_button(Button::new([x,y+138.,w,20.],Text::literal("Salvar Manus"),move|button,_|{
             let mut g=s.lock().unwrap_or_else(|e|e.into_inner());
             let Some((path,d))=g.as_mut()else{button.message=Text::literal("Reabra configurações");return;};
             match save(path,d){Ok(())=>{*d=Draft::load(path);button.message=Text::literal("Manus salvo!");},Err(e)=>button.message=Text::literal(e)}
         }));
-        event.widgets.add_widget(Box::new(StringWidget::new([x,y+164.,w,10.],Text::literal("Não cria nova conversa."))));
+        let check=self.check.clone();let settings=self.clone();
+        event.widgets.add_button(Button::new([x,y+160.,w,20.],Text::literal("Testar API Manus"),move|button,host|{
+            {
+                let mut result=check.lock().unwrap_or_else(|e|e.into_inner());
+                match result.as_ref(){
+                    Some(Some(msg))=>{button.message=Text::literal(msg.clone());*result=None;return;},
+                    Some(None)=>{button.message=Text::literal("Testando... toque novamente");return;},
+                    None=>{}
+                }
+            }
+            if let Err(e)=settings.save_current(){button.message=Text::literal(e);return;}
+            let dir=host.config_dir().to_path_buf();
+            *check.lock().unwrap_or_else(|e|e.into_inner())=Some(None);
+            let result=check.clone();
+            if std::thread::Builder::new().name("mira-manus-check".into()).spawn(move||{
+                let msg=crate::manus::verify_config(&dir).unwrap_or_else(|e|e);
+                *result.lock().unwrap_or_else(|e|e.into_inner())=Some(Some(msg));
+            }).is_err(){*check.lock().unwrap_or_else(|e|e.into_inner())=None;button.message=Text::literal("Falha ao iniciar teste");return;}
+            button.message=Text::literal("Testando... toque novamente");
+        }));
     }
 }
 #[cfg(test)]mod tests{
