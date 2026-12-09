@@ -2,6 +2,7 @@
 mod brain;
 mod experience;
 mod knowledge;
+mod slot_knowledge;
 mod strategy;
 mod visual;
 mod dialogue;

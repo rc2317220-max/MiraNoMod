@@ -1,0 +1,29 @@
+{
+  "mc26_sha256": "5669ad93940dfad6deb673ecdf42d49e717baaa260637a432e0c5e8a8a5d5ab3",
+  "mcmeta_sha256": "43f61331829f925a6ef4deb96cc055f5008030d9cee574d4661dd4ae28339b29",
+  "wiki_sha256": "07d356c03f44bfe19dd01bd00f58f4e534c5f55419952c8408880cda991de9f4",
+  "common_json": 8369,
+  "semantic_matches": 8365,
+  "differing": [
+    "worldgen/flat_level_generator_preset/desert.json",
+    "worldgen/flat_level_generator_preset/overworld.json",
+    "worldgen/flat_level_generator_preset/snowy_kingdom.json",
+    "worldgen/flat_level_generator_preset/water_world.json"
+  ],
+  "version": "26.3",
+  "recipes": 2042,
+  "crafting_projections": 1185,
+  "alternative_recipes": 198,
+  "component_results_excluded": 17,
+  "item_tags": 236,
+  "items": 1658,
+  "blocks": 1286,
+  "entities": 161,
+  "biomes": 67,
+  "registries": 95,
+  "wiki_pages": 10,
+  "wiki_text_blocks": 1206,
+  "python_conversion": "passed on supplied archive; 1185 JSON/TSV pairs compared; stick/copper torch/iron pickaxe checks passed",
+  "rust": "four tests written, not compiled",
+  "runtime": "not integrated"
+}

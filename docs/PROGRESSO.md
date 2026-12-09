@@ -322,3 +322,6 @@ Baú simples/barril: inspeção, transferência real com journal e recibo bilate
 
 ## KNOW-01 — pacote expandido e formato V2 (2026-12-09)
 - ZIP fornecido: verificação independente de 27/27 hashes e tamanhos, 1.684 linhas V2 válidas e equivalentes ao V1. Parser Rust agora aceita ambos, preserva geometria e rejeita inconsistências de estação/slots. Três testes escritos, não executados (rustc ausente). Overlay 26.3 não é catálogo completo; não incorporados dados brutos nem autoridade de execução. Próximo: catálogo ativo e correspondência de grid real no SDK Preview 8.
+
+## KNOW-01 — catálogo 26.3 com alternativas (2026-12-09)
+- Conversão Python dos arquivos fornecidos e verificação 1.185/1.185 JSON/TSV. Importador mc26 com tags recursivas, alternativas e geometria, preservação de dados declarativos e amostra Wiki histórica. Novo slot_knowledge.rs permite selecionar uma grade de uma fabricação a partir de estoque e alternativas, sem consumo duplo; quatro testes escritos, não executados. Não conecta executor nem carrega catálogo automaticamente. Próximo: API ativa, adaptar receita por recipe_for e revalidar grid, componentes e remainders; depois unir com planejamento multietapas e diálogo.
