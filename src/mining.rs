@@ -16,7 +16,7 @@ mod native{
         nav:navigation::Navigator,crack:Option<[i32;3]>,last_stage:i32,
         alternatives:Alternatives,preparation:Option<PreparationReceipt>,tool_bound:bool,paused:bool,
         protected:BTreeSet<work::Cell>,supply:bool,usable:u32,
-        scan_base:Option<f64>,scan_turns:u8,scan_after:u64,
+        scan_base:Option<f64>,scan_turns:u8,scan_after:u64,exact_target:bool,
         experience:Option<crate::knowledge::Experience>,target_started:u64,
     }
     pub fn authorized(host:&dyn ServerHost,p:PlayerRef,e:EntityRef,level:LevelRef)->bool{
@@ -125,6 +125,17 @@ mod native{
         }
         /// An inventory goal authorizes exactly the requested useful quantity,
         /// with at most 16 physical breaks per batch and normal safety gates.
+        pub fn start_at(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,at:[i32;3],now:u64)->Option<Self>{
+            let level=e.level(host)?;
+            let state=level.block_state(host,at)?;
+            let id=state.block().id(host)?;
+            let kind=crate::knowledge::rules().iter().find(|r|r.item.matches(id)).map(|r|r.item)?;
+            let t=Target{at,state,kind};
+            if !authorized(host,p,e,level)||!local_rules(host,level)||!valid(host,p,e,level,t)
+                ||!ray(host,e,level,e.eye_position(host)?,at).is_some_and(|d|d<=8.0){return None;}
+            let mut job=Self::start_inner(host,p,e,kind,1,now,BTreeSet::new(),false)?;
+            job.target=Some(t);job.exact_target=true;Some(job)
+        }
         pub fn start_goal(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,kind:MineKind,goal:u32,now:u64)->Option<Self>{
             Self::start_inner(host,p,e,kind,goal,now,BTreeSet::new(),true)
         }
@@ -143,7 +154,7 @@ mod native{
             let target=select(host,p,e,level,kind,&alternatives,&protected,supply,experience.as_ref());
             Some(Self{body:e,player:p,level,uuid:e.uuid(host)?,kind,goal,done:0,loot:0,deadline:now.saturating_add(90_000),
                 target,dig:Dig::default(),tool:None,receipt:None,nav:navigation::Navigator::default(),crack:None,last_stage:-1,
-                alternatives,preparation:None,tool_bound:false,paused:false,protected,supply,usable:0,scan_base:None,scan_turns:0,scan_after:now,experience,target_started:now})
+                alternatives,preparation:None,tool_bound:false,paused:false,protected,supply,usable:0,scan_base:None,scan_turns:0,scan_after:now,exact_target:false,experience,target_started:now})
         }
         pub fn completed(&self)->bool{!self.issued()&&if self.supply{self.usable>=self.goal}else{self.done>=self.goal}}
         pub fn confirmed_blocks(&self)->u32{self.done}
@@ -165,7 +176,7 @@ mod native{
         }
         fn replace_target(&mut self,host:&mut dyn ServerHost,mob:MobRef,t:Target,reason:&str)->Option<String>{
             self.clear(host);let _=mob.stop(host);
-            if !self.alternatives.reject(t.at){return self.finish(host,reason);}
+            if self.exact_target||!self.alternatives.reject(t.at){return self.finish(host,reason);}
             self.target=None;self.tool=None;self.tool_bound=false;self.dig=Dig::default();self.nav=navigation::Navigator::default();
             None
         }
@@ -206,6 +217,7 @@ mod native{
             self.paused=false;
             if !authorized(host,self.player,self.body,self.level){return self.finish(host,"As condições de trabalho ou a autorização mudaram.");}
             if self.target.is_none(){
+                if self.exact_target{return self.finish(host,"O alvo exato deixou de estar disponível; não escolherei outro.");}
                 if now<self.scan_after{return None;}
                 let _=mob.stop(host);
                 self.target=select(host,self.player,self.body,self.level,self.kind,&self.alternatives,&self.protected,self.supply,self.experience.as_ref());
