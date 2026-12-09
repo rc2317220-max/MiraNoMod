@@ -20,6 +20,20 @@ pub struct Routine{
     home:Option<Cell>,active:Option<(Action,u64)>,last_tick:Option<u64>,
     visited:VecDeque<Cell>,rejected:VecDeque<(Cell,u64)>,look:u8,
     trips:u8,next_scan:u64,paused:bool,
+    /// Learned reachability per compass sector around home: (reached, failed), decayed.
+    sectors:[(u8,u8);8],
+}
+/// Eight compass sectors around `home`; None at home itself.
+fn sector(home:Cell,p:Cell)->Option<usize>{
+    let (dx,dz)=(i64::from(p[0])-i64::from(home[0]),i64::from(p[2])-i64::from(home[2]));
+    if dx==0&&dz==0{return None;}
+    // Octant from signs and the 2.414 (tan 67.5°) ratio, without floating point.
+    let (ax,az)=(dx.abs()*1000,dz.abs()*1000);
+    let axis=if ax>az*2414/1000{0}else if az>ax*2414/1000{2}else{1};
+    Some(match (dx>=0,dz>=0,axis){
+        (true,_,0)=>0,(true,true,1)=>1,(_,true,2)=>2,(false,true,1)=>3,
+        (false,_,0)=>4,(false,false,1)=>5,(_,false,2)=>6,(true,false,1)=>7,_=>0,
+    })
 }
 fn distance(a:Cell,b:Cell)->u64{a.iter().zip(b).map(|(x,y)|u64::from(x.abs_diff(y))).sum()}
 fn remember<T:PartialEq>(v:&mut VecDeque<T>,value:T,cap:usize){
@@ -37,7 +51,21 @@ impl Routine{
         if now<self.next_scan{return false;}
         self.next_scan=now.saturating_add(160);true
     }
+    fn learn(&mut self,goal:Cell,reached:bool){
+        let Some(home)=self.home else{return;};
+        let Some(i)=sector(home,goal)else{return;};
+        let (ok,bad)=&mut self.sectors[i];
+        if reached{*ok=ok.saturating_add(1);}else{*bad=bad.saturating_add(1);}
+        if *ok>=8||*bad>=8{*ok/=2;*bad/=2;}
+    }
+    /// 0 = no evidence against the sector, 2 = it mostly fails.
+    fn penalty(&self,p:Cell)->u8{
+        let Some(i)=self.home.and_then(|h|sector(h,p))else{return 0;};
+        let (ok,bad)=self.sectors[i];
+        if bad>=2&&bad>ok.saturating_mul(2){2}else if bad>ok{1}else{0}
+    }
     pub fn failed(&mut self,goal:Cell,now:u64){
+        self.learn(goal,false);
         self.rejected.retain(|(p,t)|*p!=goal&&*t>now);
         remember(&mut self.rejected,(goal,now.saturating_add(200)),MAX_REJECTED);
         self.active=Some((Action::Rest,now.saturating_add(30)));
@@ -62,6 +90,7 @@ impl Routine{
         if let Some((a,until))=self.active{
             match a{
                 Action::Roam(goal)|Action::Return(goal) if pos==goal=>{
+                    if matches!(a,Action::Roam(_)){self.learn(goal,true);}
                     self.trips=self.trips.saturating_add(1);
                     let i=self.look;self.look=(i+1)%4;
                     return self.hold(Action::Observe(i),now.saturating_add(40));
@@ -94,7 +123,7 @@ impl Routine{
         candidates.sort_by_key(|p|{
             let h=distance(home,*p);
             let visits=self.visited.iter().rev().position(|v|v==p).map_or(0,|i|MAX_VISITED-i);
-            (if returning{h}else{0},visits,distance(pos,*p),*p)
+            (if returning{h}else{0},if returning{0}else{self.penalty(*p)},visits,distance(pos,*p),*p)
         });
         let Some(goal)=candidates.first().copied()else{
             let i=self.look;self.look=(i+1)%4;
@@ -145,6 +174,28 @@ mod tests{
         r.decide(60,[3,0,0],1.,Vec::new);
         let a=r.decide(100,[0;3],1.,||vec![[3,0,0],[-3,0,0]]);
         assert_eq!(a,Action::Roam([-3,0,0]));
+    }
+    #[test]fn sectors_cover_compass(){
+        assert_eq!(sector([0;3],[0,5,0]),None);
+        let got:Vec<_>=[[5,0,0],[5,0,5],[0,0,5],[-5,0,5],[-5,0,0],[-5,0,-5],[0,0,-5],[5,0,-5]].iter().map(|p|sector([0;3],*p).unwrap()).collect();
+        assert_eq!(got,(0..8).collect::<Vec<_>>());
+    }
+    #[test]fn exploration_learns_to_avoid_failing_directions(){
+        let mut r=Routine::default();r.decide(0,[0;3],1.,Vec::new);
+        // East keeps failing (blocked path), west is reachable.
+        for t in 0..3u64{r.failed([4+t as i32,0,0],t);}
+        r.learn([-4,0,0],true);
+        // Rejections expire, but the learned penalty remains and biases the choice
+        // even though the eastern cell is closer.
+        let a=r.decide(1000,[0;3],1.,||vec![[3,0,0],[-4,0,0]]);
+        assert_eq!(a,Action::Roam([-4,0,0]));
+        assert_eq!(r.penalty([6,0,1]),2);assert_eq!(r.penalty([-6,0,0]),0);
+    }
+    #[test]fn learned_penalty_decays_with_new_successes(){
+        let mut r=Routine::default();r.decide(0,[0;3],1.,Vec::new);
+        r.failed([4,0,0],0);r.failed([5,0,0],1);
+        for _ in 0..10{r.learn([4,0,0],true);}
+        assert_eq!(r.penalty([4,0,0]),0);
     }
     #[test]fn routine_respects_manhattan_radius(){
         let mut r=Routine::default();r.decide(0,[0;3],1.,Vec::new);
