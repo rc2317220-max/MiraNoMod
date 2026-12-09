@@ -26,6 +26,18 @@ impl Energy{
 /// Iron repair is a timed, interruptible preparation, not a world mutation.
 /// Consumption and native heal are performed by the inventory adapter.
 pub const IRON_REPAIR_HP:f32=4.;
+/// Classify the immediate native heal observation. Never refund an ambiguous
+/// effect, and never claim a repair solely because iron was removed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum HealOutcome { Applied(f32), Refused, Uncertain }
+pub fn repair_outcome(before:f32,max:f32,accepted:bool,after:Option<f32>)->HealOutcome{
+    if !IronRepair::eligible(before,max){return HealOutcome::Uncertain;}
+    let Some(after)=after.filter(|h|h.is_finite()&&*h>0.&&*h<=max)else{return HealOutcome::Uncertain;};
+    let gain=after-before;
+    if accepted&&gain>0.&&gain<=IRON_REPAIR_HP{return HealOutcome::Applied(gain);}
+    if !accepted&&after==before{return HealOutcome::Refused;}
+    HealOutcome::Uncertain
+}
 pub const IRON_REPAIR_TICKS:u64=60;
 pub const IRON_REPAIR_COOLDOWN:u64=200;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,6 +175,17 @@ impl Meal{
 
 #[cfg(test)]mod tests{
  use super::*;
+ #[test]fn repair_outcome_confirms_only_bounded_observed_gain(){
+     assert_eq!(repair_outcome(10.,20.,true,Some(14.)),HealOutcome::Applied(4.));
+     assert_eq!(repair_outcome(18.,20.,true,Some(20.)),HealOutcome::Applied(2.));
+     assert_eq!(repair_outcome(10.,20.,false,Some(10.)),HealOutcome::Refused);
+ }
+ #[test]fn repair_outcome_never_refunds_uncertain_healing(){
+     for (accepted,after) in [(true,Some(10.)),(false,Some(14.)),(true,Some(15.)),(false,None),(false,Some(9.)),(true,Some(f32::NAN)),(true,Some(21.))]{
+         assert_eq!(repair_outcome(10.,20.,accepted,after),HealOutcome::Uncertain);
+     }
+     assert_eq!(repair_outcome(0.,20.,false,Some(0.)),HealOutcome::Uncertain);
+ }
  #[test]fn iron_repair_requires_continuous_safe_time(){
      let mut r=IronRepair::default();assert_eq!(r.start(0,10.,20.,true),Ok(()));
      for t in (5..60).step_by(5){assert_eq!(r.step(t,10.,20.,true),RepairStep::Channeling);}

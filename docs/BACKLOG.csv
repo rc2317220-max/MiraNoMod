@@ -104,7 +104,7 @@ V3 Fase 04,TASK-01,Primeira coleta física completa,"Receber ferramenta, coletar
 V3 Fase 04,TASK-02,Fila e reservas,"Pedido concorrente, cancelamento, logout, excedente e entrega",Pendente
 V3 Fase 05,TOKEN-01,Receita shaped 3.0,"4 ferro 2 redstone 2 ametista 1 ouro; único item novo",Candidato escrito; teste pendente
 V3 Fase 05,TOKEN-02,Recuperação idempotente,"1 ou 3 Tokens; falha de spawn e reload; sem cópia ou perda",Pendente
-V3 Fase 05,BODY-04,Autorreparo com ferro,"Até +4 HP, consumo, duração, interrupção e equilíbrio",Núcleo puro testado (IronRepair) e adaptador candidato em pack/lib; runtime pendente
+V3 Fase 05,BODY-04,Autorreparo com ferro,"Até +4 HP, consumo, duração, interrupção e equilíbrio",Núcleo IronRepair com testes históricos; confirmação e restituição candidatas em pack/lib; novos testes e runtime pendentes
 V3 Fase 06,MEM-01,Memória espacial e semântica,"Coordenadas e dimensão, fonte, confiança, TTL, correção",Memória espacial V1 + lugares nomeados (Observed/PlayerClaim) testados; runtime pendente
 V3 Fase 06,MEM-02,Memória longa e privada,"Restart, morte, migração, leitura inválida, backup e ACL",Persistência com checksum, backup e ACL testados; migração e runtime pendentes
 V3 Fase 07,TRANS-06,Camelos e veículos adicionais,Interação e movimento conforme versão,Pendente

@@ -23,10 +23,10 @@ mod native {
     type Contents=StackList<ItemResource>;
     type Key=AttachmentKey<Contents>;
     #[derive(Default)]
-    pub struct Inventory{key:Mutex<Option<Key>>,energy:Mutex<Option<AttachmentKey<crate::metabolism::Energy>>>,meal_blocked:Mutex<Option<u128>>,pending:Mutex<Option<Receipt>>}
+    pub struct Inventory{key:Mutex<Option<Key>>,energy:Mutex<Option<AttachmentKey<crate::metabolism::Energy>>>,meal_blocked:Mutex<Option<u128>>,repair_blocked:Mutex<std::collections::HashSet<u128>>,pending:Mutex<Option<Receipt>>}
     struct Receipt{player:PlayerRef,body:EntityRef,uuid:u128,level:LevelRef,tick:i64,deadline:u64,
         after:Contents,resource:ItemResource,expected:Destination,line:String}
-    enum Destination{Hand(u32),MainHand(u32),PlayerSlot{slot:usize,count:u32},StorageOnly,Container{anchor:crate::storage::Anchor,after:Vec<Option<ItemStack>>},Meal(crate::metabolism::Energy)}
+    enum Destination{Hand(u32),MainHand(u32),PlayerSlot{slot:usize,count:u32},StorageOnly,Repair,Container{anchor:crate::storage::Anchor,after:Vec<Option<ItemStack>>},Meal(crate::metabolism::Energy)}
     /// Owned by the active physical job, not the dialogue receipt queue.
     /// This prevents the next phase from starting merely because a string was returned.
     pub struct PreparationReceipt(Receipt);
@@ -198,6 +198,7 @@ mod native {
         }
         pub fn has_plain_iron(&self,host:&mut dyn ServerHost,e:EntityRef)->bool{
             if self.pending_for(e)||!crate::body::registered(host,e){return false;}
+            if e.uuid(host).is_none_or(|uuid|self.repair_blocked.lock().unwrap_or_else(|e|e.into_inner()).contains(&uuid)){return false;}
             let Some(key)=self.key()else{return false;};
             let Some(before)=read(&key,host,e)else{return false;};
             before.values().any(|(r,n)|*n>0&&item_is(host,r,"minecraft:iron_ingot")&&Self::default_components(host,r))
@@ -210,6 +211,7 @@ mod native {
             if p.entity().level(host)!=Some(level){return Err("precisamos estar na mesma dimensão.");}
             let tick=level.game_time(host).ok_or("tempo indisponível.")?;
             let uuid=e.uuid(host).ok_or("identidade indisponível.")?;
+            if self.repair_blocked.lock().unwrap_or_else(|e|e.into_inner()).contains(&uuid){return Err("reparo bloqueado nesta sessão após resultado incerto; confira a mochila e a vida.");}
             let l=host.living(e).ok_or("corpo indisponível.")?;
             let (h,max)=(l.health(host).ok_or("vida indisponível.")?,l.max_health(host).ok_or("vida máxima indisponível.")?);
             if l.alive(host)!=Some(true)||!crate::metabolism::IronRepair::eligible(h,max){return Err("não preciso de reparo agora.");}
@@ -220,21 +222,51 @@ mod native {
             let slots=AttachedItems::new(&key,Holder::Entity(e.id()),SLOTS,64,|_|true);
             if host.transaction(|host,tx|->Result<(),()>{
                 if !authorized(host,p,e)||e.uuid(host)!=Some(uuid)||e.level(host)!=Some(level)||read(&key,host,e).as_ref()!=Some(&before){return Err(());}
+                if l.health(host)!=Some(h)||l.max_health(host)!=Some(max)||l.alive(host)!=Some(true){return Err(());}
                 if !crate::perception::observe(host,e,l).is_some_and(|(_,s)|s.danger(1.,false)==crate::survival::Danger::None){return Err(());}
                 for &(i,n) in &moves{if slots.extract_at(host,tx,i,&resource,n).map_err(|_|())?!=n{return Err(());}}
                 if read(&key,host,e).as_ref()!=Some(&after){return Err(());}
                 Ok(())
-            }).is_err(){return Err("não consegui confirmar o consumo da barra de ferro; não repetirei.");}
-            let _=l.heal(host,crate::metabolism::IRON_REPAIR_HP);
+            }).is_err()||read(&key,host,e).as_ref()!=Some(&after){
+                self.repair_blocked.lock().unwrap_or_else(|e|e.into_inner()).insert(uuid);
+                return Err("consumo de ferro não confirmado; reparo bloqueado nesta sessão.");
+            }
+            use crate::metabolism::{repair_outcome,HealOutcome,IRON_REPAIR_HP};
+            let accepted=l.heal(host,IRON_REPAIR_HP);
+            let observed=if e.uuid(host)==Some(uuid)&&e.level(host)==Some(level)&&l.alive(host)==Some(true)&&l.max_health(host)==Some(max){l.health(host)}else{None};
+            let (expected_pack,line)=match repair_outcome(h,max,accepted,observed){
+                HealOutcome::Applied(gain)=>(after,format!("Mira: Usei uma barra de ferro e recuperei {gain:.2} HP.")),
+                HealOutcome::Refused=>{
+                    // Restore only the exact original slots, only if the journal
+                    // still equals the post-debit state and native heal refused.
+                    let restored=host.transaction(|host,tx|->Result<(),()>{
+                        if !authorized(host,p,e)||e.uuid(host)!=Some(uuid)||e.level(host)!=Some(level)
+                            ||l.health(host)!=Some(h)||l.max_health(host)!=Some(max)||l.alive(host)!=Some(true)
+                            ||read(&key,host,e).as_ref()!=Some(&after){return Err(());}
+                        for &(i,n) in &moves{if slots.insert_at(host,tx,i,&resource,n).map_err(|_|())?!=n{return Err(());}}
+                        if read(&key,host,e).as_ref()!=Some(&before){return Err(());}
+                        Ok(())
+                    }).is_ok()&&read(&key,host,e).as_ref()==Some(&before);
+                    if !restored{
+                        self.repair_blocked.lock().unwrap_or_else(|e|e.into_inner()).insert(uuid);
+                        return Err("a cura foi recusada e a restituição não foi confirmada; confira a mochila.");
+                    }
+                    (before,"Mira: A cura foi recusada; devolvi a barra de ferro à mochila.".into())
+                }
+                HealOutcome::Uncertain=>{
+                    self.repair_blocked.lock().unwrap_or_else(|e|e.into_inner()).insert(uuid);
+                    return Err("resultado da cura incerto; não vou repor ferro nem repetir o reparo nesta sessão.");
+                }
+            };
             *self.pending.lock().unwrap_or_else(|e|e.into_inner())=Some(Receipt{
-                player:p,body:e,uuid,level,tick,deadline:now.saturating_add(5000),after,resource,
-                expected:Destination::StorageOnly,line:"Mira: Usei uma barra de ferro para me reparar.".into(),
+                player:p,body:e,uuid,level,tick,deadline:now.saturating_add(5000),after:expected_pack,resource,
+                expected:Destination::Repair,line,
             });
             Ok(())
         }
         fn key(&self)->Option<Key>{self.key.lock().unwrap_or_else(|e|e.into_inner()).clone()}
         pub fn pending_for(&self,e:EntityRef)->bool{self.pending.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|p|p.body==e)}
-        pub fn reset(&self){self.pending.lock().unwrap_or_else(|e|e.into_inner()).take();self.meal_blocked.lock().unwrap_or_else(|e|e.into_inner()).take();}
+        pub fn reset(&self){self.pending.lock().unwrap_or_else(|e|e.into_inner()).take();self.meal_blocked.lock().unwrap_or_else(|e|e.into_inner()).take();self.repair_blocked.lock().unwrap_or_else(|e|e.into_inner()).clear();}
         pub fn total_stock(&self,host:&mut dyn ServerHost,e:EntityRef,kind:Material)->Option<u32>{
             // The same component filter as the physical placement executor.
             self.plain_stock(host,e,kind)
@@ -916,6 +948,9 @@ mod native {
                 if confirmed{crate::visual::cue(host,r.body,crate::animation::Gesture::Eat);}
                 else{*self.meal_blocked.lock().unwrap_or_else(|e|e.into_inner())=Some(r.uuid);}
             }
+            if !confirmed&&matches!(&r.expected,Destination::Repair){
+                self.repair_blocked.lock().unwrap_or_else(|e|e.into_inner()).insert(r.uuid);
+            }
             if host.player(r.player.uuid())==Some(r.player)&&(!confirmed||!r.line.is_empty()){
                 super::super::reply(host,r.player,if confirmed{&r.line}else{"Mira: Não consegui confirmar a transferência. Confira os itens; não repetirei automaticamente."});
             }
@@ -927,7 +962,7 @@ mod native {
                 &&match &r.expected{
                     Destination::Hand(n)=>exact_place(host,&hand(r.body),&r.resource,*n),
                     Destination::MainHand(n)=>exact_place(host,&main_hand(r.body),&r.resource,*n),
-                    Destination::StorageOnly=>true,
+                    Destination::StorageOnly|Destination::Repair=>true,
                     Destination::Meal(energy)=>self.energy(host,r.body)==Some(*energy),
                     Destination::Container{anchor,after}=>anchor.snapshot(host).is_some_and(|s|crate::storage::same(&s,after)),
                     Destination::PlayerSlot{slot,count}=>host.player(r.player.uuid())==Some(r.player)

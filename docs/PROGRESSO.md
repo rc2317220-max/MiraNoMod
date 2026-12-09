@@ -295,3 +295,8 @@ Baú simples/barril: inspeção, transferência real com journal e recibo bilate
 
 ### Voz — preparação de teste
 - Branch voice-kokoro-test ativa a feature por padrão; main continua opt-in. Preparador Python verificado: 2/2 testes com fixtures sintéticas e blobs exatos. Cinco amostras eSpeak host medidas; nenhum WAV neural. Cancelamento cooperativo, prazos de prioridade, cache de falas fixas e descarregamento ocioso implementados; benchmark com latência, RTF, RSS e clipping preparado. Sem rustc, download de modelo, Cargo.lock da feature, SDK/ARM64 ou execução in-game. Não promover a F03 como concluída.
+
+## BODY-04 — confirmação do autorreparo (2026-12-09)
+- Corrige falso sucesso quando o heal nativo recusa ou não altera HP; exige identidade, saúde máxima e ganho observado de até 4 HP. Recusa explícita com HP intacto permite restituição transacional da barra nos mesmos slots, com conferência de inventário antes/depois.
+- Resultado ambíguo, débito/restituição ou recibo não confirmados bloqueiam novas tentativas daquele corpo durante a sessão; erro é comunicado. Cooldown anterior preservado. Sem atomicidade entre heal nativo e journal em caso de crash.
+- Dois testes puros novos para classificação de cura; não executados (rustc e SDK indisponíveis no ambiente). Sem Actions, SMOD ou validação Android. Próximo gate: testes de núcleo e fault injection no SDK Preview 8 (recusa, cura parcial, desconexão, crash entre débito e cura).

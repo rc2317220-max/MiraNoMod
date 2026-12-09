@@ -686,7 +686,12 @@ impl MiraMod {
                 if let Some(p)=player{reply(host,p,&format!("Mira: {msg}"));}
             }
             metabolism::RepairStep::Ready=>{
-                let ok=player.is_some_and(|p|self.pack.iron_repair(host,p,e,self.clock_ms()).is_ok());
+                let ok=if let Some(p)=player{
+                    match self.pack.iron_repair(host,p,e,self.clock_ms()){
+                        Ok(())=>true,
+                        Err(msg)=>{reply(host,p,&format!("Mira: {msg}"));false}
+                    }
+                }else{false};
                 let mut g=self.runtime.lock().unwrap_or_else(|e|e.into_inner());
                 if let Some(r)=g.get_mut(&e){if ok{r.iron_repair.mark_completed(now);}else{r.iron_repair.cancel();}}
             }

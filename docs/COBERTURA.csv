@@ -63,4 +63,4 @@ Engenharia R19,"Seleção de local para farm natural e hipótese elevada",Candid
 Engenharia R19,"Geometria de ferro e diagnóstico de produção",Núcleo puro escrito não executado,"Região por aldeão; diagnóstico por eventos atribuídos; adaptadores de farm e validação in-game pendentes"
 Engenharia R20,"Leitura de luz, limites e aldeões visíveis",Candidato integrado não compilado,"Concorrência possível e alternativas por posições reais; sem levantamento oculto, produção ou construção"
 Engenharia R21,"Projeto de irrigação para solo irregular",Candidato integrado não compilado,"Cobertura geométrica de água; consulta local de solo/luz; sem ações físicas, hidratação medida ou colheita"
-Regressão BODY-04,"Restaurar tipos de autorreparo ausentes e acesso por entidade",Candidato não compilado,"Máquina de estado pura restaurada; verificação de cura e SDK ainda pendentes"
+Regressão BODY-04,"Restaurar tipos de autorreparo ausentes e acesso por entidade",Candidato não compilado,"Máquina de estado restaurada; confirmação de cura e restituição condicionada candidatas; testes SDK pendentes"
