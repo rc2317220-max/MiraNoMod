@@ -497,11 +497,8 @@ impl MiraMod {
             "place_block"=>{
                 if self.has_work(e)||!self.ready_for_work(host,e){return "Colocação indisponível: tarefa ativa ou perigo.".into();}
                 let Some((id,coords))=d.item.split_once('@')else{return "Use id_do_bloco@x,y,z.".into();};
-                let material=match id{"minecraft:oak_planks"=>construction::Material::Oak,"minecraft:cobblestone"=>construction::Material::Cobble,_=>return "Material de colocação ainda não suportado pelo executor.".into()};
                 let Some(at)=manus_motion::target(coords)else{return "Coordenadas inválidas.".into();};
-                let Some(job)=building::Job::start_at(host,p,e,at,material,self.clock_ms())else{return "Não confirmei uma célula vazia e acessível para colocar o bloco.".into();};
-                *self.building.lock().unwrap_or_else(|e|e.into_inner())=Some(job);
-                return format!("Colocação iniciada em {at:?}; aguarde confirmação.");
+                return self.pack.place_id(host,p,e,id,at,self.clock_ms());
             },
             "mine" if (1..=16).contains(&d.count)=>knowledge::by_name(&d.item).map(|k|D::Work(work::Request::Mine(k,d.count))),
             "acquire" if (1..=64).contains(&d.count)=>{
@@ -540,7 +537,9 @@ impl MiraMod {
             Some(D::Stay)=>{if set_mode(host,e,Mode::Stay){"Modo permanecer solicitado.".into()}else{"Modo permanecer não confirmado.".into()}},
             Some(D::Autonomous)=>{if set_mode(host,e,Mode::Stay){"Corpo liberado para novos objetivos do Manus; use move_to e outras ações.".into()}else{"Modo não confirmado.".into()}},
             Some(D::Status)=>self.cloud_context(host,p,e),
-            Some(i)=>handle_dialogue(self,host,p,i,None,None,None,None),
+            Some(D::Experience)=>self.experience_report(host,p.uuid()),
+            Some(D::Survey(goal))=>survey::observe(host,e,goal),
+            Some(_)=>"Operação física não implementada.".into(),
             None=>"Mira: O Manus selecionou uma ação que meu corpo ainda não consegue executar.".into()
         }
     }
