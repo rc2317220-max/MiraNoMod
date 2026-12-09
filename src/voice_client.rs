@@ -1,6 +1,6 @@
-//! Optional offline neural voice, or the explicit Linux host baseline.
-//! The server sends only its own private Mira reply, never the player's raw chat.
-//! No runtime download, raw chat speech, or automatic robotic fallback.
+//! ElevenLabs speech only; the cognitive engine remains local.
+//! Private Mira replies only; explicit client-local opt-in and credentials.
+//! No local neural model, raw chat speech or automatic fallback.
 use mod_api::*;
 use std::{sync::{Arc,Mutex,atomic::{AtomicUsize,Ordering}},time::Instant};
 use crate::voice::{self,Speech,Queue,Worker,Pcm,Tone};
@@ -88,17 +88,14 @@ impl ClientVoice{
             return;
         }
         if state.worker.as_ref().is_some_and(Worker::failed){state.worker=None;state.backend_failed=true;eprintln!("[mira voice] worker disconnected");}
-        // Protect the shared mixer from neural CPU contention while audio plays.
-        // An alert first interrupts ordinary playback, then starts synthesis.
-        if state.playing.is_some()||state.ready.is_some()||state.backend_failed{return;}
+        // HTTPS/PCM preparation runs on a worker; prefetch at most one next
+        // complete clip while current audio plays, never stream partial PCM.
+        if state.ready.is_some()||state.backend_failed{return;}
         // At most one in-flight job. Create a worker only when there is speech.
         if state.worker.as_ref().is_some_and(|w|!w.idle()){return;}
         let Some(job)=state.queue.take(now)else{return;};
         if state.worker.is_none(){
-            #[cfg(feature="voice-kokoro")]
-            let backend=crate::voice_kokoro::Kokoro::new(host.config_dir().join("mira/voice/kokoro"));
-            #[cfg(not(feature="voice-kokoro"))]
-            let backend=voice::HostEspeak;
+            let backend=crate::voice_elevenlabs::ElevenLabs::new(host.config_dir().join("mira/voice/elevenlabs"));
             match Worker::new(backend){Ok(w)=>state.worker=Some(w),Err(_)=>{state.backend_failed=true;eprintln!("[mira voice] worker creation failed");return;}}
         }
         if !state.worker.as_mut().is_some_and(|w|w.submit(job)){state.backend_failed=true;}

@@ -179,6 +179,7 @@ pub fn split_speech(text:&str)->Result<Vec<String>,&'static str>{
 pub trait Synth:Send+'static{
     fn synthesize(&mut self,s:&Speech)->Result<Pcm,&'static str>;
     fn on_idle(&mut self){}
+    fn on_scope_change(&mut self){}
     fn synthesize_cancellable(&mut self,s:&Speech,cancel:&AtomicBool)->Result<Pcm,&'static str>{
         if cancel.load(Ordering::Relaxed){return Err("voice cancelled");}
         self.synthesize(s)
@@ -195,7 +196,7 @@ impl<K:Send+'static> Worker<K>{
     pub fn new(mut backend:impl Synth)->std::io::Result<Self>{
         let (tx,work)=mpsc::sync_channel::<(Job<K>,Arc<AtomicBool>)>(1);
         let (done,rx)=mpsc::sync_channel(1);
-        thread::Builder::new().name("mira-tts".into()).spawn(move||{lower_worker_priority();loop{
+        thread::Builder::new().name("mira-tts".into()).spawn(move||{lower_worker_priority();let mut epoch=None;loop{
             let (job,cancel)=match work.recv_timeout(std::time::Duration::from_secs(60)){
                 Ok(job)=>job,
                 Err(mpsc::RecvTimeoutError::Timeout)=>{
@@ -204,7 +205,10 @@ impl<K:Send+'static> Worker<K>{
                 },
                 Err(mpsc::RecvTimeoutError::Disconnected)=>break,
             };
-            let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||backend.synthesize_cancellable(&job.speech,&cancel)));
+            let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||{
+                if epoch!=Some(job.epoch){backend.on_scope_change();epoch=Some(job.epoch);}
+                backend.synthesize_cancellable(&job.speech,&cancel)
+            }));
             let panicked=result.is_err();
             let result=result.unwrap_or(Err("backend panic"));
             let result=if cancel.load(Ordering::Relaxed){Err("voice cancelled")}else{result};

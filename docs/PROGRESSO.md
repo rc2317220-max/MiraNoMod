@@ -337,3 +337,6 @@ Baú simples/barril: inspeção, transferência real com journal e recibo bilate
 
 ## VOICE-03 — reprodução sob carga (2026-12-09)
 - Relato do usuário: voz engasgando no Android. Fonte pinada confirma mixer pull independente de tick, silêncio em underrun, sem controle público de prebuffer. Evitar inferência concorrente com reprodução, reduzir prioridade apenas do worker Linux/Android, interromper fala apenas por alerta crítico, copiar PCM contíguo, rampas de 2 ms nos segmentos, telemetria de frames entregues/duração/RTF. Três regressões escritas, não executadas nesta sessão. Não atribuir causa confirmada sem log/dispositivo.
+
+## VOICE-01/02/03 — substituição explícita por ElevenLabs (2026-12-09)
+- Proprietário rejeitou Kokoro. Removidos feature, backend, arquivos de configuração e preparadores/benchmark Kokoro de main; runtime ElevenLabs padrão com opt-in local, sem fallback. HTTPS isolado, PCM completo 24 kHz, cache RAM limitado por configuração/época, prefetch de uma fala e telemetria. Cognição permanece offline. Mantido histórico e licenças. Três testes novos escritos; sem rustc/SDK/ARM64 ou API real nesta sessão. Não usar branches antigas de voz neural.

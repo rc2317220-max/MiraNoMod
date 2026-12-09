@@ -10,9 +10,9 @@ mod visual;
 mod dialogue;
 mod language;
 mod voice;
-#[cfg(feature="voice-kokoro")]
-mod voice_kokoro;
-#[cfg(any(feature="voice-kokoro",all(target_os="linux",mira_host_voice)))]
+#[cfg(feature="voice-elevenlabs")]
+mod voice_elevenlabs;
+#[cfg(feature="voice-elevenlabs")]
 mod voice_client;
 mod construction;
 mod engineering;
@@ -79,9 +79,9 @@ struct MiraMod {
     dialogue_pending:Mutex<pending::Queue<u128,PendingDialogue>>,
     clock:Instant,
     context:Mutex<language::Store<(PlayerRef,LevelRef,u128)>>,
-    #[cfg(any(feature="voice-kokoro",all(target_os="linux",mira_host_voice)))]
+    #[cfg(feature="voice-elevenlabs")]
     voice_client:voice_client::ClientVoice,
-    #[cfg(any(feature="voice-kokoro",all(target_os="linux",mira_host_voice)))]
+    #[cfg(feature="voice-elevenlabs")]
     voice_serial:std::sync::atomic::AtomicU64,
     work:Mutex<Option<pickup::Pickup>>,
     mining:Mutex<Option<mining::Job>>,
@@ -102,9 +102,9 @@ impl Default for MiraMod{
     fn default()->Self{
         Self{runtime:Mutex::new(HashMap::new()),dialogue_rate:Mutex::new(HashMap::new()),
             dialogue_pending:Mutex::new(pending::Queue::new(32)),clock:Instant::now(),context:Mutex::new(language::Store::new()),work:Mutex::new(None),mining:Mutex::new(None),building:Mutex::new(None),build_mark:Mutex::new(None),pack:pack::Inventory::default(),
-            #[cfg(any(feature="voice-kokoro",all(target_os="linux",mira_host_voice)))]
+            #[cfg(feature="voice-elevenlabs")]
             voice_client:voice_client::ClientVoice::default(),
-            #[cfg(any(feature="voice-kokoro",all(target_os="linux",mira_host_voice)))]
+            #[cfg(feature="voice-elevenlabs")]
             voice_serial:std::sync::atomic::AtomicU64::new(1)}
     }
 }
@@ -446,12 +446,12 @@ fn tune_mob(host:&mut dyn ServerHost,e:EntityRef) {
 impl MiraMod {
     fn private_reply(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,line:&str,tone:voice::Tone){
         reply(host,p,line);
-        #[cfg(any(feature="voice-kokoro",all(target_os="linux",mira_host_voice)))]
+        #[cfg(feature="voice-elevenlabs")]
         if body::registered(host,e){
             let serial=self.voice_serial.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
             voice_client::send(host,p,e,serial,line,tone);
         }
-        #[cfg(not(any(feature="voice-kokoro",all(target_os="linux",mira_host_voice))))]
+        #[cfg(not(feature="voice-elevenlabs"))]
         let _=(e,tone);
     }
     fn with_context<R>(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,f:impl FnOnce(&mut language::Context)->R)->Option<R>{
@@ -852,18 +852,18 @@ impl Hooks for MiraMod {
     fn register(&self,r:&mut dyn Registrar,_cx:&RegistrationContext){
         self.pack.register(r);
         visual::register_cues(r);
-        #[cfg(any(feature="voice-kokoro",all(target_os="linux",mira_host_voice)))]
+        #[cfg(feature="voice-elevenlabs")]
         self.voice_client.register(r);
     }
     fn client_tick_post(&self,host:&mut dyn ClientHost,_event:&mut ClientTickPostEvent){
-        #[cfg(any(feature="voice-kokoro",all(target_os="linux",mira_host_voice)))]
+        #[cfg(feature="voice-elevenlabs")]
         self.voice_client.tick(host);
-        #[cfg(not(any(feature="voice-kokoro",all(target_os="linux",mira_host_voice))))]
+        #[cfg(not(feature="voice-elevenlabs"))]
         let _=host;
     }
     fn client_level_unload(&self,_host:&mut dyn ClientHost,_event:&mut ClientLevelUnloadEvent<'_>){
         visual::reset_frames();
-        #[cfg(any(feature="voice-kokoro",all(target_os="linux",mira_host_voice)))]
+        #[cfg(feature="voice-elevenlabs")]
         self.voice_client.reset();
     }
     fn create_spawn_position(&self,host:&mut dyn ServerHost,_event:&mut CreateSpawnPositionEvent<'_>)->Flow{

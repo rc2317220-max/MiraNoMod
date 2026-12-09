@@ -97,9 +97,9 @@ V3 Fase 02,CHAT-02,Remover comandos legados,"Sem registro /mira ou aliases; sem 
 V3 Fase 02,CHAT-03,Contexto e audiência,"UUID; toda confirmação exige @Mira; sem autoacionamento e vazamento",Contexto isolado e expirável testado; audiência runtime pendente
 V3 Fase 02,LANG-01,Gramática e léxico PT-BR,"Gírias, erros após menção, números, negação, pronomes, paráfrases",Cardinais compostos e rascunhos testados; léxico amplo pendente
 V3 Fase 02,LANG-02,Intenções compostas e restrições,"192 pedras e conversão parcial; depósito e entrega exata; área protegida",Consultas compostas somente leitura; execução composta pendente
-V3 Fase 03,VOICE-01,TTS offline PT-BR,"Voz feminina suave, licença, frase inédita, sem rede",Kokoro/pf_dora candidato opt-in; síntese neural e Android não validados
-V3 Fase 03,VOICE-02,Áudio PCM e espacial,"Validar API da revisão; posição e audiência correta",PCM espacial ligado à feature neural; SDK alvo e runtime pendentes
-V3 Fase 03,VOICE-03,Fila e desempenho de voz,"Latência, cache limitado, interrupção e sem bloquear tick",Inferência serializada com reprodução; prioridade worker e telemetria candidatas; desempenho A55 pendente
+V3 Fase 03,VOICE-01,TTS ElevenLabs PT-BR,"Voz feminina, opt-in, credencial privada, frase inédita",Backend HTTPS PCM candidato; Android não validado
+V3 Fase 03,VOICE-02,Áudio PCM e espacial,"Validar API da revisão; posição e audiência correta",PCM ElevenLabs integral candidato; SDK e runtime pendentes
+V3 Fase 03,VOICE-03,Fila e desempenho de voz,"Latência, cache limitado, interrupção e sem bloquear tick",Worker HTTPS e prefetch candidato; desempenho A55 pendente
 V3 Fase 04,TASK-01,Primeira coleta física completa,"Receber ferramenta, coletar 15, entregar exatamente ao solicitante",Pendente
 V3 Fase 04,TASK-02,Fila e reservas,"Pedido concorrente, cancelamento, logout, excedente e entrega",Pendente
 V3 Fase 05,TOKEN-01,Receita shaped 3.0,"4 ferro 2 redstone 2 ametista 1 ouro; único item novo",Candidato escrito; teste pendente
@@ -117,6 +117,6 @@ V3 Fase 13,UI-03,Interface sem comandos,"Perfil, inventário, tarefas, memórias
 V3 Fase 13,ART-05,Animação vocal e social,"Visemas, gestos, olhar, emoções, prioridade física",Pendente
 V3 Fase 13,UI-04,Transições e HUD Android,"Toque, voltar, escala, responsividade e barras animadas",Pendente
 V3 Fase 14,NET-01,Identidade e permissões multiplayer,"Audiência, UUID, replay, revogação e concorrência",Pendente
-V3 Fase 15,REL-06,Teste integral offline,"Sem LLM, rede, conta ou credencial; diálogo e voz e tarefas",Pendente
+V3 Fase 15,REL-06,Teste integral offline,"Cognição sem LLM ou rede; voz remota opcional",Pendente
 V3 Fase 15,REL-07,Orçamento A55,"Cérebro 64 MB e 1 ms médio por tick como metas; medir p95 e voz",Pendente
 V3 Fase 01,WAKE-01,Primeiro despertar por UI,"Reserva exclusiva, corpo real, mundo novo, sem Token; falha e reload sem clone",Candidato escrito; teste de núcleo aprovado; integração pendente

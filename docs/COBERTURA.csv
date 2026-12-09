@@ -86,3 +86,5 @@ Crafting nativo dinâmico,"Rota de chat e preflight engine de grids arbitrários
 Linguagem de fabricação,"Nomes do catálogo PT-BR e resolução conservadora de ambiguidades",Código candidato não compilado,"1658 nomes extraídos em Python; sem teste runtime"
 
 Voz VOICE-03,"Isolamento temporal de inferência e reprodução, diagnóstico PCM",Candidato não compilado,"Sem benchmark Android; mixer pode continuar sofrendo underrun da engine"
+
+Voz ElevenLabs,"Backend HTTPS opt-in; PCM integral; prefetch e cache limitado",Código candidato não compilado,"Chave e voz locais necessárias; sem chamada real ou teste Android; Kokoro descontinuado"

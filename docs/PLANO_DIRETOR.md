@@ -8,7 +8,7 @@ Documento normativo de produto e engenharia. Substitui as revisões anteriores. 
 Mira é uma jogadora artificial autônoma de propósito geral dentro do Minecraft survival, com corpo, inteligência simbólica própria, inventário, personalidade, memória, voz e iniciativa. Deve resolver objetivos e não apenas executar comandos. Toda mecânica vanilla acessível a um jogador é candidata à cobertura; a matriz distingue o que funciona, o que exige adaptadores e o que está bloqueado. Não é onisciente, imortal, submissa ou uma distribuidora de recursos.
 
 - SMOD nativo em Rust; alvo inicial Android ARM64, Galaxy A55, Sunrise Preview 8.
-- Funcionamento integral offline após instalação, incluindo linguagem, planejamento, conhecimento, memória e voz. Nenhuma API de IA, LLM, Ollama, conta, assinatura, token de API ou serviço remoto obrigatório. Síntese neural compacta de áudio é permitida, não um modelo de linguagem.
+- Cognição integral offline após instalação, incluindo linguagem, planejamento, conhecimento e memória. Sem API cognitiva, LLM ou Ollama. Exceção expressamente solicitada: voz ElevenLabs opt-in; sem rede/credencial, chat e gameplay continuam, sem TTS local.
 - Chat PT-BR, ativação estrita pela menção exata `@Mira`. Nenhum comando registrado pelo mod, inclusive debug, spawn, recuperação ou acessibilidade. Microfone desnecessário.
 - Mira tem liberdade para aceitar, adaptar, negociar, adiar, recusar e iniciar atividades; amizade não equivale a obediência.
 - Único item exclusivo: Token de recuperação. Sem comunicador, núcleo/totem de memória, bateria, combustível robótico, moedas, níveis artificiais de amizade ou árvores de habilidades. Equipamentos e progressão naturais, por recursos e experiência reais.
@@ -52,9 +52,9 @@ Resposta gerada por estruturas gramaticais, fatos, estado real, personalidade e 
 
 ## V. Voz — MIRA Voice
 
-Saída simultânea em chat e áudio, sintetizando frases inéditas em PT-BR. Feminina, doce, suave, expressiva, com ressonância digital discreta e velocidade ajustável. Não utilizar microfone. Não depender de frases gravadas nem serviços externos. Candidato principal: Sherpa-ONNX com voz Piper compacta e licenciada; avaliar Supertonic quantizado e eSpeak NG como alternativa leve. DSP local para identidade vocal, ganho e equalização; avaliar licença de runtime, pesos e voz separadamente. Não alegar timbre escolhido sem ouvir e testar.
+Saída em chat e voz feminina PT-BR via ElevenLabs, com voice ID escolhido pelo usuário. Não usar microfone ou sintetizador local. A API recebe somente o texto autorizado da resposta de Mira, podendo exigir créditos e conexão. Ver docs/VOICE.md.
 
-A documentação Sunrise descreve ClientHost::open_audio_stream para PCM, inclusive áudio associado a entidade. Confirmar presença e assinatura no SDK exato. Se indisponível, desenvolver bridge suportada, não assumir compatibilidade. Cliente sintetiza texto autorizado, servidor não precisa gerar áudio. Fila limitada, cache com teto, streaming PCM, cancelamento de fala obsoleta, prioridade de perigo, normalização de números/coordenadas, sincronização labial aproximada. Próxima: áudio 3D seguindo o corpo; distante: áudio direto apenas aos destinatários autorizados, sem comunicador. Volume, mute, legendas/chat e acessibilidade. Trabalhar fora do render/tick; medir memória, latência inicial, fator de tempo real, underruns e temperatura. Modelo/voz devem estar empacotados ou instalados localmente antes do uso offline.
+A documentação Sunrise descreve ClientHost::open_audio_stream para PCM, inclusive áudio associado a entidade. Confirmar presença e assinatura no SDK exato. Se indisponível, desenvolver bridge suportada, não assumir compatibilidade. Cliente sintetiza texto autorizado, servidor não precisa gerar áudio. Fila limitada, cache com teto, streaming PCM, cancelamento de fala obsoleta, prioridade de perigo, normalização de números/coordenadas, sincronização labial aproximada. Próxima: áudio 3D seguindo o corpo; distante: áudio direto apenas aos destinatários autorizados, sem comunicador. Volume, mute, legendas/chat e acessibilidade. Trabalhar fora do render/tick; medir memória, latência inicial, fator de tempo real, underruns e temperatura. A voz necessita configuração privada do cliente e internet; o cérebro continua offline.
 
 ## VI. Conhecimento operacional enciclopédico
 
@@ -168,7 +168,7 @@ R08 base artística: documentação histórica registra 17 grupos, 12 pivôs, 44
 
 Host/mundo local autoritativo para inteligência, identidade, ações, inventário, dano, memória, permissões e objetivos. Cliente renderiza, anima, apresenta UI e sintetiza falas autorizadas. Servidor convencional sem mod não hospeda uma Mira física apenas com SMOD no cliente. Compatibilidade de clientes/host deve ser verificada.
 
-Papéis proprietário, amigo autorizado e visitante. Conversa e presentes permitidos conforme configuração; tarefas, retirada de itens, áreas e baús dependem de autorização explícita; controle de personalidade, autonomia, memória privada e cancelamento alheio restrito. Recuperação pode ser compartilhada sem permitir clonagem. Revogação durante ação cancela/replaneja. Cada jogador possui contexto por UUID e audiência própria. Validação de pacotes, tamanho, taxa, revisão, mundo, alcance, autoridade e replay; desconfie de payloads do cliente. Sem segredos, dados pessoais ou rede externa obrigatória. Simulação de dano não autoriza escrita real; propriedade por regra, não proximidade.
+Papéis proprietário, amigo autorizado e visitante. Conversa e presentes permitidos conforme configuração; tarefas, retirada de itens, áreas e baús dependem de autorização explícita; controle de personalidade, autonomia, memória privada e cancelamento alheio restrito. Recuperação pode ser compartilhada sem permitir clonagem. Revogação durante ação cancela/replaneja. Cada jogador possui contexto por UUID e audiência própria. Validação de pacotes, tamanho, taxa, revisão, mundo, alcance, autoridade e replay; desconfie de payloads do cliente. Sem segredos, dados pessoais ou rede externa obrigatória para cognição. Simulação de dano não autoriza escrita real; propriedade por regra, não proximidade.
 
 ## XXI. Integração Sunrise e compatibilidade
 
@@ -197,7 +197,7 @@ Ordem normativa, com experiências completas cedo. O backlog usa IDs permanentes
 | 00 | Auditoria técnica e importação | Revisão/SDK/ABI, árvore R01/R08 completa, mapa de API, riscos e baseline |
 | 01 | Existência física | Primeiro despertar único, corpo, modelo, movimento e reload |
 | 02 | Comunicação | Remoção de todos comandos, filtro literal @Mira, contexto e resposta natural |
-| 03 | Voz | Frase inédita local PT-BR, PCM espacial/alternativa validada |
+| 03 | Voz | Frase inédita PT-BR via ElevenLabs, PCM espacial/alternativa validada |
 | 04 | Primeira tarefa | Receber machado, guardar/equipar, minerar 15 blocos ou madeira e entregar exatamente |
 | 05 | Sobrevivência | HP, fome, equipamentos, efeitos, recuperação Token sem clonagem |
 | 06 | Memória | Coordenadas, relações, experiências, migração/restart/morte |
@@ -222,7 +222,7 @@ Critérios principais de aceitação:
 - [ ] Nenhum comando registrado pelo mod, nem debug.
 - [ ] Chat sem @Mira e menções incorretas ignorados; confirmações também exigem menção.
 - [ ] Contexto separado por jogador, sem vazamento e sem autoacionamento pela própria fala.
-- [ ] Funciona após desligar internet, sem LLM, API ou instalação adicional durante gameplay.
+- [ ] Cognição funciona após desligar internet; voz remota fica indisponível, texto permanece.
 - [ ] Voz feminina PT-BR gera frases inéditas, espacial quando próxima, audiência correta quando distante.
 - [ ] Recebe, guarda e equipa ferramentas com durabilidade real.
 - [ ] Coleta e entrega exatamente 15 blocos, sem criação de itens.

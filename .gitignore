@@ -8,3 +8,7 @@
 .env
 
 /knowledge-local/
+
+/api-key.txt
+**/api-key.txt
+**/elevenlabs/*.txt

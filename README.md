@@ -5,7 +5,7 @@ Companheira artificial autônoma para Minecraft, em Rust, destinada a Starling/S
 **Especificação vigente: [Plano Diretor V3.0](docs/PLANO_DIRETOR.md).** O código remoto é uma migração experimental da R01 para o contrato V3.0, ainda sem SMOD validado. A árvore remota está parcialmente importada: recursos OBJ, texturas e fontes artísticas R08 ainda precisam ser importados do pacote integral.
 
 ## Produto-alvo
-- Inteligência simbólica própria, 100% offline, sem LLM nem API externa.
+- Inteligência simbólica própria offline, sem LLM nem API cognitiva. Voz opcional via ElevenLabs (rede e credencial apenas para fala).
 - Conversa exclusivamente por chat com menção literal `@Mira`, resposta em texto e voz feminina PT-BR.
 - Nenhum comando do mod. Autonomia, memória persistente, sobrevivência, inventário, navegação, combate, farms e habilidades vanilla.
 - Único item novo: Token, para reativação/reconstrução. Primeiro despertar gratuito pelo chat: `@mira, apareca`. Sem comunicador ou totem de memória.
@@ -41,7 +41,7 @@ cargo sunrise-mod build
 A revisão documental V3.0 permanece normativa. A migração de comunicação posterior altera código; compilação/teste do candidato ainda pendentes.
 
 - [CircleCI — transporte e testes manuais](docs/CIRCLECI.md)
-- [Voz offline — decisão técnica F03](docs/VOICE.md)
+- [Voz ElevenLabs — configuração F03](docs/VOICE.md)
 
 - [Primeiro despertar e identidade por mundo](docs/F01_CORPO.md) — candidato experimental; não é build instalável.
 
