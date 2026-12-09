@@ -331,3 +331,6 @@ Baú simples/barril: inspeção, transferência real com journal e recibo bilate
 
 ## KNOW-01 — adaptador de fabricação dinâmica (2026-12-09)
 - Rota de chat @Mira fabrique N namespace:item, sem enum por produto. Adaptador usa catálogo local fornecido pelo operador, pré-valida cada grid com recipe_for, compara ID/output/remainders/componentes, preserva capacidade, confere quantidade adicional e reusa transação/recibo existentes. Sem execução se faltar arquivo ou validação. Dois testes de interpretação escritos; não compilados. Caminho legado de nove produtos ainda existe. Próximo: lexicon PT-BR, catálogo ativo/reload, ofertas de itens genéricos e migração do legado.
+
+## KNOW-02 — vocabulário aberto de fabricação (2026-12-09)
+- Lexicon gerado dos componentes item_name e traduções PT-BR: 1.658/1.658 itens no pacote real. Parser aceita nomes arbitrários, normaliza acentos, plural simples derivado e esclarece colisões sem escolher item por aproximação. Catálogo instalado também assume pedidos antigos de fabricação; só ausência do arquivo permite caminho legado. Três novos testes escritos; não executados. Dados do pacote não redistribuídos no Git. Próximo: cache/registro ativo, oferta de itens genéricos, remoção validada de executores fechados internos.

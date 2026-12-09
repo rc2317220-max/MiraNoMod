@@ -64,7 +64,8 @@ pub fn parse(raw: &str) -> Option<Intent> {
         .iter().find_map(|prefix|words.strip_prefix(prefix)).unwrap_or(words);
     if matches!(words,"apareça"|"apareca"|"venha até mim"|"venha ate mim"){return Some(Intent::Summon);}
     if mention!="@Mira"{return None;}
-    if let Some(request)=crate::craft_request::parse(words){return Some(Intent::DynamicCraft(request));}
+    // Keep existing named inventory grammar stable while adding open catalogue goals.
+    if let Some(request)=crate::craft_request::parse(words).filter(|r|crate::slot_knowledge::valid(&r.target)){return Some(Intent::DynamicCraft(request));}
     Some(match words {
         "" => Intent::Attention,
         "oi" | "olá" | "ola" | "bom dia" | "boa tarde" | "boa noite" => Intent::Greeting,
@@ -82,7 +83,7 @@ pub fn parse(raw: &str) -> Option<Intent> {
         "marque o local do projeto" | "marque a construção onde estou olhando" => Intent::MarkBuild,
         "execute o projeto marcado" | "construa o projeto marcado" => Intent::ExecuteBuild,
         "execute o projeto marcado e extraia os materiais que faltarem" | "construa o projeto marcado e extraia os materiais que faltarem" => Intent::ExecuteBuildWithGather,
-        _ => crate::storage_contract::parse(words).map(Intent::Storage).or_else(||crate::materials::parse_pack(words).map(Intent::Pack)).or_else(||crate::materials::parse(words).map(Intent::Transfer)).or_else(||crate::materials::Search::parse(words).map(Intent::Survey)).or_else(||crate::materials::Search::recall(words).map(Intent::Recall)).or_else(||crate::landmarks::parse(words).map(Intent::Landmark)).or_else(||crate::work::parse(words).map(Intent::Work)).or_else(||crate::engineering::parse(words).map(Intent::FarmPlan)).or_else(||crate::construction::Design::parse(words).map(Intent::Build)).or_else(||crate::language::parse(words).map(Intent::Language)).or_else(||parse_refusal(words).map(Intent::Refuse)).unwrap_or(Intent::Clarify),
+        _ => crate::storage_contract::parse(words).map(Intent::Storage).or_else(||crate::materials::parse_pack(words).map(Intent::Pack)).or_else(||crate::materials::parse(words).map(Intent::Transfer)).or_else(||crate::materials::Search::parse(words).map(Intent::Survey)).or_else(||crate::materials::Search::recall(words).map(Intent::Recall)).or_else(||crate::landmarks::parse(words).map(Intent::Landmark)).or_else(||crate::work::parse(words).map(Intent::Work)).or_else(||crate::engineering::parse(words).map(Intent::FarmPlan)).or_else(||crate::construction::Design::parse(words).map(Intent::Build)).or_else(||crate::language::parse(words).map(Intent::Language)).or_else(||parse_refusal(words).map(Intent::Refuse)).or_else(||crate::craft_request::parse(words).map(Intent::DynamicCraft)).unwrap_or(Intent::Clarify),
     })
 }
 

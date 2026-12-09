@@ -82,3 +82,5 @@ Conhecimento MC26,"Referência real 26.3 com alternativas e geometria",Conversã
 Crafting dinâmico,"Metas arbitrárias e dependências por células",Código candidato não compilado,"Seis testes escritos; sem execução Host"
 
 Crafting nativo dinâmico,"Rota de chat e preflight engine de grids arbitrários",Código candidato não compilado,"Catálogo local necessário; sem build ou teste in-game; legado preservado"
+
+Linguagem de fabricação,"Nomes do catálogo PT-BR e resolução conservadora de ambiguidades",Código candidato não compilado,"1658 nomes extraídos em Python; sem teste runtime"

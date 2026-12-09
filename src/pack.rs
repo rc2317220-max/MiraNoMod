@@ -385,8 +385,14 @@ mod native {
             if matches!(request,PackRequest::PrepareMining|PackRequest::PrepareKit){
                 return self.prepare_tools(host,p,e,&key,before,request==PackRequest::PrepareMining,now);
             }
-            if let PackRequest::CraftPlanks(n)=request{return self.craft(host,p,e,&key,before,CraftProduct::Planks,n,now);}
-            if let PackRequest::CraftOther(product,n)=request{return self.craft(host,p,e,&key,before,product,n,now);}
+            if let Some((product,n))=match request{PackRequest::CraftPlanks(n)=>Some((CraftProduct::Planks,n)),PackRequest::CraftOther(p,n)=>Some((p,n)),_=>None}{
+                // Migrate ordinary crafting to the open catalogue whenever it
+                // is installed. A failed native validation never falls back.
+                if host.world_dir().is_some_and(|w|w.join("sunrise-mod-data/mira/knowledge/mc26-recipes.tsv").exists()){
+                    return self.dynamic_craft(host,p,e,&crate::craft_request::Request{target:product.output_id().to_owned(),quantity:n},now);
+                }
+                return self.craft(host,p,e,&key,before,product,n,now);
+            }
             if let PackRequest::DeliverCrafted(product,n)=request{return self.deliver(host,p,e,&key,before,product.output_id(),product.label(),n,now);}
             if let PackRequest::Deliver(kind,n)=request{
                 return self.deliver(host,p,e,&key,before,crate::materials::kind_id(kind),kind.label(),n,now);
@@ -585,7 +591,20 @@ mod native {
             let Some(level)=e.level(host).filter(|l|l.in_place(host))else{return "Mira: Mundo indisponível.".into();};
             let Some(world)=host.world_dir()else{return "Mira: Diretório do mundo indisponível.".into();};
             // Fixed operator-provisioned data path; chat cannot select files.
-            let path=world.join("sunrise-mod-data").join("mira").join("knowledge").join("mc26-recipes.tsv");
+            let dir=world.join("sunrise-mod-data").join("mira").join("knowledge");
+            let target=if crate::slot_knowledge::valid(&request.target){request.target.clone()}else{
+                use std::io::Read;
+                let Ok(file)=std::fs::File::open(dir.join("mc26-names.tsv"))else{return "Mira: Ainda não tenho meu catálogo de nomes em português.".into();};
+                let mut names=String::new();
+                if file.take(1024*1024+1).read_to_string(&mut names).is_err(){return "Mira: Não consegui ler o catálogo de nomes.".into();}
+                let Ok(names)=crate::craft_request::Names::parse(&names)else{return "Mira: Catálogo de nomes inválido.".into();};
+                match names.resolve(&request.target){
+                    Ok(id)=>id,
+                    Err(crate::craft_request::Resolve::Ambiguous(ids))=>return format!("Mira: Esse nome corresponde a mais de um item. Qual deles: {}?",ids.join(", ")),
+                    Err(_)=>return "Mira: Não reconheci esse nome no catálogo. Pode dizer o nome exato ou o ID?".into(),
+                }
+            };
+            let path=dir.join("mc26-recipes.tsv");
             let Ok(file)=std::fs::File::open(path)else{return "Mira: O catálogo de receitas ainda não foi instalado neste mundo.".into();};
             use std::io::Read;
             let mut data=String::new();
@@ -598,7 +617,7 @@ mod native {
                 let total=stock.entry(id.to_owned()).or_default();*total=total.saturating_add(*n);
             }
             let station=crate::survey::crafting_station(host,e,level);
-            let plan=match crate::dynamic_craft::more(&catalogue,&stock,&request.target,request.quantity,station.is_some()){
+            let plan=match crate::dynamic_craft::more(&catalogue,&stock,&target,request.quantity,station.is_some()){
                 Ok(p)=>p,
                 Err(crate::slot_knowledge::Error::Budget)=>return "Mira: A busca atingiu seu limite; preciso dividir o objetivo em etapas menores.".into(),
                 Err(_)=>return "Mira: Não encontrei uma sequência de fabricação com meus materiais e estações atuais.".into(),
@@ -612,11 +631,11 @@ mod native {
             // Compare the actual preflight stock against the projected target.
             let mut amount=0u32;
             for (r,n) in current.values(){
-                if Self::default_components(host,r)&&item_is(host,r,&request.target){amount=amount.saturating_add(*n);}
+                if Self::default_components(host,r)&&item_is(host,r,&target){amount=amount.saturating_add(*n);}
             }
-            let amount=amount.saturating_sub(stock.get(&request.target).copied().unwrap_or(0));
+            let amount=amount.saturating_sub(stock.get(&target).copied().unwrap_or(0));
             if amount<request.quantity||stages.is_empty(){return "Mira: A projeção não confirmou a quantidade adicional. Não consumi itens.".into();}
-            let line=format!("Mira: Fabriquei {amount} de {} em {} etapas verificadas.",request.target,stages.len());
+            let line=format!("Mira: Fabriquei {amount} de {} em {} etapas verificadas.",target,stages.len());
             let prepared=Prepared{stow:None,stages,equip:None,after:current,line};
             self.commit_prepared(host,p,e,&key,before,level,station,None,prepared,now)
         }

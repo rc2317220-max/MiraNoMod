@@ -87,6 +87,13 @@ def import_data(path, out):
         (out/'mc26-recipes.tsv').write_text('MIRA-SLOT-REFERENCE-V1\n'+''.join('\t'.join((rid,r['output'],str(r['count']),r['station'],str(r['width']),str(r['height']),';'.join('|'.join(c) if c else '-' for c in r['slots'])))+'\n' for rid,r in recipes.items()),encoding='utf-8')
         write(out/'mc26-registries.json',entries)
         write(out/'mc26-lang-pt_br.json',lang)
+        names=[]
+        for iid, item in sorted(items.items()):
+            component=item.get('components',{}).get('minecraft:item_name',{})
+            label=lang.get(component.get('translate','')) if isinstance(component,dict) else None
+            if isinstance(label,str) and label.strip() and len(label)<=160 and not any(ord(c)<32 or ord(c)==127 for c in label):
+                names.append(iid+'\t'+label.strip())
+        (out/'mc26-names.tsv').write_text('MIRA-NAMES-V1\n'+''.join(x+'\n' for x in names),encoding='utf-8')
         write(out/'mc26-vanilla-data.json',data)
         return manifest
 
