@@ -8,8 +8,8 @@ pub const MAX_TEXT:usize=512;
 pub const MAX_SECONDS:u32=20;
 pub const MAX_BYTES:usize=48_000*MAX_SECONDS as usize*2;
 const MAX_QUEUE:usize=8;
-const TTL:u64=30_000;
-const ALERT_TTL:u64=8_000;
+const TTL:u64=120_000;
+const ALERT_TTL:u64=120_000;
 #[derive(Clone,Copy,Debug,PartialEq,Eq,PartialOrd,Ord)]
 pub enum Tone{Social,Normal,Alert}
 #[derive(Clone,Debug,PartialEq,Eq)]
@@ -177,7 +177,7 @@ impl StreamFeed{
     pub fn aborted(&self)->bool{self.aborted.load(Ordering::Acquire)}
     pub fn abort(&self){self.aborted.store(true,Ordering::Release);}
     fn finish(&self,ok:bool){if !ok{self.abort();}self.done.store(true,Ordering::Release);}
-    pub fn ready(&self)->bool{!self.aborted()&&(self.count()>=STREAM_RATE as usize*3/4||(self.finished()&&self.count()>0))}
+    pub fn ready(&self)->bool{!self.aborted()&&self.finished()&&self.count()>0}
 }
 pub struct StreamClip{feed:Arc<StreamFeed>,cursor:usize}
 impl StreamClip{
@@ -202,7 +202,7 @@ impl StreamClip{
         assert_eq!(c.read(&mut out),1);assert_eq!(out[0],5);assert_eq!(c.read(&mut out),0);
     }
     #[test]fn prebuffer_and_cancel(){
-        let f=Arc::new(StreamFeed::new());f.publish(&vec![1;18000]).unwrap();assert!(f.ready());
+        let f=Arc::new(StreamFeed::new());f.publish(&vec![1;18000]).unwrap();assert!(!f.ready());f.finish(true);assert!(f.ready());
         f.abort();assert!(!f.ready());assert!(f.publish(&[2]).is_err());assert_eq!(StreamClip::new(f).read(&mut[0;8]),0);
     }
 }
@@ -340,7 +340,7 @@ impl Synth for HostEspeak{
  #[test]fn queue_replay_and_bound(){let mut q=Queue::new();for i in 1..=20{assert!(q.push(s(i,Tone::Normal),3,0));}assert_eq!(q.jobs.len(),8);assert!(!q.push(s(19,Tone::Alert),3,0));assert_eq!(q.take(0).unwrap().speech.serial,13);}
  #[test]fn priority(){let mut q=Queue::new();q.push(s(1,Tone::Social),3,0);q.push(s(2,Tone::Alert),3,1);assert!(q.higher_than(Tone::Normal,1));assert_eq!(q.take(1).unwrap().speech.serial,2);assert!(q.take(1).is_none());}
  #[test]fn alert_not_evicted(){let mut q=Queue::new();for i in 1..=8{q.push(s(i,Tone::Alert),3,0);}assert!(!q.push(s(9,Tone::Normal),3,0));assert_eq!(q.take(0).unwrap().speech.serial,1);}
- #[test]fn expiry_and_epoch(){let mut q=Queue::new();q.push(s(1,Tone::Normal),1,0);let j=q.take(1).unwrap();assert!(q.live(&j,29_999));assert!(!q.live(&j,30_000));q.reset();assert!(!q.live(&j,2));assert!(q.push(s(1,Tone::Normal),2,3));}
+ #[test]fn expiry_and_epoch(){let mut q=Queue::new();q.push(s(1,Tone::Normal),1,0);let j=q.take(1).unwrap();assert!(q.live(&j,TTL-1));assert!(!q.live(&j,TTL));q.reset();assert!(!q.live(&j,2));assert!(q.push(s(1,Tone::Normal),2,3));}
  #[test]fn wav_roundtrip(){let p=Pcm::new(24_000,vec![-32768,0,32767]).unwrap();let q=Pcm::from_wav(&p.wav(),false).unwrap();assert_eq!(q.samples,p.samples);assert_eq!(q.rate,p.rate);}
  #[test]fn wav_invalid(){let mut b=Pcm::new(24_000,vec![1,2,3]).unwrap().wav();b[22]=2;assert!(Pcm::from_wav(&b,false).is_none());b[22]=1;b.pop();assert!(Pcm::from_wav(&b,false).is_none());assert!(Pcm::new(48_001,vec![1]).is_none());assert!(Pcm::new(8000,vec![0;160001]).is_none());}
  #[test]fn ordinary_speech_never_interrupts(){assert!(!interrupt(Tone::Social,Tone::Normal));assert!(interrupt(Tone::Normal,Tone::Alert));assert!(!interrupt(Tone::Alert,Tone::Alert));}
@@ -354,7 +354,7 @@ impl Synth for HostEspeak{
   fn real_backend_host_only(){let mut t=HostEspeak;let a=t.synthesize(&s(1,Tone::Normal)).unwrap();assert!(a.samples.iter().any(|x|x.abs_diff(0)>100));let b=t.synthesize(&Speech::new(2,1,Tone::Normal,"O projeto precisa de trinta e duas tábuas de carvalho.").unwrap()).unwrap();assert_ne!(a.samples,b.samples);}
   #[test]fn spoken_text_extracts_first_sentence(){let line=format!("Mira: Primeiro bloco. {}","Segundo bloco com detalhes extras. ".repeat(8));let s=spoken_text(&line).unwrap();assert_eq!(s,"Primeiro bloco. Os detalhes estão no chat.");}
   #[test]fn spoken_text_handles_question_and_exclamation(){let q=format!("Mira: Onde está a madeira? {}","Precisamos conferir o estoque antes. ".repeat(8));assert_eq!(spoken_text(&q).unwrap(),"Onde está a madeira? Os detalhes estão no chat.");let ex=format!("Mira: Cuidado ali! {}","Há uma ameaça perto da entrada. ".repeat(8));assert_eq!(spoken_text(&ex).unwrap(),"Cuidado ali! Os detalhes estão no chat.");}
-  #[test]fn queue_purge_removes_expired(){let mut q=Queue::new();q.push(s(1,Tone::Normal),3,0);q.purge(30_000);assert!(q.take(30_000).is_none());}
+  #[test]fn queue_purge_removes_expired(){let mut q=Queue::new();q.push(s(1,Tone::Normal),3,0);q.purge(TTL);assert!(q.take(TTL).is_none());}
   #[test]fn queue_clear_removes_all(){let mut q=Queue::new();q.push(s(1,Tone::Normal),3,0);q.clear_pending();assert!(q.take(0).is_none());}
   #[test]fn pcm_validates_rate_bounds(){assert!(Pcm::new(7999,vec![1]).is_none());assert!(Pcm::new(48001,vec![1]).is_none());assert!(Pcm::new(22050,vec![]).is_none());}
   #[test]fn pcm_validates_sample_count(){assert!(Pcm::new(22050,vec![0;48000*21]).is_none());}
