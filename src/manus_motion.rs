@@ -3,7 +3,8 @@
 use mod_api::*;
 pub fn target(s:&str)->Option<[i32;3]>{
     let mut fields=s.split(',');
-    let mut p=[0;3];for v in &mut p{*v=fields.next()?.trim().parse().ok()?;}
+    let mut p: [i32; 3] = [0; 3];
+    for v in &mut p { *v = fields.next()?.trim().parse::<i32>().ok()?; }
     if fields.next().is_some()||p[0].unsigned_abs()>30_000_000||p[2].unsigned_abs()>30_000_000||!(-2048..=2048).contains(&p[1]){return None;}
     Some(p)
 }
@@ -26,4 +27,4 @@ impl Motion{
         let _=mob.look_at(host,crate::perception::point(self.goal));None
     }
 }
-#[cfg(test)]mod tests{use super::*;#[test]fn coords(){assert_eq!(target("12,-3,44"),Some([12,-3,44]));assert_eq!(target("1,2,3,4"),None);assert_eq!(target("999999999,2,3"),None);}}
+#[cfg(test)]mod tests{use super::*;#[test]fn coords(){assert_eq!(target("12,-3,44"),Some([12,-3,44]));assert_eq!(target("1,2,3,4"),None);assert_eq!(target("999999999,2,3"),None);assert_eq!(target("-2147483648,0,0"),None);assert_eq!(target("0,0,-2147483648"),None);assert_eq!(target("30000000,-2048,-30000000"),Some([30000000,-2048,-30000000]));assert_eq!(target("2147483648,0,0"),None);}}
