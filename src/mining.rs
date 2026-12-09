@@ -20,21 +20,19 @@ mod native{
         experience:Option<crate::knowledge::Experience>,target_started:u64,
     }
     pub fn authorized(host:&dyn ServerHost,p:PlayerRef,e:EntityRef,level:LevelRef)->bool{
-        if host.player(p.uuid())!=Some(p)||!crate::body::integrated_owner(host,p)
-            ||p.is_creative(host)!=Some(false)||p.is_spectator(host)!=Some(false)
-            ||p.has_infinite_materials(host)!=Some(false)||p.entity().level(host)!=Some(level)
+        if host.player(p.uuid())!=Some(p)||!crate::body::private_world_owner(host,p)
+            ||p.is_spectator(host)!=Some(false)||p.entity().level(host)!=Some(level)
             ||e.level(host)!=Some(level)||!level.in_place(host)||super::super::owner(host,e)!=Some(p.uuid())
             ||!super::super::is_mira(host,e){return false;}
         let (Some(a),Some(b))=(e.position(host),p.entity().position(host))else{return false;};
         let Some(l)=host.living(e)else{return false;};
-        super::super::dist(a,b)<=8.&&l.alive(host)==Some(true)&&l.item_use_remaining(host)==Some(0)
+        super::super::dist(a,b)<=64.&&l.alive(host)==Some(true)&&l.item_use_remaining(host)==Some(0)
             &&host.living(p.entity()).and_then(|l|l.alive(host))==Some(true)
             &&crate::perception::observe(host,e,l).is_some_and(|(o,s)|s.danger(o.health_fraction(),false)==Danger::None)
     }
     // The server-only gates are repeated immediately before the journal write.
     pub fn local_rules(host:&mut dyn ServerHost,level:LevelRef)->bool{
-        host.server_max_players().is_none()
-            &&matches!(level.game_rule(host,"minecraft:mob_griefing"),Ok(Some(GameRuleValue::Bool(true))))
+        matches!(level.game_rule(host,"minecraft:mob_griefing"),Ok(Some(GameRuleValue::Bool(true))))
     }
     fn center(at:[i32;3])->[f64;3]{at.map(|v|f64::from(v)+0.5)}
     fn finite(p:[f64;3])->bool{p.iter().all(|x|x.is_finite())}
