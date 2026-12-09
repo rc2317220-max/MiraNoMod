@@ -5,7 +5,7 @@ use ureq::{Agent,AgentBuilder};
 use serde_json::{Value,json};
 use crate::voice::{self,Pcm,Speech,Synth,Tone,performance::{Delivery,Performance,VocalEvent}};
 const RATE:u32=24_000;
-const MODEL:&str="eleven_v3";
+const MODEL:&str="eleven_flash_v2_5";
 const MODELS:[&str;4]=["eleven_flash_v2_5","eleven_turbo_v2_5","eleven_multilingual_v2","eleven_v3"];
 const MAX_PCM:usize=RATE as usize*voice::MAX_SECONDS as usize*2;
 const MAX_CONFIG:u64=4096;
@@ -14,7 +14,7 @@ pub const DEFAULT_CONFIG:&str=r#"{
   "api_key": "",
   "voice_id": "9nFKM6SjNjWa07yoBpLT",
   "session_char_limit": 3000,
-  "model_id": "eleven_v3",
+  "model_id": "eleven_flash_v2_5",
   "test_performance": "auto"
 }
 "#;
@@ -68,7 +68,7 @@ impl Session {
         let config=read_config(path)?;
         // Fixed HTTPS origin, verified TLS, no redirects, no proxy, no retries.
         let client=AgentBuilder::new().redirects(0).try_proxy_from_env(false)
-            .timeout_connect(Duration::from_secs(3)).timeout(Duration::from_secs(12))
+            .timeout_connect(Duration::from_secs(3)).timeout(Duration::from_secs(60))
             .build();
         let remaining=config.limit;
         Ok(Self{config,client,remaining,halted:false,cache:std::collections::VecDeque::new(),last:None})
@@ -90,7 +90,7 @@ impl Session {
         self.remaining-=cost;
         let url=format!("https://api.elevenlabs.io/v1/text-to-speech/{}/stream?output_format=pcm_24000",self.config.voice_id);
         let started=std::time::Instant::now();
-        let timeout=if s.tone==Tone::Alert{7}else{12};
+        let timeout=60;
         if cancel.load(Ordering::Relaxed){return Err("voice cancelled");}
         let mut payload=json!({"text":&text,"model_id":self.config.model});
         // v3 uses performance tags. Other models use their supported controls.
