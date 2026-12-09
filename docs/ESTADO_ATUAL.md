@@ -29,3 +29,6 @@ Integração por merge de três vias; preservadas correções do main, linguagem
 
 ## Manus — revisão experimental posterior à Alpha.20
 Cliente HTTP v2 em worker separado, conversa persistente durante a sessão do mundo, saída estruturada com nonce, consultas de estado/créditos, despacho de ações reais pelo hook de chat, coleta genérica por ID, voz ElevenLabs preservada. Sem teste de compilação ou integração in-game nesta sessão. Ver docs/MANUS_SETUP.md. A exigência histórica de cognição offline foi substituída por decisão do proprietário.
+
+## Manus como identidade da Mira
+Decisão do proprietário: o agente Manus é Mira, Rust é corpo/executor. Manual ampliado em MANUS_BRAIN.md. Cliente aceita conversa dedicada existente e registra a nova conversa privada no disco; laço de decisões com retorno de resultados e observações, configuração de perfil, encadeamento e cancelamento. Sem build ou validação de conta/API nesta sessão; capacidades físicas continuam limitadas. Nenhuma cobrança realizada pelo agente de desenvolvimento.
