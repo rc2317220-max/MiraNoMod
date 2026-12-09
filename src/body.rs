@@ -66,10 +66,10 @@ pub fn integrated_owner(host:&dyn ServerHost,p:PlayerRef)->bool{
         host.players().singleplayer_profile().map(|profile|profile.uuid),
         p.is_singleplayer_owner(host))
 }
-/// Physical actions requiring an isolated world retain the restriction until
-/// multiplayer transactions and permissions have passed in-game tests.
+/// Authenticate the actual world owner (including LAN) or an explicitly
+/// configured dedicated-server owner. Never infer authority from a player limit.
 pub fn private_world_owner(host:&dyn ServerHost,p:PlayerRef)->bool{
-    integrated_owner(host,p)&&host.server_max_players().is_none()
+    host.world_dir().is_some_and(|world|authorized(host,p,&world))
 }
 fn authorized(host:&dyn ServerHost,p:PlayerRef,world:&Path)->bool {
     if integrated_owner(host,p){return true;}
