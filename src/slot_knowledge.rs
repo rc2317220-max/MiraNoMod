@@ -6,7 +6,7 @@ pub enum Error{Invalid,Missing,Budget}
 #[derive(Debug)]
 pub struct Recipe<'a>{pub id:&'a str,pub output:&'a str,pub count:u32,pub table:bool,pub width:u8,pub height:u8,pub slots:Vec<Vec<&'a str>>}
 pub struct Catalogue<'a>{recipes:BTreeMap<&'a str,Recipe<'a>>,by_output:BTreeMap<&'a str,Vec<&'a str>>}
-fn valid(s:&str)->bool{
+pub fn valid(s:&str)->bool{
     let Some((ns,path))=s.split_once(':')else{return false;};
     let b=|c:u8|c.is_ascii_lowercase()||c.is_ascii_digit()||matches!(c,b'_'|b'.'|b'-');
     s.len()<=160&&!ns.is_empty()&&ns.bytes().all(b)&&!path.is_empty()

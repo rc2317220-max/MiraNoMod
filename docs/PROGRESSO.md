@@ -325,3 +325,6 @@ Baú simples/barril: inspeção, transferência real com journal e recibo bilate
 
 ## KNOW-01 — catálogo 26.3 com alternativas (2026-12-09)
 - Conversão Python dos arquivos fornecidos e verificação 1.185/1.185 JSON/TSV. Importador mc26 com tags recursivas, alternativas e geometria, preservação de dados declarativos e amostra Wiki histórica. Novo slot_knowledge.rs permite selecionar uma grade de uma fabricação a partir de estoque e alternativas, sem consumo duplo; quatro testes escritos, não executados. Não conecta executor nem carrega catálogo automaticamente. Próximo: API ativa, adaptar receita por recipe_for e revalidar grid, componentes e remainders; depois unir com planejamento multietapas e diálogo.
+
+## KNOW-01 — planejamento de fabricação arbitrária (2026-12-09)
+- Novo planejador resolve objetivos namespaced e dependências a partir do catálogo de células, sem enum por produto. Consome estoque projetado, preserva quantidade inicial do alvo, limita busca e ciclos, testa alternativas. Seis testes escritos, ainda não executados. Não prova executabilidade nativa; integração com a mochila é o próximo passo.

@@ -3,6 +3,7 @@ mod brain;
 mod experience;
 mod knowledge;
 mod slot_knowledge;
+mod dynamic_craft;
 mod strategy;
 mod visual;
 mod dialogue;

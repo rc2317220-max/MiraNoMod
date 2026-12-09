@@ -78,3 +78,5 @@ Conhecimento Prismarine,"Importação de catálogo Java 26.1 e 1684 variantes de
 Conhecimento V2,"Leitura de geometria de receitas e compatibilidade V1",Validação estrutural Python do pacote aprovada,"1684 linhas equivalentes; parser Rust ainda não compilado; sem integração Host"
 
 Conhecimento MC26,"Referência real 26.3 com alternativas e geometria",Conversão Python aprovada,"1185 receitas; alocador Rust candidato não compilado; sem execução Host"
+
+Crafting dinâmico,"Metas arbitrárias e dependências por células",Código candidato não compilado,"Seis testes escritos; sem execução Host"
