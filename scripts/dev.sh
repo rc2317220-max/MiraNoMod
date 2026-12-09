@@ -34,6 +34,10 @@ case "${1:-status}" in
     cargo check "$@"
     cargo check --no-default-features "$@"
     ;;
+ unit)
+    # Whole-crate host unit tests (all modules, including ElevenLabs request shaping).
+    # Needs the API path from `apicheck` or the signed SDK. Host evidence only, not ARM64 runtime.
+    shift; exec cargo test --lib "$@" ;;
  check|build) task="$1"; shift; exec cargo sunrise-mod "$task" "$@" ;;
- *) echo 'Usage: bash scripts/dev.sh {status|core|apicheck|check|build}' >&2; exit 2 ;;
+ *) echo 'Usage: bash scripts/dev.sh {status|core|apicheck|unit|check|build}' >&2; exit 2 ;;
 esac
