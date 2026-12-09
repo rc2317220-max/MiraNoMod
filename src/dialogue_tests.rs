@@ -14,3 +14,4 @@
 
 #[path="slot_knowledge.rs"] mod slot_knowledge;
 #[path="craft_request.rs"] mod craft_request;
+#[path="semantics.rs"] mod semantics;

@@ -9,6 +9,7 @@ mod strategy;
 mod visual;
 mod dialogue;
 mod language;
+mod semantics;
 mod voice;
 #[cfg(feature="voice-elevenlabs")]
 mod voice_elevenlabs;
@@ -288,6 +289,7 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
                 },
             };
         },
+        D::Suggest(phrase)=>return format!("Mira: Acho que você quis dizer \u{201c}@Mira, {phrase}\u{201d}. Como isso muda o mundo, preciso que você escreva exatamente assim para eu agir."),
         D::Clarify=>return "Mira: Ainda não consigo interpretar esse pedido com segurança. Pode reformular?".into(),
         D::Status=>{
             let health=l.health(host);

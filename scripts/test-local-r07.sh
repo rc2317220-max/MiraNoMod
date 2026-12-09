@@ -13,7 +13,7 @@ mkdir -p "$out"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 failed=0
-for name in brain experience knowledge_tests slot_knowledge dynamic_craft_tests strategy engineering identity survival_tests handover_contract pending dialogue_tests resources spatial landmarks navigation routine metabolism animation voice; do
+for name in brain experience knowledge_tests slot_knowledge dynamic_craft_tests strategy engineering identity survival_tests handover_contract pending dialogue_tests resources spatial landmarks navigation routine metabolism animation voice semantics; do
     if ! "$compiler" --edition=2024 --test "src/$name.rs" -o "$tmp/$name" > "$out/$name.log" 2>&1; then
         echo "$name: compile failed"; tail -n 30 "$out/$name.log"; failed=1; continue
     fi

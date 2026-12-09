@@ -13,7 +13,7 @@ pub enum Refusal {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Intent {
-    Summon, Attention, Greeting, Follow, Stay, Autonomous, Status, ReceiveTool, ReturnTool, Transfer(crate::materials::Transfer), Pack(crate::materials::PackRequest), DynamicCraft(crate::craft_request::Request), Storage(crate::storage_contract::Request), Survey(crate::materials::Search), Recall(crate::materials::Search), Landmark(crate::landmarks::Request), Work(crate::work::Request), Build(crate::construction::Design), FarmPlan(crate::engineering::Farm), MarkBuild, ExecuteBuild, ExecuteBuildWithGather, Language(crate::language::Request), Refuse(Refusal), Clarify,
+    Summon, Attention, Greeting, Follow, Stay, Autonomous, Status, ReceiveTool, ReturnTool, Transfer(crate::materials::Transfer), Pack(crate::materials::PackRequest), DynamicCraft(crate::craft_request::Request), Storage(crate::storage_contract::Request), Survey(crate::materials::Search), Recall(crate::materials::Search), Landmark(crate::landmarks::Request), Work(crate::work::Request), Build(crate::construction::Design), FarmPlan(crate::engineering::Farm), MarkBuild, ExecuteBuild, ExecuteBuildWithGather, Language(crate::language::Request), Refuse(Refusal), Suggest(&'static str), Clarify,
 }
 
 fn identifier(c: char) -> bool {
@@ -83,8 +83,19 @@ pub fn parse(raw: &str) -> Option<Intent> {
         "marque o local do projeto" | "marque a construção onde estou olhando" => Intent::MarkBuild,
         "execute o projeto marcado" | "construa o projeto marcado" => Intent::ExecuteBuild,
         "execute o projeto marcado e extraia os materiais que faltarem" | "construa o projeto marcado e extraia os materiais que faltarem" => Intent::ExecuteBuildWithGather,
-        _ => crate::storage_contract::parse(words).map(Intent::Storage).or_else(||crate::materials::parse_pack(words).map(Intent::Pack)).or_else(||crate::materials::parse(words).map(Intent::Transfer)).or_else(||crate::materials::Search::parse(words).map(Intent::Survey)).or_else(||crate::materials::Search::recall(words).map(Intent::Recall)).or_else(||crate::landmarks::parse(words).map(Intent::Landmark)).or_else(||crate::work::parse(words).map(Intent::Work)).or_else(||crate::engineering::parse(words).map(Intent::FarmPlan)).or_else(||crate::construction::Design::parse(words).map(Intent::Build)).or_else(||crate::language::parse(words).map(Intent::Language)).or_else(||parse_refusal(words).map(Intent::Refuse)).or_else(||crate::craft_request::parse(words).map(Intent::DynamicCraft)).unwrap_or(Intent::Clarify),
+        _ => crate::storage_contract::parse(words).map(Intent::Storage).or_else(||crate::materials::parse_pack(words).map(Intent::Pack)).or_else(||crate::materials::parse(words).map(Intent::Transfer)).or_else(||crate::materials::Search::parse(words).map(Intent::Survey)).or_else(||crate::materials::Search::recall(words).map(Intent::Recall)).or_else(||crate::landmarks::parse(words).map(Intent::Landmark)).or_else(||crate::work::parse(words).map(Intent::Work)).or_else(||crate::engineering::parse(words).map(Intent::FarmPlan)).or_else(||crate::construction::Design::parse(words).map(Intent::Build)).or_else(||crate::language::parse(words).map(Intent::Language)).or_else(||parse_refusal(words).map(Intent::Refuse)).or_else(||crate::craft_request::parse(words).map(Intent::DynamicCraft)).or_else(||crate::semantics::infer(&normalized).map(Intent::from)).unwrap_or(Intent::Clarify),
     })
+}
+
+impl From<crate::semantics::Inference> for Intent {
+    fn from(i: crate::semantics::Inference) -> Self {
+        use crate::semantics::Inference as I;
+        match i {
+            I::Follow => Intent::Follow, I::Stay => Intent::Stay, I::Autonomous => Intent::Autonomous,
+            I::Status => Intent::Status, I::Greeting => Intent::Greeting, I::ReturnTool => Intent::ReturnTool,
+            I::Suggest(phrase) => Intent::Suggest(phrase),
+        }
+    }
 }
 
 fn parse_refusal(s: &str) -> Option<Refusal> {
@@ -190,6 +201,16 @@ mod tests {
                   "@Mira, pegue 15 pedras", "@Mira, faça uma farm"] {
             assert_eq!(parse(s), Some(Intent::Clarify), "{s}");
         }
+    }
+    #[test] fn informal_chat_is_understood_conservatively() {
+        assert_eq!(parse("@Mira vem cmg"), Some(Intent::Follow));
+        assert_eq!(parse("@Mira, fik aki pfv"), Some(Intent::Stay));
+        assert_eq!(parse("@Mira n me segue"), Some(Intent::Stay));
+        assert_eq!(parse("@Mira como vc ta?"), Some(Intent::Status));
+        assert_eq!(parse("eai @Mira"), Some(Intent::Greeting));
+        assert_eq!(parse("@Mira, execute o projeto marcdo"), Some(Intent::Suggest("execute o projeto marcado")));
+        assert_eq!(parse("@mira vem cmg"), None);
+        assert_eq!(parse("vem cmg"), None);
     }
     #[test] fn continuation_needs_mention() {
         assert_eq!(parse("sim"), None);
