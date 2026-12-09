@@ -17,6 +17,7 @@ mod voice;
 mod voice_elevenlabs;
 mod voice_client;
 mod voice_settings;
+mod manus;
 mod construction;
 mod engineering;
 mod engineering_host;
@@ -83,6 +84,7 @@ struct MiraMod {
     clock:Instant,
     context:Mutex<language::Store<(PlayerRef,LevelRef,u128)>>,
 
+    manus:Mutex<manus::Brain<(PlayerRef,LevelRef,u128)>>,
     voice_client:voice_client::ClientVoice,
     voice_settings:voice_settings::Settings,
     voice_serial:std::sync::atomic::AtomicU64,
@@ -121,6 +123,7 @@ impl Default for MiraMod{
         Self{runtime:Mutex::new(HashMap::new()),dialogue_rate:Mutex::new(HashMap::new()),
             dialogue_pending:Mutex::new(pending::Queue::new(32)),clock:Instant::now(),context:Mutex::new(language::Store::new()),work:Mutex::new(None),mining:Mutex::new(None),building:Mutex::new(None),build_mark:Mutex::new(None),pack:pack::Inventory::default(),learning:Mutex::new(Learning::default()),
             goal:Mutex::new(None),
+            manus:Mutex::new(manus::Brain::default()),
             voice_client:voice_client::ClientVoice::default(),
             voice_settings:voice_settings::Settings::default(),
             voice_serial:std::sync::atomic::AtomicU64::new(1)}
@@ -452,6 +455,51 @@ fn tune_mob(host:&mut dyn ServerHost,e:EntityRef) {
     let _=e.set_custom_name(host,Some(Text::literal("Mira")));
 }
 impl MiraMod {
+    fn cloud_decision(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,d:manus::Decision)->String{
+        use dialogue::Intent as D;
+        if d.action=="say"{
+            return if d.speech.trim().is_empty(){"Mira: Não recebi uma resposta utilizável.".into()}else{format!("Mira: {}",d.speech.trim())};
+        }
+        if body::registered_nearby(host,p,6.)!=Some(e){return "Mira: Preciso estar mais perto de você para executar esta ação.".into();}
+        let intent=match d.action.as_str(){
+            "follow"=>Some(D::Follow),"stay"=>Some(D::Stay),"autonomous"=>Some(D::Autonomous),
+            "status"=>Some(D::Status),"inventory"=>Some(D::Pack(materials::PackRequest::Status)),"experience"=>Some(D::Experience),
+            "cancel"=>Some(D::Work(work::Request::Cancel)),
+            "mine" if (1..=16).contains(&d.count)=>knowledge::by_name(&d.item).map(|k|D::Work(work::Request::Mine(k,d.count))),
+            "acquire"=>cognition::LiveGoal::new(&d.item,d.count).map(|g|D::Work(work::Request::AcquireLive(g))),
+            "deliver" if (1..=64).contains(&d.count)=>{
+                if d.item=="minecraft:dirt"{Some(D::Pack(materials::PackRequest::DeliverFarm(materials::FarmItem::Dirt,d.count)))}
+                else if let Some(k)=knowledge::by_name(&d.item){Some(D::Pack(materials::PackRequest::DeliverKnown(k,d.count)))}
+                else if d.item=="minecraft:oak_planks"{Some(D::Pack(materials::PackRequest::Deliver(construction::Material::Oak,d.count)))}
+                else{materials::CraftProduct::ALL.into_iter().find(|k|k.output_id()==d.item.as_str()).map(|k|D::Pack(materials::PackRequest::DeliverCrafted(k,d.count)))}
+            },
+            "craft"=>craft_request::parse(&format!("fabrique {} {}",d.count,d.item)).map(D::DynamicCraft),
+            "collect"=>{
+                if self.has_work(e)||!self.ready_for_work(host,e)||self.pack.pending_for(e){return "Mira: Estou ocupada ou não estou em condições de recolher os itens.".into();}
+                let Some(job)=pickup::Pickup::start_id(host,p,e,&d.item,self.clock_ms())else{return "Mira: Não encontrei uma pilha sua disponível para recolher, ou minha mão secundária não tem espaço compatível.".into();};
+                let mut w=self.work.lock().unwrap_or_else(|e|e.into_inner());
+                if w.is_some(){return "Mira: Já tenho uma coleta ativa.".into();}
+                *w=Some(job);drop(w);self.learn_start(LEARN_COLLECT,learned_tasks()[3].0);
+                return "Mira: Vou buscar os itens que você deixou no chão.".into();
+            },
+            _=>None
+        };
+        match intent{
+            Some(i)=>handle_dialogue(self,host,p,i,None,None,None,None),
+            None=>"Mira: O Manus selecionou uma ação que meu corpo ainda não consegue executar.".into()
+        }
+    }
+    fn cloud_poll(&self,host:&mut dyn ServerHost,level:LevelRef){
+        let result=self.manus.lock().unwrap_or_else(|e|e.into_inner()).poll(|scope|scope.1==level);
+        let Some(((p,_,uuid),result))=result else{return;};
+        if host.player(p.uuid())!=Some(p)||p.entity().level(host)!=Some(level)||!body::private_world_owner(host,p){return;}
+        let Some(e)=body::registered_nearby(host,p,24.)else{return;};
+        if e.uuid(host)!=Some(uuid){return;}
+        match result{
+            Ok(d)=>{let line=self.cloud_decision(host,p,e,d);self.private_reply(host,p,e,&line,voice::Tone::Normal);},
+            Err(msg)=>reply(host,p,&format!("Mira: {msg}"))
+        }
+    }
     fn admit_body(&self,host:&mut dyn ServerHost,e:EntityRef)->bool{
         let Some(id)=body::registered_identity(host,e)else{return false;};
         let mut guard=self.runtime.lock().unwrap_or_else(|e|e.into_inner());
@@ -1053,6 +1101,7 @@ impl Hooks for MiraMod {
     fn server_stopped(&self,_host:&mut dyn ServerHost,_event:&mut ServerStoppedEvent){
         self.runtime.lock().unwrap_or_else(|e|e.into_inner()).clear();
         self.dialogue_rate.lock().unwrap_or_else(|e|e.into_inner()).clear();
+        self.manus.lock().unwrap_or_else(|e|e.into_inner()).reset();
         self.dialogue_pending.lock().unwrap_or_else(|e|e.into_inner()).clear();
         self.context.lock().unwrap_or_else(|e|e.into_inner()).clear();
         self.pack.reset();
@@ -1142,6 +1191,7 @@ impl Hooks for MiraMod {
         if event.level.in_place(host){
             let now=self.clock_ms();
             self.pack.reconcile(host,event.level,tick,now);
+            self.cloud_poll(host,event.level);
             let expired=self.work.lock().unwrap_or_else(|e|e.into_inner()).as_ref().filter(|j|(j.job.expired(now)&&j.job.state!=work::State::Issued)||j.job.receipt_timeout(now)).map(|j|(j.body,j.player,j.job.state));
             if let Some((body,player,state))=expired{
                 self.cancel_work(host,body);
@@ -1216,6 +1266,31 @@ impl Hooks for MiraMod {
             return Flow::Continue;
         }
         let Some(level)=p.entity().level(host) else{return Flow::Continue;};
+        // The remote brain is opt-in per world. Explicit offers / looked-at targets
+        // still use immediate native capture to preserve inventory and target identity.
+        let native_capture=matches!(&intent,dialogue::Intent::Summon|dialogue::Intent::ReceiveTool|dialogue::Intent::ReturnTool|dialogue::Intent::Transfer(_)|dialogue::Intent::MarkBuild|dialogue::Intent::PlantCane|dialogue::Intent::Storage(_)|dialogue::Intent::Work(work::Request::Cancel))
+            ||matches!(&intent,dialogue::Intent::Pack(request) if request.receive_spec().is_some());
+        if !native_capture&&body::private_world_owner(host,p){
+            if let Some(world)=host.world_dir(){
+                match manus::Config::load(&world){
+                    Err(msg)=>{event.replies.push(Text::literal(format!("Mira: {msg}")));return Flow::Continue;},
+                    Ok(Some(cfg))=>{
+                        let Some(e)=body::registered_nearby(host,p,24.)else{event.replies.push(Text::literal(body::dialogue_diagnostic(host,p)));return Flow::Continue;};
+                        let Some(uuid)=e.uuid(host)else{return Flow::Continue;};
+                        let health=host.living(e).and_then(|l|l.health(host));
+                        let pos=e.position(host);let player_pos=p.entity().position(host);
+                        let movement=match mode(host,e){Mode::Stay=>"stay",Mode::Follow=>"follow",Mode::Autonomous=>"autonomous"};
+                        let inventory=self.pack.goal_stock(host,e);
+                        let context=format!("Vida: {health:?}; posição Mira: {pos:?}; posição jogador: {player_pos:?}; modo: {movement}; mochila: {inventory:?}; tarefa ativa: {}",self.has_work(e));
+                        if let Err(msg)=self.manus.lock().unwrap_or_else(|e|e.into_inner()).submit((p,level,uuid),cfg,event.raw_text.to_owned(),context){
+                            event.replies.push(Text::literal(format!("Mira: {msg}")));
+                        }
+                        return Flow::Continue;
+                    },
+                    Ok(None)=>{}
+                }
+            }
+        }
         let transfer=match &intent{
             dialogue::Intent::ReceiveTool=>Some(materials::Transfer::Tool{give:true}),
             dialogue::Intent::ReturnTool=>Some(materials::Transfer::Tool{give:false}),
