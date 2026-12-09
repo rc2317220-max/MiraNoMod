@@ -66,3 +66,5 @@ Engenharia R21,"Projeto de irrigação para solo irregular",Candidato integrado 
 Regressão BODY-04,"Restaurar tipos de autorreparo ausentes e acesso por entidade",Candidato não compilado,"Máquina de estado restaurada; confirmação de cura e restituição condicionada candidatas; testes SDK pendentes"
 
 Navegação R16,"Alternativa após recusa de waypoint; retorno adjacente verificado",Candidato não compilado,"3 testes escritos; engine e execução pendentes"
+
+Aprendizado LEARN-01,"Estimativa empírica de estratégia por contexto e geração",Núcleo candidato não testado,"Sem integração de recibos ou persistência; cinco testes escritos"

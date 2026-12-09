@@ -18,3 +18,6 @@
 `docs/modding/src/how-to/client/entity-renderers.md`: substituição de renderer, estado, modificadores e desenho por frame.
 `docs/modding/src/how-to/world/block-entities.md`: transação de item/bloco não é snapshot global; escopo de rollback.
 Nenhum código funcional de outro mod foi transplantado nesta rodada. Referências técnicas e pins foram incorporados; novos adaptadores serão escritos para o alvo real.
+
+## Inteligência aberta
+Pesquisa externa e limites de reaproveitamento documentados em [COGNITION.md](COGNITION.md). Nenhum código ou corpus de terceiros incorporado.

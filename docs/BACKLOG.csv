@@ -108,7 +108,7 @@ V3 Fase 05,BODY-04,Autorreparo com ferro,"Até +4 HP, consumo, duração, interr
 V3 Fase 06,MEM-01,Memória espacial e semântica,"Coordenadas e dimensão, fonte, confiança, TTL, correção",Memória espacial V1 + lugares nomeados (Observed/PlayerClaim) testados; runtime pendente
 V3 Fase 06,MEM-02,Memória longa e privada,"Restart, morte, migração, leitura inválida, backup e ACL",Persistência com checksum, backup e ACL testados; migração e runtime pendentes
 V3 Fase 07,TRANS-06,Camelos e veículos adicionais,Interação e movimento conforme versão,Pendente
-V3 Fase 09,LEARN-01,Aprendizado por casos,"Custos e estratégias validados; sem reescrever código",Pendente
+V3 Fase 09,LEARN-01,Aprendizado por casos,"Custos e estratégias validados; sem reescrever código",Núcleo tabular candidato isolado; recibos e persistência pendentes
 V3 Fase 09,PLAN-02,Adaptação de estratégia,"Bioma, dimensão, shulkers, risco, falhas e replanejamento","R19 alternativas de local de farm por geometria/concorrência; adaptador de levantamento e integração cognitiva pendentes"
 V3 Fase 11,SOC-05,Personalidade e limites,"Recusa, negociação, perdão, iniciativa, silêncio e proteção",Recusas fundamentadas (Intent::Refuse) e memória social testadas; runtime pendente
 V3 Fase 12,BUILD-03,Projetos paramétricos,"Terreno, materiais, estilos, restrições e ordem física",Dimensões e orçamento paramétricos testados; terreno e construção física pendentes

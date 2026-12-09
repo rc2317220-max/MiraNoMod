@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 mod brain;
+mod experience;
 mod visual;
 mod dialogue;
 mod language;

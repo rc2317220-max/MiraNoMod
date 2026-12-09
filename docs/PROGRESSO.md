@@ -305,3 +305,7 @@ Baú simples/barril: inspeção, transferência real com journal e recibo bilate
 - A recusa de um waypoint não abandona imediatamente o objetivo de exploração: preserva o Navigator e a célula rejeitada, com até quatro falhas por tentativa, permitindo A* alternativo na próxima decisão. A ausência de rota continua encerrando a tentativa; sem teleporte, carregamento de chunks ou relaxamento de sensores.
 - Retorno à área de referência pode aceitar um destino adjacente verificado quando só há uma célula de aproximação, sem reduzir o mínimo de exploração livre.
 - Três testes puros adicionados (alternativa após recusa, retorno adjacente, distância mínima de exploração); não executados, sem rustc/SDK. Próximo gate: confirmar recusa de move_to_path e detour no Preview 8 com corredores e obstáculos reais.
+
+## LEARN-01 — arquitetura cognitiva aberta (2026-12-09)
+- Decisão registrada em COGNITION.md: registros ativos, conhecimento declarativo, planos parametrizados, currículo de curiosidade e experiência verificada; nenhum objetivo novo precisa ser uma branch fixa quando primitivas suficientes estão disponíveis.
+- experience.rs: núcleo isolado de frequência suavizada de sucesso e custo esperado por contexto/geração/estratégia; memória limitada, esquecimento por janela, recusa de dados incertos. Cinco testes escritos; não executados (rustc indisponível). Sem integração no loop, persistência ou leitura real de registros. Próximo gate: verificar enumeração do SDK e importar receitas/tags efetivas; depois conectar recibos reais ao aprendiz e persistir por mundo.

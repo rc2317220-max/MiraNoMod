@@ -34,6 +34,8 @@ Exemplo:
 
 ## III. Motor cognitivo próprio
 
+Decisão complementar: [motor cognitivo aberto](COGNITION.md). O catálogo, o planejador e a memória de experiências devem permitir objetivos inéditos sem programar uma sequência por item/tarefa. Primitivas físicas e restrições continuam explícitas e verificadas.
+
 Separar núcleo puro Rust de Host/cliente. Percepção, linguagem, conhecimento, memória e estado interno alimentam deliberação. Utility AI escolhe objetivos; HTN decompõe projetos; GOAP busca sequências curtas de ações com pré-condições e efeitos tipados; Behavior Trees coordenam execução e reação imediata. Raciocínio simbólico, grafos, restrições, geração procedural e Case-Based Reasoning complementam o planejamento. Nenhum desses métodos, isoladamente, produz inteligência ilimitada; implementar regras e habilidades fundamentais é obrigatório.
 
 Fluxo: observar → atualizar crenças → selecionar objetivo → gerar alternativas → reservar recursos → revalidar → agir → observar resultado → confirmar ou compensar → aprender. Planner não é executor. Cada habilidade declara ID, versão, disponibilidade, pré-condições, efeitos esperados, recursos, duração, custo, risco, alternativas, timeout, cancelamento, retry e evidência verificável. Estado de execução Prepare → Approach → Act → Observe → Commit/Abort. Locks por mão, estação, inventário, navegação e alvo; preempção segura com cleanup. Sem locks durante chamadas Host reentrantes.
