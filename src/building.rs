@@ -48,6 +48,19 @@ mod native{
         Some(Anchor{level,body:e.uuid(host)?,player:p,ground,state,origin})
     }
     impl Anchor{
+        pub fn cane_target(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef)->Option<(LevelRef,Pos,BlockState)>{
+            if !self.valid(host,p,e)||!crate::body::registered(host,e)||!self.level.in_place(host)
+                ||e.level(host)!=Some(self.level)||e.on_ground(host)!=Some(true)||e.is_in_water(host)!=Some(false)
+                ||self.level.entity_ticking(host,self.origin)!=Some(true)
+                ||!super::super::block_is_air(host,self.level,self.origin){return None;}
+            let soil=self.level.block(host,self.ground).and_then(|b|b.id(host))?;
+            if !matches!(soil,"minecraft:dirt"|"minecraft:grass_block"|"minecraft:sand"|"minecraft:red_sand"|"minecraft:mud"){return None;}
+            let states=host.block_states();
+            let state=states.default_state(states.key("minecraft:sugar_cane")?).ok()?;
+            if !matches!(self.level.can_survive(host,self.origin,state),Ok(true))||!matches!(self.level.is_unobstructed(host,self.origin,state),Ok(true)){return None;}
+            if !face_visible(host,e,self.level,e.eye_position(host)?,self.origin,self.ground){return None;}
+            Some((self.level,self.origin,state))
+        }
         fn valid(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef)->bool{
             self.player==p&&e.uuid(host)==Some(self.body)&&mining::authorized(host,p,e,self.level)&&mining::local_rules(host,self.level)
                 &&level_ground(host,self.level,self.ground,self.state)&&border(host,self.level,self.origin)

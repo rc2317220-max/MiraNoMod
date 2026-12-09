@@ -68,3 +68,10 @@ Regressão BODY-04,"Restaurar tipos de autorreparo ausentes e acesso por entidad
 Engenharia R22,"Catálogo de farms técnicas e adaptação ambiental",Candidato integrado não compilado,"39 métodos; bioma, dimensão, água, pontos escuros, spawners e cana por raios visíveis; execução, calibração e rendimento pendentes"
 
 Engenharia R23,"Geometria paramétrica e orçamento por componentes",Núcleo 9 testes aprovados; integração candidata,"Cana orientada sem sobreposição; casca mob trap e piso ferro; sem executor, circuito validado ou produção"
+
+Voz R24,"Configuração client-only em Mods > Mira > Config",Candidato integrado não compilado,"Chave mascarada visualmente; narração nativa pode ler valor digitado; gravação local, limite, remoção e reinício; sem teste Android"
+
+Engenharia R25,"Memória ambiental e projeto XP/spawner",Núcleo 8 testes aprovados; integração candidata,"Observações por dimensão e dono; pistas históricas separadas; geometria R19/R23; sem executor ou produção"
+Voz R25,"Entrada segura por área de transferência",Candidato não compilado,"Chave nunca montada em widget; colagem explícita; JSON local não criptografado"
+
+Engenharia R26,"Plantio unitário marcado e estoque técnico",Candidato integrado não compilado,"Transação nativa e confirmação de cana por célula; oferta e entrega de seis itens; automação e redstone pendentes"

@@ -53,3 +53,13 @@ Nenhum código externo copiado; implementação Rust original.
 - Mob trap: casca retangular candidata com piso, paredes, teto e espaço interno; respeita borda e altura para a geometria. Ferro: estimativa de piso abaixo do plano de geração; sem validar spawn real, aldeões, espaço ou transporte. Não substitui o modelo de concorrência R19.
 - Linguagem: aceita “preciso de”, “precisamos de” e “quero” uma farm como pedido de planejamento, nunca como autorização de construir.
 - Teste local real: rustc 1.99.1 (58cf8f9c3), `rustc --edition=2024 --test src/engineering_layout.rs`, 9/9 passaram. Blob do módulo testado: 6c65672f58498d5dcf0fce8fd55b87bbe4ec1996. Não houve compilação integrada, Actions, ARM64 ou mundo. Asserções de diálogo não executadas.
+
+## R25 — memória ambiental persistente e projeto de XP
+- Memória por mundo/owner/dimensão, até 512 registros (água, spawner e célula escura coberta), invalidação por observação contrária, descarte de registros futuros, distância até 128 blocos, gravação atômica com preservação de arquivo inválido. Observações acumulam a cada pedido técnico; não há exploração autônoma contínua. Pistas históricas jamais são consideradas provas atuais.
+- XP/mobs híbridos, ossos e linha passam pelo solver geométrico R19 e casca R23. Spawner visível recebe volume inicial candidato, sem escavar, validar espécie ou afirmar funcionamento.
+- 8/8 testes puros de memória executados com rustc 1.99.1 58cf8f9c3, blob 1e2102df180a110a4865a6ae4d4376b52c05be4a confirmado por git hash-object. Sem SDK integrado, ARM64 ou execução in-game. Não se completou o executor de farm/redstone.
+
+## R26 — primeiro plantio físico e inventário de componentes (candidato)
+- Oferta explícita e devolução de cana, pistão, observer, redstone, funil e baú pela mochila real, preservando transação e recibo existentes. O orçamento de módulo de cana compara estoque simples confirmado da mochila e déficit, usando pedregulho como bloco sólido.
+- Pedido exato @Mira, plante uma cana no bloco que estou olhando. Marca o topo visto pelo jogador no momento do pedido; revalida jogador, corpo, segurança, solo, dimensão, água via can_survive, ar, colisão, distância e face visível. Extrai uma cana comum da mochila e coloca bloco nativo em transação; recibo confirma bloco e estoque no próximo tick. Não escava, não cria itens, não repete automaticamente e não usa fake player. Candidato singleplayer, sem teste no SDK ou jogo.
+- Não é automação completa: navegação entre plantas, colheita, replantio, redstone, instalação de componentes, medição de rendimento e reparo permanecem pendentes.

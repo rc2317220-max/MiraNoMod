@@ -1,3 +1,3 @@
-# Mira Alpha.11 — Preview 8
+# Mira Alpha.12 — Preview 8
 
-Pacote fonte experimental, não binário compilado. Preserva Alpha.10 e integra R23: layout paramétrico de cana, casca de mob trap, piso de ferro e orçamento. 9/9 testes puros aprovados no Rust 1.99.1; compilação integrada e execução in-game não verificadas. Voz ElevenLabs desativada por padrão.
+Pacote fonte experimental. Config: Opções > Mods > Mira > Config, botão Colar chave API, ativação, ID de voz e limite por sessão; reinicie após salvar. Chave local JSON sem criptografia, nunca incluída no pacote. R25: memória persistente de farms, geometria XP/spawner (8 testes puros aprovados). R26: plantio unitário marcado e estoque técnico, não compilado no SDK ou testado no jogo. Automação completa ainda pendente. Sem GitHub Actions.

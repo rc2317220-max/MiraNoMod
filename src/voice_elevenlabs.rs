@@ -120,7 +120,13 @@ impl Synth for ElevenLabs{
         if cancel.load(Ordering::Relaxed){return Err("voice cancelled");}
         let path=&self.path;
         match self.session.get_or_insert_with(||Session::load(path)){
-            Ok(session)=>session.render(s,cancel),
+            Ok(session)=>{
+                let current=read_config(path)?;
+                if current.key!=session.config.key||current.voice_id!=session.config.voice_id||current.limit!=session.config.limit{
+                    return Err("ElevenLabs configuration changed; restart game");
+                }
+                session.render(s,cancel)
+            },
             Err(reason)=>Err(*reason),
         }
     }

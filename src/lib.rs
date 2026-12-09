@@ -6,6 +6,7 @@ mod language;
 mod voice;
 mod voice_elevenlabs;
 mod voice_client;
+mod voice_settings;
 mod construction;
 mod engineering;
 mod engineering_host;
@@ -72,6 +73,7 @@ struct MiraMod {
     clock:Instant,
     context:Mutex<language::Store<(PlayerRef,LevelRef,u128)>>,
     voice_client:voice_client::ClientVoice,
+    voice_settings:voice_settings::Settings,
     voice_serial:std::sync::atomic::AtomicU64,
     work:Mutex<Option<pickup::Pickup>>,
     mining:Mutex<Option<mining::Job>>,
@@ -93,6 +95,7 @@ impl Default for MiraMod{
         Self{runtime:Mutex::new(HashMap::new()),dialogue_rate:Mutex::new(HashMap::new()),
             dialogue_pending:Mutex::new(pending::Queue::new(32)),clock:Instant::now(),context:Mutex::new(language::Store::new()),work:Mutex::new(None),mining:Mutex::new(None),building:Mutex::new(None),build_mark:Mutex::new(None),pack:pack::Inventory::default(),
             voice_client:voice_client::ClientVoice::default(),
+            voice_settings:voice_settings::Settings::default(),
             voice_serial:std::sync::atomic::AtomicU64::new(1)}
     }
 }
@@ -226,7 +229,12 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
             return if matches!(intent,D::Survey(_)){survey::observe(host,e,goal)}else{survey::recall(host,e,goal)};
         },
         D::Landmark(request)=>return handle_landmark(host,p,e,request),
-        D::FarmPlan(kind)=>return engineering_host::advise(host,e,kind),
+        D::FarmPlan(kind)=>return engineering_host::advise(host,e,kind,&agent.pack),
+        D::PlantCane=>{
+            if agent.has_work(e)||!agent.ready_for_work(host,e){return "Mira: Preciso estar em segurança e sem outra tarefa física.".into();}
+            let Some(anchor)=anchor else{return "Mira: Olhe para o topo de um bloco de solo junto à água.".into();};
+            return agent.pack.plant_cane(host,p,e,anchor,agent.clock_ms());
+        },
         D::Build(design)=>{
             agent.with_context(host,p,e,|c|c.remember(design));
             return project_summary(agent,host,e,design);
@@ -832,7 +840,10 @@ impl Hooks for MiraMod {
             eprintln!("[mira voice] config registration failed: {err}");
         }
         self.voice_client.register(r);
+        self.voice_settings.register(r);
     }
+    fn screen_init_post(&self,host:&dyn ClientHost,event:&mut ScreenInitPostEvent<'_>){self.voice_settings.init(host,event);}
+    fn screen_closing(&self,_host:&dyn ClientHost,event:&mut ScreenClosingEvent<'_>){if event.screen.mod_screen==Some("mira"){self.voice_settings.close();}}
     fn client_tick_post(&self,host:&mut dyn ClientHost,_event:&mut ClientTickPostEvent){
         self.voice_client.tick(host);
     }
@@ -1010,7 +1021,7 @@ impl Hooks for MiraMod {
             }
             _=>None,
         };
-        let anchor=if matches!(intent,dialogue::Intent::MarkBuild){
+        let anchor=if matches!(intent,dialogue::Intent::MarkBuild|dialogue::Intent::PlantCane){
             let Some(anchor)=nearby_owned(host,p,6.).and_then(|e|building::capture(host,p,e))else{
                 event.replies.push(Text::literal("Mira: Não consegui confirmar o topo do bloco de chão para marcar o projeto."));return Flow::Continue;
             };

@@ -3,13 +3,13 @@ use mod_api::*;
 use crate::engineering::{self,Farm};
 
 #[cfg(not(mira_legacy_sdk_check))]
-pub fn advise(host:&dyn Host,e:EntityRef,kind:Farm)->String {
+pub fn advise(host:&mut dyn ServerHost,e:EntityRef,kind:Farm,pack:&crate::pack::Inventory)->String {
     use crate::engineering::{Bounds,Survey,Rules,SiteKind};
     use std::ops::ControlFlow;
     let Some(level)=e.level(host).filter(|l|l.in_place(host)) else{
         return "Mira: Não consegui verificar o mundo para planejar a farm.".into();
     };
-    if let Farm::Technical(goal)=kind {return advise_technical(host,e,level,goal);}
+    if let Farm::Technical(goal)=kind {return advise_technical(host,e,level,goal,pack);}
     if level.dimension().id(host)!=Some("minecraft:overworld") {
         return "Mira: Ainda não tenho regras de engenharia verificadas para esta dimensão.".into();
     }
@@ -163,7 +163,7 @@ pub fn advise(host:&dyn Host,e:EntityRef,kind:Farm)->String {
     line
 }
 #[cfg(mira_legacy_sdk_check)]
-pub fn advise(_host:&dyn Host,_e:EntityRef,_kind:Farm)->String {
+pub fn advise(_host:&mut dyn ServerHost,_e:EntityRef,_kind:Farm,_pack:&crate::pack::Inventory)->String {
     "Mira: Sensores de engenharia indisponíveis no SDK legado.".into()
 }
 
@@ -171,7 +171,7 @@ pub fn advise(_host:&dyn Host,_e:EntityRef,_kind:Farm)->String {
 /// or world edits. The ray returns the first intersected block or water cell.
 /// The result is deliberately incomplete and expires after the advice.
 #[cfg(not(mira_legacy_sdk_check))]
-fn advise_technical(host:&dyn Host,e:EntityRef,level:LevelRef,goal:engineering::catalog::Goal)->String {
+fn advise_technical(host:&mut dyn ServerHost,e:EntityRef,level:LevelRef,goal:engineering::catalog::Goal,pack:&crate::pack::Inventory)->String {
     use engineering::catalog::{self,Dimension,Environment,Terrain,Goal,Status};
     let Some(origin)=e.position(host).and_then(crate::perception::cell)else{return "Mira: Minha posição não foi confirmada.".into();};
     let Some(eye)=e.eye_position(host)else{return "Mira: Minha visão não foi confirmada.".into();};
@@ -180,6 +180,9 @@ fn advise_technical(host:&dyn Host,e:EntityRef,level:LevelRef,goal:engineering::
     let terrain=Terrain::from_biome(biome.as_deref());
     let mut supports=0;
     let mut dark_cells=0;
+    let mut anchors=Vec::new();
+    let mut lighting=Vec::new();
+    let mut competitors=Vec::new();
     let mut unknown_light=0;
     for dx in [-4_i32,-2,0,2,4]{
         for dz in [-4_i32,-2,0,2,4]{
@@ -188,9 +191,10 @@ fn advise_technical(host:&dyn Host,e:EntityRef,level:LevelRef,goal:engineering::
                 let p=[x,y,z];
                 if !crate::perception::walk_cell(host,level,eye,p,None){continue;}
                 supports+=1;
+                if anchors.len()<16{anchors.push(p);}
                 match (level.brightness(host,LightLayer::Block,p),level.brightness(host,LightLayer::Sky,p)){
-                    (Some(0),Some(0))=>dark_cells+=1,
-                    (Some(_),Some(_))=>{},
+                    (Some(0),Some(0))=>{dark_cells+=1;lighting.push((p,true));if let Some(b)=engineering::Bounds::new(p,p){competitors.push(b);}},
+                    (Some(_),Some(_))=>lighting.push((p,false)),
                     _=>unknown_light+=1,
                 }
                 break;
@@ -204,19 +208,23 @@ fn advise_technical(host:&dyn Host,e:EntityRef,level:LevelRef,goal:engineering::
     let mut soil=Vec::new();
     let mut spawners=Vec::new();
     let mut ray_unknown=0usize;
+    let mut hits=std::collections::BTreeMap::new();
     for dx in -3_i32..=3{
         for dz in -3_i32..=3{
             for dy in [-1_i32,0,1]{
                 let (Some(x),Some(y),Some(z))=(origin[0].checked_add(dx),origin[1].checked_add(dy),origin[2].checked_add(dz))else{continue;};
                 let target=[f64::from(x)+0.5,f64::from(y)+0.5,f64::from(z)+0.5];
                 match level.clip(host,eye,target,ClipBlock::Outline,ClipFluid::Water,CollisionContext::Empty){
-                    Ok(ClipOutcome::Hit(hit))=>match level.block(host,hit.block).and_then(|b|b.id(host)){
+                    Ok(ClipOutcome::Hit(hit)) if !hit.miss&&!hit.inside&&!hit.world_border=>{
+                        let id=level.block(host,hit.block).and_then(|b|b.id(host));
+                        if let Some(id)=id{hits.insert(hit.block,id);}
+                        match id{
                         Some("minecraft:water")=>{if !water.contains(&hit.block){water.push(hit.block);}},
                         Some("minecraft:sand"|"minecraft:red_sand"|"minecraft:dirt"|"minecraft:grass_block"|"minecraft:mud")=>{if !soil.contains(&hit.block){soil.push(hit.block);}},
                         Some("minecraft:spawner")=>{if !spawners.contains(&hit.block){spawners.push(hit.block);}},
                         None=>ray_unknown+=1,
                         _=>{},
-                    },
+                    }},
                     Ok(ClipOutcome::Miss)=>{},
                     _=>ray_unknown+=1,
                 }
@@ -257,10 +265,67 @@ fn advise_technical(host:&dyn Host,e:EntityRef,level:LevelRef,goal:engineering::
         ||matches!(level.game_rule(host,"minecraft:spawn_mobs"),Ok(Some(GameRuleValue::Bool(false))));
     let env=Environment{dimension,terrain,dark_cells,water_cells:water.len(),supports,spawners:spawners.len(),cane_sites:sites.len(),monsters_blocked,peaceful};
     let ranked=catalog::rank(goal,&env);
+    // Store only observed cells. Historical hints are never passed to the
+    // current ranking, clearance or permission checks.
+    let mut memory_note=String::new();
+    if let (Some(world),Some(owner),Some(dim),Some(tick))=(host.world_dir(),crate::body::registered_identity(host,e).map(|id|id.owner),level.dimension().id(host),level.game_time(host).and_then(|t|u64::try_from(t).ok())){
+        use engineering::memory::{Memory,Kind};
+        match Memory::load(&world,owner){
+            Ok(mut m)=>{
+                let before=m.clone();m.rewind(dim,tick);
+                for (&p,&id) in &hits{
+                    m.observe(dim,p,Kind::Water,id=="minecraft:water",tick);
+                    m.observe(dim,p,Kind::Spawner,id=="minecraft:spawner",tick);
+                }
+                for &(p,dark) in &lighting{m.observe(dim,p,Kind::Dark,dark,tick);}
+                let dark:Vec<_>=lighting.iter().filter_map(|(p,d)|d.then_some(*p)).collect();
+                for (kind,excluded,label) in [(Kind::Spawner,&spawners,"um spawner"),(Kind::Water,&water,"água"),(Kind::Dark,&dark,"uma superfície escura coberta")]{
+                    if let Some(h)=m.nearest(dim,origin,kind,tick,excluded){
+                        let [x,y,z]=h.at;
+                        memory_note.push_str(&format!(" Lembro de ter visto {label} em ({x}, {y}, {z}) há {} ticks; preciso revisitar para confirmar.",h.age));
+                    }
+                }
+                if m!=before{
+                    if m.save(&world).is_ok(){memory_note.push_str(" Registrei as novas observações nesta dimensão.");}
+                    else{memory_note.push_str(" Não consegui salvar a memória de farms.");}
+                }
+            },
+            Err(_)=>memory_note.push_str(" Memória de farms indisponível; não sobrescrevi o arquivo."),
+        }
+    }
     let mut out=format!("Mira: Estou no {} ({}, bioma {}). Observei {supports} apoios acessíveis, {dark_cells} pontos escuros cobertos, {} células de água e {} spawners visíveis. {unknown_light} leituras de luz e {ray_unknown} raios inconclusivos. Comparei {} métodos; o levantamento é local e incompleto.",
         dimension.label(),terrain.label(),biome.as_deref().unwrap_or("desconhecido"),water.len(),spawners.len(),ranked.len());
     for (i,r) in ranked.iter().take(3).enumerate(){
         out.push_str(&format!(" {}. {} ({}): {}. Preciso {}.",i+1,r.method.name,r.status.label(),r.reason,r.method.checks));
+    }
+    // XP, bones, string and hybrid objectives now use the actual bounded
+    // 24/128 geometry solver, not just a list of method names.
+    if dimension==Dimension::Overworld&&!monsters_blocked&&matches!(goal,Goal::Xp|Goal::GunpowderXp|Goal::Bones|Goal::String){
+        if let (Some((min_y,max_y_exclusive)),Some(b))=(vertical,bounds){
+            let rules=engineering::Rules{min_y,max_y_exclusive,..engineering::Rules::JAVA_OVERWORLD_HYPOTHESIS};
+            let survey=engineering::Survey{anchors:&anchors,competitors:&competitors,competition_complete:false,terrain_ceiling:None,other_players:&[],rules};
+            let within=|p:[i32;3]|p[1]>=min_y&&p[1]<max_y_exclusive&&f64::from(p[0])>=b[0]&&f64::from(p[2])>=b[1]&&f64::from(p[0])+1.<=b[2]&&f64::from(p[2])+1.<=b[3];
+            if let Ok(candidates)=engineering::rank(&survey,4){
+                for c in candidates{
+                    if ![c.mob_path.min(),c.mob_path.max(),c.afk].into_iter().all(within){continue;}
+                    let lo=c.spawn.min();let hi=c.spawn.max();
+                    let Some(shell)=engineering::layout::platform(lo,[hi[0],lo[1],hi[2]],true)else{continue;};
+                    if !shell.blocks.iter().all(|p|within(p.at))||!shell.reserved.iter().copied().all(within){continue;}
+                    let [x,y,z]=lo;let [ax,ay,az]=c.afk;
+                    out.push_str(&format!(" Alternativa geométrica natural: piso de spawn a partir de ({x}, {y}, {z}), AFK ({ax}, {ay}, {az}), {} blocos na casca candidata e {} pontos escuros observados concorrentes. Não inclui abate, XP, canais ou filtro de espécie.",shell.blocks.len(),c.observed_competitors));
+                    break;
+                }
+            }
+        }
+    }
+    if matches!(goal,Goal::Xp|Goal::Spawner|Goal::Bones|Goal::String|Goal::Blaze)&&!peaceful{
+        if let Some(&[x,y,z])=spawners.first(){
+            if let (Some(lo),Some(hi),Some(bottom),Some(top),Some(zlo),Some(zhi),Some((min,max)))=(x.checked_sub(4),x.checked_add(4),y.checked_sub(2),y.checked_add(2),z.checked_sub(4),z.checked_add(4),vertical){
+                if bottom>=min&&top<max&&bounds.is_some_and(|b|f64::from(lo)>=b[0]&&f64::from(zlo)>=b[1]&&f64::from(hi)+1.<=b[2]&&f64::from(zhi)+1.<=b[3]){
+                    out.push_str(&format!(" Spawner observado em ({x}, {y}, {z}): investigaria um volume inicial de 9×5×9, de ({lo}, {bottom}, {zlo}) a ({hi}, {top}, {zhi}). A espécie, paredes e remoções de terreno ainda precisam ser verificadas. Não escavarei o spawner."));
+                }
+            }
+        }
     }
     if !ranked.iter().any(|r|r.status==Status::Local){out.push_str(" Ainda não tenho evidência positiva suficiente para recomendar um candidato local.");}
     if !sites.is_empty(){
@@ -271,6 +336,15 @@ fn advise_technical(host:&dyn Host,e:EntityRef,level:LevelRef,goal:engineering::
             let bill=automatic.bill();
             let count=|p|bill.get(&p).copied().unwrap_or(0);
             out.push_str(&format!(" Para automatizar parte da margem, projetei {} módulos sem sobreposição, com {} canas, {} pistões, {} observadores, {} blocos sólidos e {} pós de redstone. A coleta e a alimentação de materiais ainda não fazem parte desse orçamento.",automatic.modules,count(Part::Cane),count(Part::Piston),count(Part::Observer),count(Part::Solid),count(Part::Dust)));
+            let mut deficits=Vec::new();let mut known=true;
+            for (part,id,label) in [(Part::Cane,"minecraft:sugar_cane","canas"),(Part::Piston,"minecraft:piston","pistões"),(Part::Observer,"minecraft:observer","observadores"),(Part::Dust,"minecraft:redstone","redstone"),(Part::Solid,"minecraft:cobblestone","pedregulhos")]{
+                match pack.farm_stock(host,e,id){
+                    Some(n)=>{let missing=count(part).saturating_sub(n as usize);if missing>0{deficits.push(format!("{missing} {label}"));}},
+                    None=>{known=false;},
+                }
+            }
+            if known{if deficits.is_empty(){out.push_str(" A mochila contém os componentes listados (pedregulho como sólido).");}else{out.push_str(&format!(" Déficit na mochila para esses módulos: {}.",deficits.join(", ")));}}
+            else{out.push_str(" Estoque ainda não confirmado.");}
             if let Some(p)=automatic.blocks.iter().find(|p|p.part==Part::Piston){
                 if let Some([dx,_,dz])=p.facing{let [x,y,z]=p.at;out.push_str(&format!(" Primeiro pistão em ({x}, {y}, {z}) voltado para ({dx}, 0, {dz})."));}
             }
@@ -279,6 +353,8 @@ fn advise_technical(host:&dyn Host,e:EntityRef,level:LevelRef,goal:engineering::
             out.push_str(" Não consegui confirmar espaço livre para um módulo automático; manteria colheita manual ou examinaria outra margem.");
         }
     }
+    if goal==Goal::Cane&&!sites.is_empty(){out.push_str(" Posso tentar plantar uma cana da minha mochila no solo que você indicar perto de mim. Olhe para o topo do solo e diga: @Mira, plante uma cana no bloco que estou olhando.");}
+    out.push_str(&memory_note);
     out.push_str(" Não confirmei cavernas ocultas, estruturas completas, mob cap, jogadores reais, materiais, permissões ou rendimento. Não construí nada.");
     out
 }
