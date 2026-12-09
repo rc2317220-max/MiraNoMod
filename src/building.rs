@@ -101,6 +101,21 @@ mod native{
         e.eye_position(host).is_some_and(|eye|face_visible(host,e,level,eye,a.target,a.support))
     }
     impl Job{
+        /// A single explicit placement, using the same verified executor as a
+        /// blueprint. No autonomous material gathering or replacement.
+        pub fn start_at(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,at:Pos,material:Material,now:u64)->Option<Self>{
+            let level=e.level(host)?;
+            let uuid=e.uuid(host)?;
+            if !mining::authorized(host,p,e,level)||!mining::local_rules(host,level)||!crate::body::registered(host,e)
+                ||!border(host,level,at)||level.entity_ticking(host,at)!=Some(true)
+                ||!super::super::block_is_air(host,level,at)||super::super::dist(e.eye_position(host)?,center(at))>8.0{return None;}
+            let mut blocks=BTreeMap::new();blocks.insert(at,construction::Target{material,phase:construction::Phase::Foundation});
+            let blueprint=Blueprint{scope:uuid,blocks,clearance:BTreeSet::new()};
+            let survey=construction::survey_cells(&blueprint);
+            Some(Self{body:e,player:p,level,uuid,blueprint,project:Project::default(),material,
+                survey,cursor:0,snapshot:Snapshot::default(),built:BTreeSet::new(),receipt:None,
+                nav:navigation::Navigator::default(),deadline:now.saturating_add(60_000),preparation:None,supplied:false,paused:false,gather_allowed:false,gather_job:None,harvested:0})
+        }
         pub fn start(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,mark:Mark,now:u64,gather_allowed:bool)->Option<Self>{
             if !mark.valid(host,p,e,mark.design,now)||!crate::body::registered(host,e){return None;}
             let uuid=mark.anchor.body;let level=mark.anchor.level;
