@@ -22,7 +22,7 @@ fn valid_key(s:&str)->bool{!s.is_empty()&&s.len()<=512&&s.bytes().all(|b|b.is_as
 impl Draft{
     fn load(path:&Path)->Self{
         match read(path){
-            Ok(v)=>Self{enabled:v["enabled"].as_bool()==Some(true),stored:v["api_key"].as_str().is_some_and(valid_key),task:v["task_id"].as_str().unwrap_or("").into(),profile:v["agent_profile"].as_str().unwrap_or("lite").into(),chain:v["max_chain_steps"].as_u64().unwrap_or(8).to_string(),valid:true,..Self::default()},
+            Ok(v)=>Self{enabled:v["enabled"].as_bool()==Some(true),stored:v["api_key"].as_str().is_some_and(valid_key),task:v["task_id"].as_str().unwrap_or("").into(),profile:v["agent_profile"].as_str().unwrap_or("lite").into(),chain:v["max_chain_steps"].as_u64().unwrap_or(32).to_string(),valid:true,..Self::default()},
             Err(_)=>Self::default()
         }
     }
@@ -60,7 +60,7 @@ pub struct Settings{draft:Arc<Mutex<Option<(PathBuf,Draft)>>>}
 impl Settings{
     pub fn close(&self){self.draft.lock().unwrap_or_else(|e|e.into_inner()).take();}
     pub fn init(&self,host:&dyn ClientHost,event:&mut ScreenInitPostEvent<'_>,x:f32,y:f32,w:f32){
-        let path=host.config_dir().join(crate::manus::LOCAL_FILE);crate::manus::set_client_path(path.clone());
+        let path=host.config_dir().join(crate::manus::LOCAL_FILE);
         let mut g=self.draft.lock().unwrap_or_else(|e|e.into_inner());
         if g.is_none(){*g=Some((path.clone(),Draft::load(&path)));}
         let Some((_,d))=g.as_ref()else{return;};let d=d.clone();drop(g);
