@@ -515,7 +515,11 @@ impl MiraMod {
                 Ok(d)=>{
                     let line=self.cloud_decision(host,p,e,&d);
                     self.cloud_feedback(&line);
-                    self.private_reply(host,p,e,&line,voice::Tone::Normal);
+                    if d.action=="say"{self.private_reply(host,p,e,&line,voice::Tone::Normal);}
+                    else{
+                        reply(host,p,&line);
+                        if !d.speech.trim().is_empty(){self.private_reply(host,p,e,&format!("Mira: {}",d.speech.trim()),voice::Tone::Normal);}
+                    }
                     if !self.manus.lock().unwrap_or_else(|e|e.into_inner()).schedule(scope,&d){reply(host,p,"Mira: Pausei a sequência de decisões; podemos retomar o objetivo.");}
                 },
                 Err(msg)=>reply(host,p,&format!("Mira: {msg}"))
@@ -1298,7 +1302,11 @@ impl Hooks for MiraMod {
     fn server_chat(&self,host:&mut dyn ServerHost,event:&mut ServerChatEvent<'_>)->Flow{
         // Only the authentic player-chat hook is used, not public delivery,
         // system messages, commands, books, signs or the mod's own replies.
-        let Some(intent)=dialogue::parse(event.raw_text) else{return Flow::Continue;};
+        let parsed=dialogue::parse(event.raw_text);
+        let cloud_address=dialogue::cloud_addressed(event.raw_text);
+        if parsed.is_none()&&!cloud_address{return Flow::Continue;}
+        let legacy_address=parsed.is_some();
+        let intent=parsed.unwrap_or(dialogue::Intent::Clarify);
         let Some(p)=host.player(event.player) else{return Flow::Continue;};
         if event.player_id<=0 || p.entity().id()!=event.player_id as u32 {return Flow::Continue;}
         if !self.admit_dialogue(p.uuid()){
@@ -1311,7 +1319,7 @@ impl Hooks for MiraMod {
         let native_capture=matches!(&intent,dialogue::Intent::Summon|dialogue::Intent::ReceiveTool|dialogue::Intent::ReturnTool|dialogue::Intent::Transfer(_)|dialogue::Intent::MarkBuild|dialogue::Intent::PlantCane|dialogue::Intent::Storage(_)|dialogue::Intent::Work(work::Request::Cancel))
             ||matches!(&intent,dialogue::Intent::Pack(request) if request.receive_spec().is_some());
         if native_capture&&body::private_world_owner(host,p){self.manus.lock().unwrap_or_else(|e|e.into_inner()).cancel();}
-        if !native_capture&&body::private_world_owner(host,p){
+        if !native_capture&&cloud_address&&body::private_world_owner(host,p){
             if let Some(world)=host.world_dir(){
                 match manus::Config::load(&world){
                     Err(msg)=>{event.replies.push(Text::literal(format!("Mira: {msg}")));return Flow::Continue;},
@@ -1328,6 +1336,7 @@ impl Hooks for MiraMod {
                 }
             }
         }
+        if !legacy_address{return Flow::Continue;}
         let transfer=match &intent{
             dialogue::Intent::ReceiveTool=>Some(materials::Transfer::Tool{give:true}),
             dialogue::Intent::ReturnTool=>Some(materials::Transfer::Tool{give:false}),
