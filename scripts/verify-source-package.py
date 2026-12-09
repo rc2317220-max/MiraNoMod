@@ -12,7 +12,7 @@ cargo = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
 version = manifest["version"]
 if cargo["package"]["version"] != version:
     raise SystemExit("Manifest versions disagree")
-default = root / "dist" / ("Mira-ElevenLabs-Preview8-" + version.split("-", 1)[1].replace(".", "") + ".smod")
+default = root / "dist" / ("Mira-Manus-Preview8-" + version.split("-", 1)[1].replace(".", "") + ".smod")
 package = Path(sys.argv[1]) if len(sys.argv) == 2 else default
 if len(sys.argv) > 2:
     raise SystemExit("usage: verify-source-package.py [SMOD]")
