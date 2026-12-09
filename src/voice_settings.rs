@@ -4,7 +4,7 @@ use std::{fs,io::{Read,Write},path::{Path,PathBuf},sync::{Arc,Mutex}};
 use serde_json::Value;
 const FILE:&str="mira/voice/elevenlabs.json";
 const MAX:u64=4096;
-#[derive(Default)]
+#[derive(Clone,Default)]
 struct Draft{enabled:bool,key:String,stored:bool,voice:String,limit:String,remove:bool,valid:bool}
 impl Draft{
     fn load(path:&Path)->Self{
@@ -81,18 +81,24 @@ impl Settings{
         if host.mod_screen()!=Some("mira"){return;}
         let mut guard=self.draft.lock().unwrap_or_else(|e|e.into_inner());
         if guard.is_none(){let path=host.config_dir().join(FILE);*guard=Some((path.clone(),Draft::load(&path)));}
-        let Some((_,d))=guard.as_ref()else{return;};
+        let Some((_,d))=guard.as_ref()else{return;};let d=d.clone();drop(guard);
         let width=event.screen.rect[2];let height=event.screen.rect[3];
-        let w=(width-12.).clamp(100.,280.);let x=((width-w)/2.).max(2.);let y=((height-166.)/2.).max(2.);
+        let w=(width-12.).clamp(100.,280.);let x=((width-w)/2.).max(2.);let y=((height-182.)/2.).max(2.);
         event.widgets.add_widget(Box::new(StringWidget::new([x,y,w,12.],Text::literal("Mira | Voz - ElevenLabs"))));
         let state=self.draft.clone();
         event.widgets.add_widget(Box::new(Checkbox::new([x,y+15.,w,18.],Text::literal("Ativar voz online (consome créditos)"),d.enabled).on_change(move |v,_|{if let Some((_,d))=state.lock().unwrap_or_else(|e|e.into_inner()).as_mut(){d.enabled=v;}})));
         let state=self.draft.clone();
-        let hint=if d.stored{"Chave salva - vazia mantém a atual"}else{"Cole a chave API ElevenLabs"};
-        event.widgets.add_text_field(TextField::new([x,y+36.,w,20.],512)
-            .value(d.key.clone()).hint(Text::literal(hint))
-            .formatter(|s,_|Text::literal("*".repeat(s.chars().count())))
-            .on_change(move |v,_|{if let Some((_,d))=state.lock().unwrap_or_else(|e|e.into_inner()).as_mut(){d.key=v.into();}}));
+        let hint=if !d.key.is_empty(){"Nova chave pronta para salvar"}else if d.stored{"Chave salva - colar para substituir"}else{"Colar chave API ElevenLabs"};
+        // Use the clipboard only on explicit button press. No secret in a text widget,
+        // its accessible narration, label, debug output, or initial value.
+        event.widgets.add_button(Button::new([x,y+36.,w,20.],Text::literal(hint),move |button,host|{
+            let Some(key)=host.clipboard_text()else{button.message=Text::literal("Área de transferência indisponível");return;};
+            let key=key.trim();
+            if !valid_key(key){button.message=Text::literal("Copie uma chave API válida primeiro");return;}
+            if let Some((_,d))=state.lock().unwrap_or_else(|e|e.into_inner()).as_mut(){
+                d.key=key.into();button.message=Text::literal("Nova chave pronta para salvar");
+            }
+        }));
         let state=self.draft.clone();
         event.widgets.add_widget(Box::new(Checkbox::new([x,y+58.,w,17.],Text::literal("Remover chave salva e desativar"),d.remove).on_change(move |v,_|{if let Some((_,d))=state.lock().unwrap_or_else(|e|e.into_inner()).as_mut(){d.remove=v;}})));
         let state=self.draft.clone();
@@ -104,11 +110,10 @@ impl Settings{
         event.widgets.add_widget(Box::new(StringWidget::new([x,y+124.,w,10.],Text::literal("Limite por sessão; reinicie após salvar."))));
         let state=self.draft.clone();
         event.widgets.add_button(Button::new([x,y+138.,w,20.],Text::literal("Salvar e voltar"),move |button,host|{
-            let result={let mut g=state.lock().unwrap_or_else(|e|e.into_inner());match g.as_ref(){Some((path,d))=>save(path,d),None=>Err("Reabra as configurações")}};
+            let result={let g=state.lock().unwrap_or_else(|e|e.into_inner());match g.as_ref(){Some((path,d))=>save(path,d),None=>Err("Reabra as configurações")}};
             match result{Ok(())=>{host.mod_screen_close("mira");},Err(err)=>{button.message=Text::literal(err);}}
         }));
         event.widgets.add_button(Button::new([x,y+160.,w,20.],Text::literal("Cancelar"),|_,host|{host.mod_screen_close("mira");}));
-        drop(guard);
     }
 }
 #[cfg(test)]mod tests{

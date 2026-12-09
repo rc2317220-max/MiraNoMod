@@ -316,3 +316,5 @@ R22: catálogo de engenharia técnica, seleção ambiental por evidência e posi
 R23: layout paramétrico candidato de cana, casca de mob trap e piso de ferro; 9 testes puros aprovados em Rust 1.99.1. Sem build integrado.
 
 R24: tela nativa Config da Mira para voz ElevenLabs, chave visualmente mascarada, limite e remoção, persistência local atômica. Configuração de voz requer reinício; tentativa posterior à alteração/remoção é bloqueada. Sem teste SDK/in-game.
+
+R25: botão Colar chave API, memória ambiental persistente de farms, geometria XP e volume inicial para spawners. 8/8 testes puros de memória. Integração candidata.

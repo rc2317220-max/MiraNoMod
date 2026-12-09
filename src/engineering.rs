@@ -4,6 +4,8 @@
 pub mod catalog;
 #[path = "engineering_layout.rs"]
 pub mod layout;
+#[path = "engineering_memory.rs"]
+pub mod memory;
 pub type Pos = [i32; 3];
 const MAX_SITES: usize = 16;
 const MAX_COMPETITORS: usize = 128;
