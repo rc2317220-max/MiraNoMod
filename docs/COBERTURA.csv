@@ -75,3 +75,5 @@ Engenharia R25,"Memória ambiental e projeto XP/spawner",Núcleo 8 testes aprova
 Voz R25,"Entrada segura por área de transferência",Candidato não compilado,"Chave nunca montada em widget; colagem explícita; JSON local não criptografado"
 
 Engenharia R26,"Plantio unitário marcado e estoque técnico",Candidato integrado não compilado,"Transação nativa e confirmação de cana por célula; oferta e entrega de seis itens; automação e redstone pendentes"
+
+Cognição Alpha.18,"Metas de aquisição/fabricação e conhecimento declarativo",Candidato integrado,"19 recursos; 9 produtos; replanejamento e memória de custo confirmada; testes escritos não executados; build e jogo pendentes"
