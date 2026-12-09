@@ -1,0 +1,10 @@
+# Conhecimento estratégico — guias enviados em 2026-12-09
+19 arquivos MHTML, 14 URLs únicas (cinco duplicatas por URL, incluindo traduções). Extração local de HTML via MIME, sem executar páginas. O corpus original não foi redistribuído. As 17 linhas do grafo são resumos factuais próprios, não cópias de tutoriais ou projetos. Cada regra aponta para o slug original em https://syntaxmine.com/articles/<slug>. Todas são referências, inclusive as linhas não rotuladas hypothesis; condições nunca substituem verificação na engine.
+## Divergências
+- iron-farm-minecraft-26-2 propõe grupo de três aldeões em pânico; iron-golem-farm-1-21-4 declara dez. Preservar ambos como hipóteses, não combinar como condição universal. O guia de reprodução também menciona dez; não propagar isso como fato.
+- wither-skeleton-farm-minecraft-26-2 afirma altura 2,4 e simultaneamente sugere passagem de dois blocos. Não importar geometria contraditória nem limite de luz sem verificação.
+- cactus-farm-minecraft-26-2 distingue ticks de renderização, mas afirma funcionamento longe de jogadores; verificar regras de random ticks na engine.
+- Guias de mobs, ouro e blaze: atribuição de morte, limites de luz, distâncias e taxas requerem validação. Não usar números de produção garantidos.
+## Integração
+knowledge/strategy.tsv contém saídas, pré-requisitos simbólicos, categoria, nota e proveniência. strategy.rs indexa por objetivo, expande dependências e compara alternativas por lacunas e número de etapas. Exemplo: esmeralda <- gravetos <- bambu ou papel <- cana, mais profissão, estação e oferta. O grafo não representa quantidade, consumo, custo, duração, permissões ou efeitos físicos. Um plano sem lacunas simbólicas não é executável. Limites de busca e ciclos explícitos; não faz construção ou negociação.
+Próximo: converter fatos confirmados em restrições tipadas, cruzar com catálogo ativo e sensores, ligar a consulta de engenharia e recibos. Seis testes Rust escritos, não executados; sem compilador/SDK neste ambiente.

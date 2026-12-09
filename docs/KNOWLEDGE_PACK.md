@@ -17,3 +17,6 @@ Saídas locais não redistribuídas: reference.json (receitas, tags de blocos/it
 Farms: compilar conhecimento causal em restrições de luz, dimensão, distância, água, aldeões, capacidade e coleta; validar pela engine, não copiar projetos estáticos como verdade universal. Cavernas próximas: descobrir por raycast, exploração de entradas e memória espacial observada; dados de worldgen descrevem distribuição, não coordenadas reais. Combate: propriedades registradas, sensores de inimigo e experiências de alcance/dano/retirada; sem ler entidades ocultas. A leitura de um corpus não concede habilidades.
 
 Próximo gate: API Preview 8 para catálogo ativo, alternativas/tags, geração de catálogo e invalidação em reload; integração de receita com match real e recibo. Não distribuir JAR, dados Mojang ou Wiki sem condições de licença verificadas.
+
+## Guias estratégicos fornecidos
+Ver [STRATEGIC_KNOWLEDGE.md](STRATEGIC_KNOWLEDGE.md) para o grafo de referências e divergências; não confundir com catálogo de receitas ativas.

@@ -70,3 +70,5 @@ Navegação R16,"Alternativa após recusa de waypoint; retorno adjacente verific
 Aprendizado LEARN-01,"Estimativa empírica de estratégia por contexto e geração",Núcleo candidato não testado,"Sem integração de recibos ou persistência; cinco testes escritos"
 
 Conhecimento KNOW-01,"Ingestão local e planejamento por IDs arbitrários",Candidato isolado não testado,"Dados reais e integração Preview 8 pendentes"
+
+Conhecimento estratégico,"Grafo de alternativas de farms e comércio a partir de referências",Candidato isolado não testado,"17 regras; sem execução, quantidades ou integração Host"

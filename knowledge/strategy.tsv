@@ -1,0 +1,18 @@
+MIRA-STRATEGY-V1
+cactus	cactus	sand,cactus_seed,random_tick,collection	cactus	Crescimento e quebra por vizinhança lateral; afastar a coleta do cacto que destrói itens; testar atividade de ticks.	cactus-farm-minecraft-26-2
+bamboo	bamboo	bamboo_seed,substrate,random_tick,observer,piston,collection	bamboo	Detectar crescimento e cortar acima da base; combustível e matéria-prima; medir produção.	bamboo-farm-minecraft-26-2
+cane	sugar_cane	cane_seed,substrate,adjacent_water,random_tick,observer,piston,collection	sugar_cane	Preservar base plantada; detectar altura e conduzir drops para armazenamento.	sugar-cane-farm-minecraft-26-2
+sticks	sticks	bamboo,crafting	conversion	Consultar receita ativa; bambu renovável pode alimentar comércio.	emerald-farm-minecraft-26-2
+paper	paper	sugar_cane,crafting	conversion	Consultar receita ativa para transformar cana em papel.	emerald-farm-minecraft-26-2
+trade_sticks	emerald	sticks,fletcher,reachable_workstation,available_trade	trade	Vender gravetos; estoque e preço devem vir da oferta real.	emerald-farm-minecraft-26-2
+trade_paper	emerald	paper,librarian,reachable_workstation,available_trade	trade	Vender papel; verificar oferta e reposição no mundo.	emerald-farm-minecraft-26-2
+trade_crops	emerald	crops,farmer,reachable_workstation,available_trade	trade	Selecionar cultura de acordo com oferta e suprimento renovável.	villager-trades-minecraft-26-2
+breeding	villager	adult_pair,food,unclaimed_reachable_bed,collection	breeding	Alimento e cama livre são condições; verificar população, acesso e separação de filhotes.	villager-breeder-minecraft-26-2
+hall	fletcher,librarian,farmer	villager,unclaimed_workstation,profession_observed	trade	Escolher estação e observar profissão; primeira troca pode fixar profissão; não presumir oferta.	villager-trading-hall-1-21-4
+iron_panic	iron_ingot	villager_group,beds,panic_trigger,safe_enclosure,spawn_platform,collection	hypothesis	Guia compacto usa três aldeões; validar sono, pânico, espaço e detecção de golems antes de construir.	iron-farm-minecraft-26-2
+iron_village	iron_ingot	villager_group,beds,spawn_platform,collection	hypothesis	Outro guia descreve dez aldeões; requisitos divergentes não são autoridade; comparar condições e edição.	iron-golem-farm-1-21-4
+mob_tower	gunpowder,bone,string,arrow	dark_spawn_space,player_range,simulation,transport,collection	hypothesis	Verificar luz, espaço, competição e distância de jogador; queda e atribuição de morte variam por mob.	general-mob-farm-minecraft-26-2
+blaze	blaze_rod	observed_blaze_spawner,player_range,safe_enclosure,eligible_kill,collection	hypothesis	Partir de gerador encontrado; limitar exposição a fogo e confirmar atribuição dos drops.	blaze-farm-minecraft-26-2
+wither	wither_skeleton_skull	observed_fortress,spawn_platform,eligible_kill,collection	hypothesis	Guia contradiz a própria geometria de altura; não importar números de luz/altura como regra; testar espaço e loot.	wither-skeleton-farm-minecraft-26-2
+gold	gold_nugget,gold_ingot	nether,valid_biome,spawn_platform,player_range,collection	hypothesis	Conferir separadamente loot comum e condicionado à morte; não presumir acesso ao teto do Nether.	gold-farm-minecraft-26-2
+progression	farm_progression	resources_observed,permissions,measured_cost	advice	Comparar projetos conforme recursos, acesso a dimensões e aldeões; não fixar uma ordem universal.	minecraft-farm-guides-26-2

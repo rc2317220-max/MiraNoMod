@@ -313,3 +313,6 @@ Baú simples/barril: inspeção, transferência real com journal e recibo bilate
 ## KNOW-01 — catálogo local de referência (2026-12-09)
 - Importador Python offline de JAR/ZIP explícito, indexa JSON de receitas, tags, loot, biomas e tradução; saída local ignorada pelo Git, SHA256 da origem. Projeção de ingredientes concretos para TSV; demais receitas apenas referência.
 - knowledge.rs resolve dependências com nomes arbitrários, incluindo namespaces desconhecidos do código, sem executar ou conceder permissões. Quatro testes Rust e três Python escritos; sem execução nesta revisão. Catálogo efetivo da engine e integração in-game pendentes. Nenhum corpus real baixado ou empacotado.
+
+## Conhecimento estratégico — fontes fornecidas (2026-12-09)
+- 19 arquivos MHTML, 14 artigos únicos por URL. 17 regras de referência originais em knowledge/strategy.tsv, indexadas por resultado; expansão de dependências simbólicas com alternativas e lacunas em strategy.rs. Divergências explicitadas em STRATEGIC_KNOWLEDGE.md. Sem corpus bruto, sem autorização de execução. Seis testes escritos; não executados. Integração com chat/engine pendente.
