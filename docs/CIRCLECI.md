@@ -19,3 +19,8 @@ Referências: https://circleci.com/docs/guides/optimize/artifacts/ ; https://cir
 ## Verificação local 2026-12-07
 ZIP original localizado e validado em Python: 3025588 bytes, SHA-256 `f8b2e3faf5ce4703f5afb239a0a92d6eb673654277524ef88765dff9ab511eb5`. 17 OBJ / 4498 faces, atlas 512x512; não houve publicação dos binários. CI agora exige esse hash também no arquivo de entrada da branch. `import/r08-input` ainda precisa receber o ZIP. A execução do CircleCI continua não comprovada.
 - O job verifica os 18 arquivos de runtime com evidence/R08-runtime.sha256 antes de gerar o patch. O ZIP continua pendente na branch de entrada.
+
+## Preview 8 — validação de tipos e pacote (Alpha.13)
+- Na branch `voice-elevenlabs-package`, acione manualmente `check_preview8=true`. O job instala o Rust fixado, obtém o commit exato da engine, carrega os patches oficiais e executa `cargo check --lib --tests` com o código real. Não usa cfg de SDK legado, não altera o manifesto distribuído, não gera binário Android e não dispara GitHub Actions.
+- Artifacts: `source-commit.txt`, `engine-commit.txt`, `rustc.txt`, `check-Cargo.toml`, `check-Cargo.lock`, `cargo-check.log`, `exit-code.txt` e `package-verification.log`. A primeira resolução de Cargo pode atualizar a cópia do lock da engine; a cópia resultante é guardada. Falhas de obtenção/compilação não são sucesso.
+- Verificação independente de distribuição: `python3 scripts/verify-source-package.py`. Compara cada entrada do SMOD com o checkout, versões e CRC; não compila. Em mudanças de código, a divergência do pacote antigo é esperada até empacotar a nova revisão. A pipeline continua manual, todos os parâmetros false por padrão. Não executada nesta rodada.
