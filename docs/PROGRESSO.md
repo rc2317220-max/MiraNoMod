@@ -343,3 +343,5 @@ R26: primeiro plantio unitário marcado, componentes de farm transferidos por re
 - Despertar explícito pode vincular um único corpo sem marcas de vínculo a até seis blocos, se não existir registro ou vínculo anterior. Corpos marcados/ambíguos e reservas pendentes continuam bloqueados. Não recria, não apaga, não transfere dono. Consulta limitada a entidades residentes no raio de 32 blocos, não comprova ausência de legado descarregado.
 - Chat resolve UUID registrado no journal, não qualquer corpo com tag de dono; admissão em runtime após vínculo tardio e mensagens coerentes na interação. Perfil visual continua pendente.
 - Teste unitário de parsing de UUID escrito, não executado. Sem check/build ARM64 nem teste de jogo nesta rodada; reproduzir LAN, dedicado configurado, corpo invocado sem registro, reentrada, dois corpos e visitante não autorizado.
+
+- Continuação alpha.14: removido o seletor antigo baseado apenas em tags; captura de transferências, estoque, construção e recipientes usa o mesmo UUID registrado. Interação com uma segunda entidade informa que não é o corpo registrado. Erro de alteração de modo não é mais confundido com corpo ausente.

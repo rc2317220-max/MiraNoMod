@@ -164,6 +164,7 @@ pub fn first_wake(host: &mut dyn ServerHost, p: PlayerRef) -> &'static str {
                 if super::set_mode(host,e,crate::brain::Mode::Follow){
                     return "Mira: Estou aqui. Vou tentar me aproximar quando for seguro.";
                 }
+                return "Sistema Mira: encontrei o corpo registrado, mas não consegui alterar o modo de movimento.";
             }
             return "Sistema Mira: Mira já existe neste mundo. Não encontrei o corpo próximo; não criarei uma cópia.";
         },

@@ -139,24 +139,6 @@ fn set_mode(host:&mut dyn ServerHost,e:EntityRef,m:Mode)->bool{
     let Some(tags)=e.tags(host) else{return false;};
     tags.contains(STAY)==(m==Mode::Stay) && tags.contains(FOLLOW)==(m==Mode::Follow)
 }
-/// Never load chunks, teleport or conjure a replacement for an absent Mira.
-fn nearby_owned(host:&dyn Host,p:PlayerRef,r:f64)->Option<EntityRef>{
-    let level=p.entity().level(host)?;
-    let pos=p.entity().position(host)?;
-    let min=pos.map(|x|x-r);let max=pos.map(|x|x+r);
-    let mut found=None;
-    let mut duplicate=false;
-    let result=level.visit_entities_in(host,min,max,&mut |e|{
-        if is_mira(host,e)&&owner(host,e)==Some(p.uuid())
-          &&host.living(e).and_then(|l|l.alive(host))==Some(true)
-          &&e.position(host).is_some_and(|a|dist(a,pos)<=r) {
-            if found.is_some(){duplicate=true;return ControlFlow::Break(());}
-            found=Some(e);
-        }
-        ControlFlow::Continue(())
-    });
-    if result.is_err() || duplicate {None} else {found}
-}
 fn block_is_air(host:&dyn Host,level:LevelRef,pos:[i32;3])->bool{
     level.block(host,pos).and_then(|k|k.id(host)).is_some_and(|n|matches!(n,"minecraft:air"|"minecraft:cave_air"|"minecraft:void_air"))
 }
@@ -928,9 +910,11 @@ impl Hooks for MiraMod {
         // state rather than directing an unbound entity to an unusable dialogue.
         if let HostSide::Server(host)=host {
             if let Some(p)=host.players().acting_player(){
-                let line=if body::registered_nearby(host,p,6.).is_some_and(|e|event.entity>0&&e.id()==event.entity as u32){
-                    "Sistema Mira: corpo vinculado. Converse comigo pelo chat usando @Mira."
-                }else{body::dialogue_diagnostic(host,p)};
+                let line=match body::registered_nearby(host,p,6.){
+                    Some(e) if event.entity>0&&e.id()==event.entity as u32=>"Sistema Mira: corpo vinculado. Converse comigo pelo chat usando @Mira.",
+                    Some(_)=>"Sistema Mira: este não é o corpo vinculado a você; sua Mira registrada está próxima.",
+                    None=>body::dialogue_diagnostic(host,p),
+                };
                 reply(host,p,line);
             }
         }
@@ -1012,8 +996,17 @@ impl Hooks for MiraMod {
             dialogue::Intent::Transfer(t)=>Some(*t),
             _=>None,
         };
+        // Every action that captures a target must resolve the same registered
+        // body as dialogue dispatch, before recording inventory or block facts.
+        let needs_capture=transfer.is_some()
+            || matches!(&intent,dialogue::Intent::Pack(request) if request.receive_spec().is_some())
+            || matches!(&intent,dialogue::Intent::MarkBuild|dialogue::Intent::PlantCane|dialogue::Intent::Storage(_));
+        if needs_capture&&body::registered_nearby(host,p,6.).is_none(){
+            event.replies.push(Text::literal(body::dialogue_diagnostic(host,p)));
+            return Flow::Continue;
+        }
         let ticket=if let Some(spec)=transfer{
-            let Some(t)=nearby_owned(host,p,3.).and_then(|e|handover::capture(host,p,e,spec)) else{
+            let Some(t)=body::registered_nearby(host,p,3.).and_then(|e|handover::capture(host,p,e,spec)) else{
                 event.replies.push(Text::literal("Mira: Não consegui confirmar o corpo, os itens, a quantidade ou espaço compatível na mão de destino. Precisamos estar perto e em segurança."));
                 return Flow::Continue;
             };
@@ -1021,7 +1014,7 @@ impl Hooks for MiraMod {
         }else{None};
         let stock_offer=match &intent {
             dialogue::Intent::Pack(request) if request.receive_spec().is_some()=>{
-                let Some(offer)=nearby_owned(host,p,3.).and_then(|e|pack::capture_stock(host,p,e,*request))else{
+                let Some(offer)=body::registered_nearby(host,p,3.).and_then(|e|pack::capture_stock(host,p,e,*request))else{
                     event.replies.push(Text::literal("Mira: Não consegui confirmar os materiais oferecidos na sua mão."));
                     return Flow::Continue;
                 };
@@ -1030,13 +1023,13 @@ impl Hooks for MiraMod {
             _=>None,
         };
         let anchor=if matches!(intent,dialogue::Intent::MarkBuild|dialogue::Intent::PlantCane){
-            let Some(anchor)=nearby_owned(host,p,6.).and_then(|e|building::capture(host,p,e))else{
+            let Some(anchor)=body::registered_nearby(host,p,6.).and_then(|e|building::capture(host,p,e))else{
                 event.replies.push(Text::literal("Mira: Não consegui confirmar o topo do bloco de chão para marcar o projeto."));return Flow::Continue;
             };
             Some(anchor)
         }else{None};
         let container=if let dialogue::Intent::Storage(request)=&intent{
-            let Some(container)=nearby_owned(host,p,3.).and_then(|e|storage::capture(host,p,e,request.container))else{
+            let Some(container)=body::registered_nearby(host,p,3.).and_then(|e|storage::capture(host,p,e,request.container))else{
                 event.replies.push(Text::literal("Mira: Olhe diretamente para um recipiente simples, acessível e próximo de nós, sem bloqueios."));return Flow::Continue;
             };
             Some(container)
