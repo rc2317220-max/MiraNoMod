@@ -6,6 +6,7 @@ mod language;
 mod voice;
 mod voice_elevenlabs;
 mod voice_client;
+mod voice_settings;
 mod construction;
 mod engineering;
 mod engineering_host;
@@ -72,6 +73,7 @@ struct MiraMod {
     clock:Instant,
     context:Mutex<language::Store<(PlayerRef,LevelRef,u128)>>,
     voice_client:voice_client::ClientVoice,
+    voice_settings:voice_settings::Settings,
     voice_serial:std::sync::atomic::AtomicU64,
     work:Mutex<Option<pickup::Pickup>>,
     mining:Mutex<Option<mining::Job>>,
@@ -93,6 +95,7 @@ impl Default for MiraMod{
         Self{runtime:Mutex::new(HashMap::new()),dialogue_rate:Mutex::new(HashMap::new()),
             dialogue_pending:Mutex::new(pending::Queue::new(32)),clock:Instant::now(),context:Mutex::new(language::Store::new()),work:Mutex::new(None),mining:Mutex::new(None),building:Mutex::new(None),build_mark:Mutex::new(None),pack:pack::Inventory::default(),
             voice_client:voice_client::ClientVoice::default(),
+            voice_settings:voice_settings::Settings::default(),
             voice_serial:std::sync::atomic::AtomicU64::new(1)}
     }
 }
@@ -832,7 +835,10 @@ impl Hooks for MiraMod {
             eprintln!("[mira voice] config registration failed: {err}");
         }
         self.voice_client.register(r);
+        self.voice_settings.register(r);
     }
+    fn screen_init_post(&self,host:&dyn ClientHost,event:&mut ScreenInitPostEvent<'_>){self.voice_settings.init(host,event);}
+    fn screen_closing(&self,_host:&dyn ClientHost,event:&mut ScreenClosingEvent<'_>){if event.screen.mod_screen==Some("mira"){self.voice_settings.close();}}
     fn client_tick_post(&self,host:&mut dyn ClientHost,_event:&mut ClientTickPostEvent){
         self.voice_client.tick(host);
     }

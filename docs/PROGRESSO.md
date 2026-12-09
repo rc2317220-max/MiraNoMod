@@ -314,3 +314,5 @@ Baú simples/barril: inspeção, transferência real com journal e recibo bilate
 R22: catálogo de engenharia técnica, seleção ambiental por evidência e posições de cana em margem; 39 métodos, 36 objetivos novos. Integração candidata, sem build/execução; ver docs/ENGINEERING.md.
 
 R23: layout paramétrico candidato de cana, casca de mob trap e piso de ferro; 9 testes puros aprovados em Rust 1.99.1. Sem build integrado.
+
+R24: tela nativa Config da Mira para voz ElevenLabs, chave visualmente mascarada, limite e remoção, persistência local atômica. Configuração de voz requer reinício; tentativa posterior à alteração/remoção é bloqueada. Sem teste SDK/in-game.
