@@ -176,7 +176,8 @@ fn advise_technical(host:&mut dyn ServerHost,e:EntityRef,level:LevelRef,goal:eng
     let Some(origin)=e.position(host).and_then(crate::perception::cell)else{return "Mira: Minha posição não foi confirmada.".into();};
     let Some(eye)=e.eye_position(host)else{return "Mira: Minha visão não foi confirmada.".into();};
     let dimension=Dimension::parse(level.dimension().id(host));
-    let biome=level.biome_at(host,origin);
+    // Keep an owned biome snapshot across later mutable host operations.
+    let biome=level.biome_at(host,origin).map(|id|id.to_string());
     let terrain=Terrain::from_biome(biome.as_deref());
     let mut supports=0;
     let mut dark_cells=0;
@@ -217,7 +218,8 @@ fn advise_technical(host:&mut dyn ServerHost,e:EntityRef,level:LevelRef,goal:eng
                 match level.clip(host,eye,target,ClipBlock::Outline,ClipFluid::Water,CollisionContext::Empty){
                     Ok(ClipOutcome::Hit(hit)) if !hit.miss&&!hit.inside&&!hit.world_border=>{
                         let id=level.block(host,hit.block).and_then(|b|b.id(host));
-                        if let Some(id)=id{hits.insert(hit.block,id);}
+                        // Store observations, never registry strings borrowed from host.
+                        if let Some(id)=id{hits.insert(hit.block,(id=="minecraft:water",id=="minecraft:spawner"));}
                         match id{
                         Some("minecraft:water")=>{if !water.contains(&hit.block){water.push(hit.block);}},
                         Some("minecraft:sand"|"minecraft:red_sand"|"minecraft:dirt"|"minecraft:grass_block"|"minecraft:mud")=>{if !soil.contains(&hit.block){soil.push(hit.block);}},
@@ -268,14 +270,17 @@ fn advise_technical(host:&mut dyn ServerHost,e:EntityRef,level:LevelRef,goal:eng
     // Store only observed cells. Historical hints are never passed to the
     // current ranking, clearance or permission checks.
     let mut memory_note=String::new();
-    if let (Some(world),Some(owner),Some(dim),Some(tick))=(host.world_dir(),crate::body::registered_identity(host,e).map(|id|id.owner),level.dimension().id(host),level.game_time(host).and_then(|t|u64::try_from(t).ok())){
+    // Identity lookup needs &mut ServerHost. Finish it before borrowing registry
+    // or world data; the observations above contain only owned coordinates/flags.
+    let owner=crate::body::registered_identity(host,e).map(|id|id.owner);
+    if let (Some(world),Some(owner),Some(dim),Some(tick))=(host.world_dir(),owner,level.dimension().id(host),level.game_time(host).and_then(|t|u64::try_from(t).ok())){
         use engineering::memory::{Memory,Kind};
         match Memory::load(&world,owner){
             Ok(mut m)=>{
                 let before=m.clone();m.rewind(dim,tick);
-                for (&p,&id) in &hits{
-                    m.observe(dim,p,Kind::Water,id=="minecraft:water",tick);
-                    m.observe(dim,p,Kind::Spawner,id=="minecraft:spawner",tick);
+                for (&p,&(is_water,is_spawner)) in &hits{
+                    m.observe(dim,p,Kind::Water,is_water,tick);
+                    m.observe(dim,p,Kind::Spawner,is_spawner,tick);
                 }
                 for &(p,dark) in &lighting{m.observe(dim,p,Kind::Dark,dark,tick);}
                 let dark:Vec<_>=lighting.iter().filter_map(|(p,d)|d.then_some(*p)).collect();
