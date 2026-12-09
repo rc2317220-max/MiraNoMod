@@ -80,7 +80,10 @@ mod native {
     }
     fn authorized(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef)->bool{
         host.player(p.uuid())==Some(p)&&crate::body::private_world_owner(host,p)
-            &&handover::eligible(host,p,e)
+            &&crate::body::registered(host,e)&&crate::owner(host,e)==Some(p.uuid())
+            &&p.is_spectator(host)==Some(false)&&e.level(host)==p.entity().level(host)
+            &&e.level(host).is_some_and(|l|l.in_place(host))
+            &&host.living(e).and_then(|l|l.alive(host))==Some(true)
     }
     fn deposit(host:&mut dyn ServerHost,slots:&AttachedItems,before:&Contents,r:&ItemResource,n:u32)
         ->Option<(Contents,Vec<(usize,u32)>)>{
@@ -402,7 +405,7 @@ mod native {
                 PackRequest::Store=>{
                     let Some(s)=held.as_ref()else{return "Mira: Minha mão secundária está vazia.".into();};
                     let res=ItemResource::of(s);let n=s.count();
-                    if material(host,&res).is_none()||!(1..=64).contains(&n){return "Mira: Nesta revisão guardo apenas tábuas de carvalho e pedregulho.".into();}
+                    if !(1..=64).contains(&n){return "Quantidade inválida na mão secundária.".into();}
                     let Some((after,changes))=deposit(host,&slots,&before,&res,n)else{return "Mira: Não há espaço suficiente; mantive tudo na mão.".into();};
                     (true,res,n,0,after,changes,format!("Mira: Guardei {n} blocos na mochila."))
                 }
@@ -441,8 +444,27 @@ mod native {
             *self.pending.lock().unwrap_or_else(|e|e.into_inner())=Some(Receipt{player:p,body:e,uuid,level,tick,deadline:now.saturating_add(5000),after,resource:res,expected:Destination::Hand(hand_after),line});
             "Mira: Vou conferir a transferência da mochila no próximo tick.".into()
         }
+        /// All registry items with real components; no local item-name catalogue.
+        pub fn all_stock(&self,host:&mut dyn ServerHost,e:EntityRef)->Option<serde_json::Value>{
+            if !crate::body::registered(host,e){return None;}
+            let contents=read(&self.key()?,host,e)?;
+            let mut entries=Vec::new();
+            for (&slot,(r,n)) in &contents {
+                let stack=r.to_stack(1)?;
+                let id=stack.item().id(host)?;
+                entries.push(serde_json::json!([slot,id,n]));
+            }
+            Some(serde_json::json!({"slots":entries,"capacity":SLOTS,"pending":self.pending_for(e)}))
+        }
+        pub fn deliver_id(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,id:&str,n:u32,now:u64)->String{
+            if !authorized(host,p,e)||!handover::eligible(host,p,e){return "Entrega exige proximidade física do proprietário.".into();}
+            if !crate::slot_knowledge::valid(id)||id=="minecraft:air"||self.pending_for(e){return "Item inválido ou transação pendente.".into();}
+            let Some(key)=self.key()else{return "Mochila indisponível.".into();};
+            let Some(before)=read(&key,host,e)else{return "Mochila não confirmada.".into();};
+            self.deliver(host,p,e,&key,before,id,id,n,now)
+        }
         fn receive_stock(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,key:&Key,before:Contents,id:&str,n:u32,offer:&StockOffer,now:u64)->String{
-            if !(1..=64).contains(&n){return "Mira: Quantidade inválida.".into();}
+            if !(1..=64).contains(&n)||!handover::eligible(host,p,e){return "Oferta inválida ou distante.".into();}
             let Some(level)=e.level(host).filter(|l|l.in_place(host))else{return "Mira: Mundo indisponível.".into();};
             let Some(tick)=level.game_time(host)else{return "Mira: Tempo indisponível.".into();};
             let Some(uuid)=e.uuid(host)else{return "Mira: Identidade indisponível.".into();};
@@ -949,31 +971,29 @@ mod native {
         /// An explicit handover from storage to the owner, with no intermediate
         /// item entity, no partial delivery and no substitution of components.
         fn deliver(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,key:&Key,before:Contents,item_id:&str,label:&str,n:u32,now:u64)->String{
-            if !(1..=64).contains(&n){return "Mira: Quantidade inválida.".into();}
+            if !(1..=64).contains(&n)||!handover::eligible(host,p,e){return "Quantidade inválida ou proprietário distante.".into();}
             let Some(level)=e.level(host).filter(|l|l.in_place(host))else{return "Mira: Mundo indisponível.".into();};
             let Some(tick)=level.game_time(host)else{return "Mira: Tempo indisponível.".into();};
             let Some(uuid)=e.uuid(host)else{return "Mira: Identidade indisponível.".into();};
-            let Some(slot)=p.selected_slot(host).filter(|&n|n<9)else{return "Mira: Selecione um espaço da barra rápida.".into();};
-            let place=ItemPlace::PlayerSlot{player:p.uuid(),slot:slot as i32};
-            let Some(held)=handover::read_place(host,&place)else{return "Mira: Não consegui verificar sua mão.".into();};
-            let resource=if let Some(stack)=&held{
-                let r=ItemResource::of(stack);
-                if !item_is(host,&r,item_id){return "Mira: Sua mão contém outro item.".into();}
-                r
-            }else{
-                let mut candidates=before.values().filter(|(r,_)|item_is(host,r,item_id));
-                let Some((r,_))=candidates.next()else{return "Mira: Não tenho esse material na mochila.".into();};
-                if candidates.any(|(s,_)|s!=r){return "Mira: Tenho variantes diferentes; segure o material que deseja receber.".into();}
-                r.clone()
-            };
-            let Some((after,changes))=withdraw(&before,&resource,n)else{return "Mira: Não tenho a quantidade exata dessa variante.".into();};
+            let mut candidates=before.values().filter(|(r,_)|item_is(host,r,item_id));
+            let Some((r,_))=candidates.next()else{return "Item ausente na mochila; confira também a mão secundária.".into();};
+            let resource=r.clone();
+            let Some((after,changes))=withdraw(&before,&resource,n)else{return "Quantidade insuficiente de uma variante compatível.".into();};
             let slots=AttachedItems::new(key,Holder::Entity(e.id()),SLOTS,64,|_|true);
-            let count=held.as_ref().map_or(0,|s|s.count());
             let limit=slots.capacity(host,0,Some(&resource)).min(64);
-            let Some(total)=count.checked_add(n).filter(|&v|v<=limit)else{return "Mira: Não há espaço suficiente na sua mão.".into();};
+            let selected=p.selected_slot(host).filter(|&n|n<9);
+            let mut chosen=None;
+            for slot in selected.into_iter().chain(0usize..36){
+                let place=ItemPlace::PlayerSlot{player:p.uuid(),slot:slot as i32};
+                let Some(held)=handover::read_place(host,&place)else{continue;};
+                if held.as_ref().is_some_and(|s|ItemResource::of(s)!=resource){continue;}
+                let Some(total)=held.as_ref().map_or(0,|s|s.count()).checked_add(n).filter(|v|*v<=limit)else{continue;};
+                chosen=Some((slot,place,held,total));break;
+            }
+            let Some((slot,place,held,total))=chosen else{return "Não há espaço compatível no inventário do jogador.".into();};
             let result=host.transaction(|host,tx|->Result<(),()>{
-                if !authorized(host,p,e)||e.uuid(host)!=Some(uuid)||e.level(host)!=Some(level)
-                    ||p.selected_slot(host)!=Some(slot)||read(key,host,e).as_ref()!=Some(&before)
+                if !authorized(host,p,e)||!handover::eligible(host,p,e)||e.uuid(host)!=Some(uuid)||e.level(host)!=Some(level)
+                    ||read(key,host,e).as_ref()!=Some(&before)
                     ||!handover::read_place(host,&place).is_some_and(|s|handover::same(&held,&s)){return Err(());}
                 for &(i,c) in &changes{
                     if slots.extract_at(host,tx,i,&resource,c).map_err(|_|())?!=c{return Err(());}
@@ -1141,12 +1161,12 @@ mod native {
                 &&self.key().is_some_and(|k|read(&k,host,r.body).as_ref()==Some(&r.after))
                 &&handover::read_place(host,&main_hand(r.body)).is_some_and(|s|handover::same(&r.tool,&s)))
         }
-        pub fn reconcile(&self,host:&mut dyn ServerHost,level:LevelRef,tick:i64,now:u64){
+        pub fn reconcile(&self,host:&mut dyn ServerHost,level:LevelRef,tick:i64,now:u64)->Option<String>{
             let pending={
                 let mut g=self.pending.lock().unwrap_or_else(|e|e.into_inner());
-                if !g.as_ref().is_some_and(|r|(r.level==level&&tick>r.tick)||now>=r.deadline){return;}g.take()
+                if !g.as_ref().is_some_and(|r|(r.level==level&&tick>r.tick)||now>=r.deadline){return None;}g.take()
             };
-            let Some(r)=pending else{return;};
+            let r=pending?;
             let confirmed=self.confirm_receipt(host,&r,level,tick);
             if matches!(&r.expected,Destination::Meal(_)){
                 if confirmed{crate::visual::cue(host,r.body,crate::animation::Gesture::Eat);}
@@ -1155,9 +1175,9 @@ mod native {
             if !confirmed&&matches!(&r.expected,Destination::Repair){
                 self.repair_blocked.lock().unwrap_or_else(|e|e.into_inner()).insert(r.uuid);
             }
-            if host.player(r.player.uuid())==Some(r.player)&&(!confirmed||!r.line.is_empty()){
-                super::super::reply(host,r.player,if confirmed{&r.line}else{"Mira: Não consegui confirmar a transferência. Confira os itens; não repetirei automaticamente."});
-            }
+            let line=if confirmed{r.line}else{"Não consegui confirmar a transferência. Confira os itens; não repetirei automaticamente.".into()};
+            if host.player(r.player.uuid())==Some(r.player)&&!line.is_empty(){super::super::reply(host,r.player,&format!("Corpo: {}",line.trim_start_matches("Mira: ")));}
+            Some(if line.is_empty(){"Transação confirmada.".into()}else{line})
         }
         fn confirm_receipt(&self,host:&mut dyn ServerHost,r:&Receipt,level:LevelRef,tick:i64)->bool{
             r.level==level&&tick>r.tick&&r.body.uuid(host)==Some(r.uuid)&&r.body.level(host)==Some(level)
