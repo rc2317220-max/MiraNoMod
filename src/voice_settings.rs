@@ -115,10 +115,10 @@ impl Settings{
         event.widgets.add_text_field(TextField::new([x,y+101.,w,20.],5).value(d.limit.clone()).hint(Text::literal("Limite de caracteres por sessão"))
             .on_change(move |v,_|{if let Some((_,d))=state.lock().unwrap_or_else(|e|e.into_inner()).as_mut(){d.limit=v.into();}}));
         event.widgets.add_widget(Box::new(StringWidget::new([x,y+124.,w,10.],Text::literal("Limite por sessão; reinicie após salvar."))));
-        let state=self.draft.clone();
-        event.widgets.add_button(Button::new([x,y+138.,w,20.],Text::literal("Salvar voz e voltar"),move |button,host|{
+        let state=self.draft.clone();let manus=self.manus.clone();
+        event.widgets.add_button(Button::new([x,y+138.,w,20.],Text::literal("Salvar tudo e voltar"),move |button,host|{
             let result={let g=state.lock().unwrap_or_else(|e|e.into_inner());match g.as_ref(){Some((path,d))=>save(path,d),None=>Err("Reabra as configurações")}};
-            match result{Ok(())=>{host.mod_screen_close("mira");},Err(err)=>{button.message=Text::literal(err);}}
+            match result.and_then(|_|manus.save_current()){Ok(())=>{host.mod_screen_close("mira");},Err(err)=>{button.message=Text::literal(err);}}
         }));
         event.widgets.add_button(Button::new([x,y+160.,w,20.],Text::literal("Cancelar"),|_,host|{host.mod_screen_close("mira");}));
     }
