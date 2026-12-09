@@ -669,7 +669,7 @@ mod native {
             let (stages,after,equip)=if let Some((_,_,r))=existing.into_iter().next(){
                 let (after,changes)=withdraw(base,&r,1).ok_or_else(||"Ferramenta indisponível.".to_string())?;
                 (Vec::new(),after.clone(),Some(HandStage{resource:r,changes,after}))
-            }else if matches!(kind,crate::work::MineKind::Wood|crate::work::MineKind::Dirt){
+            }else if kind.tool(None){
                 if stow.is_none(){return Err("Não consegui confirmar uma forma segura de cortar este bloco.".into());}
                 (Vec::new(),base.clone(),None)
             }else{
@@ -686,6 +686,34 @@ mod native {
             };
             let prepared=Prepared{stow,stages,equip,after,line:"Ferramenta de trabalho preparada.".into()};
             self.run_prepared(host,p,e,&key,before,level,station,held.as_ref(),prepared,now,true).map(PreparationReceipt)
+        }
+        /// Execute one dynamically selected crafting step through the same
+        /// native matcher/journal and expose a receipt to the cognitive planner.
+        pub fn prepare_goal_craft(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,level:LevelRef,
+            product:CraftProduct,n:u32,now:u64)->Result<PreparationReceipt,String>{
+            if self.pending_for(e)||!authorized(host,p,e)||!crate::mining::local_rules(host,level){
+                return Err("Não posso fabricar nessas condições.".into());
+            }
+            let key=self.key().ok_or_else(||"Inventário indisponível.".to_string())?;
+            let before=read(&key,host,e).ok_or_else(||"Não consegui ler a mochila.".to_string())?;
+            let stock=Self::stock(host,&before,true).ok_or_else(||"Ingredientes indisponíveis.".to_string())?;
+            let station=crate::survey::crafting_station(host,e,level);
+            let steps=crafting_plan::more(&stock,product,n,station.is_some()).map_err(|_|"Ingredientes ou estação não confirmados.".to_string())?;
+            let slots=AttachedItems::new(&key,Holder::Entity(e.id()),SLOTS,64,|_|true);
+            let (stages,after)=Self::stages(host,level,&slots,&before,&steps,true).ok_or_else(||"Receita ou espaço não confirmado.".to_string())?;
+            let prepared=Prepared{stow:None,stages,equip:None,after,line:"Etapa cognitiva de fabricação.".into()};
+            self.run_prepared(host,p,e,&key,before,level,station,None,prepared,now,true).map(PreparationReceipt)
+        }
+        pub fn goal_stock(&self,host:&mut dyn ServerHost,e:EntityRef)->Option<crate::cognition::Stock>{
+            if self.pending_for(e)||!crate::body::registered(host,e){return None;}
+            let contents=read(&self.key()?,host,e)?;
+            let mut stock=crate::cognition::Stock::new();
+            for (r,n) in contents.values(){
+                if !Self::default_components(host,r){continue;}
+                let stack=r.to_stack(1)?;let id=stack.item().id(host)?;
+                if let Some(key)=crate::cognition::known_id(id){let count=stock.entry(key).or_default();*count=count.checked_add(*n)?;}
+            }
+            Some(stock)
         }
         /// Manufacture the full verified deficit from owned default-component
         /// logs. No implicit harvesting, no named/modified inputs, no partial

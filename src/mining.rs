@@ -67,7 +67,7 @@ mod native{
         let Some(y)=t.at[1].checked_add(1)else{return false;};
         let above=[t.at[0],y,t.at[2]];
         level.entity_ticking(host,above)==Some(true)
-            &&level.block(host,above).and_then(|b|b.id(host)).is_some_and(|id|!gravity(id)&&(t.kind!=MineKind::Dirt||matches!(id,"minecraft:air"|"minecraft:cave_air"|"minecraft:void_air")))
+            &&level.block(host,above).and_then(|b|b.id(host)).is_some_and(|id|!gravity(id)&&(!t.kind.surface()||matches!(id,"minecraft:air"|"minecraft:cave_air"|"minecraft:void_air")))
     }
     pub fn tool_and_speed(host:&mut dyn ServerHost,e:EntityRef,level:LevelRef,t:Target)->Option<(Option<ItemStack>,f32)>{
         let place=ItemPlace::Equipment{entity:e.id(),slot:EquipmentSlot::MainHand};
@@ -88,7 +88,7 @@ mod native{
         let eye=e.eye_position(host)?;let [_,pitch]=e.rotation(host)?;let yaw=e.head_yaw(host)?;
         let mut candidates=Vec::new();
         let mut rays=crate::materials::rays(eye,f64::from(yaw),f64::from(pitch))?;
-        if kind==MineKind::Dirt{
+        if kind.surface(){
             // Explicit ground survey: ordinary forward rays miss flat terrain.
             rays.extend(crate::materials::rays(eye,f64::from(yaw),55.)?);
         }
@@ -119,6 +119,11 @@ mod native{
     impl Job{
         pub fn start(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,kind:MineKind,goal:u32,now:u64)->Option<Self>{
             Self::start_inner(host,p,e,kind,goal,now,BTreeSet::new(),false)
+        }
+        /// An inventory goal authorizes exactly the requested useful quantity,
+        /// with at most 16 physical breaks per batch and normal safety gates.
+        pub fn start_goal(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,kind:MineKind,goal:u32,now:u64)->Option<Self>{
+            Self::start_inner(host,p,e,kind,goal,now,BTreeSet::new(),true)
         }
         pub fn start_supply(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,kind:MineKind,goal:u32,now:u64,
             protected:BTreeSet<work::Cell>)->Option<Self>{

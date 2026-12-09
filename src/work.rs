@@ -3,24 +3,8 @@ use crate::construction::Material;
 use std::collections::{BTreeMap,VecDeque};
 pub type Cell=[i32;3];
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub enum Request { Collect(Material), Mine(MineKind,u32), Status, Cancel }
-#[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub enum MineKind{Wood,Stone,Dirt}
-impl MineKind{
-    pub fn label(self)->&'static str{match self{Self::Wood=>"troncos de carvalho",Self::Stone=>"blocos de pedra",Self::Dirt=>"blocos de terra"}}
-    pub fn drop_id(self)->&'static str{match self{Self::Wood=>"minecraft:oak_log",Self::Stone=>"minecraft:cobblestone",Self::Dirt=>"minecraft:dirt"}}
-    pub fn supply_source(self,id:&str)->bool{match self{Self::Wood=>id=="minecraft:oak_log",Self::Stone=>id=="minecraft:stone",Self::Dirt=>self.matches(id)}}
-    pub fn matches(self,id:&str)->bool{match self{Self::Wood=>id=="minecraft:oak_log",Self::Stone=>matches!(id,"minecraft:stone"|"minecraft:cobblestone"),Self::Dirt=>matches!(id,"minecraft:dirt"|"minecraft:grass_block")}}
-    pub fn tool(self,id:Option<&str>)->bool{match (self,id){
-        (Self::Wood|Self::Dirt,None)=>true,
-        (Self::Dirt,Some(id))=>crate::handover_contract::tool(id)&&id.ends_with("_shovel"),
-        (Self::Wood,Some(id))=>crate::handover_contract::tool(id)&&id.ends_with("_axe"),
-        (Self::Stone,Some(id))=>crate::handover_contract::tool(id)&&id.ends_with("_pickaxe"),
-        _=>false
-    }}
-    /// Ground excavation may target one block below the feet, never the actual support.
-    pub fn minimum_y(self,feet:i32)->i32{if self==Self::Dirt{feet.saturating_sub(1)}else{feet}}
-}
+pub enum Request { Collect(Material), Mine(MineKind,u32), Acquire(crate::cognition::Goal), Status, Cancel }
+pub use crate::knowledge::Resource as MineKind;
 /// A construction's resource acquisition is an explicit, bounded subgoal.
 /// The quantities are computed from missing *usable* blocks, not number of
 /// break attempts or arbitrary drops.
@@ -70,20 +54,16 @@ pub fn mob_dig_fraction(hardness:f32,speed:f32)->Option<f32>{
 }
 pub fn parse_mine(s:&str)->Option<Request>{
     let rest=s.strip_prefix("minere ").or_else(||s.strip_prefix("corte ")).or_else(||s.strip_prefix("extraia ")).or_else(||s.strip_prefix("colete ")).or_else(||s.strip_prefix("recolha ")).or_else(||s.strip_prefix("cave ")).or_else(||s.strip_prefix("pegue "))?;
-    if rest=="terra"||rest=="um pouco de terra"{return Some(Request::Mine(MineKind::Dirt,1));}
+    if let Some(kind)=crate::knowledge::by_name(rest.strip_prefix("um pouco de ").unwrap_or(rest)){return Some(Request::Mine(kind,1));}
     for (i,_) in rest.match_indices(' '){
-        let kind=match &rest[i+1..]{
-            "troncos de carvalho"|"tronco de carvalho"=>MineKind::Wood,
-            "blocos de pedra"|"bloco de pedra"=>MineKind::Stone,
-            "terra"|"blocos de terra"|"bloco de terra"=>MineKind::Dirt,
-            _=>continue
-        };
+        let Some(kind)=crate::knowledge::by_name(&rest[i+1..])else{continue;};
         let count=crate::language::number(&rest[..i])?;
         return (1..=16).contains(&count).then_some(Request::Mine(kind,count));
     }
     None
 }
 pub fn parse(s:&str)->Option<Request>{
+    if let Some(goal)=crate::cognition::parse(s){return Some(Request::Acquire(goal));}
     if let Some(request)=parse_mine(s){return Some(request);}
     Some(match s {
         "pegue as tábuas que joguei no chão"|"recolha as tábuas que joguei no chão"=>Request::Collect(Material::Oak),

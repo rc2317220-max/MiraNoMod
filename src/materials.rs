@@ -82,7 +82,7 @@ impl CraftProduct {
     pub fn input_count(self,n:u32)->Option<u32>{
         self.ingredients(n).map(|(primary,_)|primary)
     }
-    fn from_name(s:&str)->Option<Self>{match s{
+    pub(crate) fn from_name(s:&str)->Option<Self>{match s{
         "graveto"|"gravetos"=>Some(Self::Sticks),
         "bancada de trabalho"|"bancadas de trabalho"|"mesa de trabalho"|"mesas de trabalho"=>Some(Self::Table),
         "picareta de madeira"|"picaretas de madeira"=>Some(Self::WoodPick),

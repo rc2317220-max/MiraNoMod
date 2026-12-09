@@ -1,0 +1,20 @@
+# output item|label PT-BR|aliases separated by ;|source blocks separated by ;|preferred tool suffix|hand allowed|surface excavation
+minecraft:oak_log|troncos de carvalho|madeira;carvalho;tronco de carvalho;troncos de carvalho|minecraft:oak_log|axe|1|0
+minecraft:cobblestone|pedregulhos|pedregulho;pedregulhos;pedra;bloco de pedra;blocos de pedra|minecraft:stone;minecraft:cobblestone|pickaxe|0|0
+minecraft:dirt|blocos de terra|terra;terras;bloco de terra;blocos de terra|minecraft:dirt;minecraft:grass_block|shovel|1|1
+minecraft:sand|blocos de areia|areia;bloco de areia;blocos de areia|minecraft:sand|shovel|1|1
+minecraft:red_sand|blocos de areia vermelha|areia vermelha;bloco de areia vermelha;blocos de areia vermelha|minecraft:red_sand|shovel|1|1
+minecraft:gravel|blocos de cascalho|cascalho;bloco de cascalho;blocos de cascalho|minecraft:gravel|shovel|1|1
+minecraft:clay_ball|bolas de argila|argila;bola de argila;bolas de argila|minecraft:clay|shovel|1|1
+minecraft:spruce_log|troncos de pinheiro|pinheiro;tronco de pinheiro;troncos de pinheiro;tronco de abeto;troncos de abeto|minecraft:spruce_log|axe|1|0
+minecraft:birch_log|troncos de bétula|bétula;betula;tronco de bétula;troncos de bétula|minecraft:birch_log|axe|1|0
+minecraft:jungle_log|troncos da selva|madeira da selva;tronco da selva;troncos da selva|minecraft:jungle_log|axe|1|0
+minecraft:acacia_log|troncos de acácia|acácia;acacia;tronco de acácia;troncos de acácia|minecraft:acacia_log|axe|1|0
+minecraft:dark_oak_log|troncos de carvalho escuro|carvalho escuro;tronco de carvalho escuro;troncos de carvalho escuro|minecraft:dark_oak_log|axe|1|0
+minecraft:mangrove_log|troncos de mangue|mangue;tronco de mangue;troncos de mangue|minecraft:mangrove_log|axe|1|0
+minecraft:cherry_log|troncos de cerejeira|cerejeira;tronco de cerejeira;troncos de cerejeira|minecraft:cherry_log|axe|1|0
+minecraft:pale_oak_log|troncos de carvalho pálido|carvalho pálido;tronco de carvalho pálido;troncos de carvalho pálido|minecraft:pale_oak_log|axe|1|0
+minecraft:granite|blocos de granito|granito;bloco de granito;blocos de granito|minecraft:granite|pickaxe|0|0
+minecraft:diorite|blocos de diorito|diorito;bloco de diorito;blocos de diorito|minecraft:diorite|pickaxe|0|0
+minecraft:andesite|blocos de andesito|andesito;bloco de andesito;blocos de andesito|minecraft:andesite|pickaxe|0|0
+minecraft:cobbled_deepslate|blocos de ardósia fragmentada|ardósia;ardosia;ardósia fragmentada;bloco de ardósia|minecraft:deepslate;minecraft:cobbled_deepslate|pickaxe|0|0
