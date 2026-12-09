@@ -32,3 +32,6 @@ Cliente HTTP v2 em worker separado, conversa persistente durante a sessão do mu
 
 ## Manus como identidade da Mira
 Decisão do proprietário: o agente Manus é Mira, Rust é corpo/executor. Manual ampliado em MANUS_BRAIN.md. Cliente aceita conversa dedicada existente e registra a nova conversa privada no disco; laço de decisões com retorno de resultados e observações, configuração de perfil, encadeamento e cancelamento. Sem build ou validação de conta/API nesta sessão; capacidades físicas continuam limitadas. Nenhuma cobrança realizada pelo agente de desenvolvimento.
+
+## Alpha.21 — corpo Manus
+Configuração nativa integrada à tela ElevenLabs; chave colada explicitamente e mantida em arquivo local; link/ID obrigatório da conversa treinada. Protocolo compacto substitui include_str de docs (fora do SMOD). Novos sensores visuais, equipamento, operações de guardar/equipar, mover/olhar coordenadas e quebrar/colocar blocos exatos com executores existentes. Colocação limitada a tábuas de carvalho/pedregulho, sem promessa de farms completas. Empacotador de fontes criado e manifestos elevados a 0.1.0-alpha.21. Não executados neste ambiente: cargo check, testes, empacotamento e validação Android/API; terminal sem Rust e sem resolução DNS de GitHub. Não há artefato Alpha.21 gerado ainda.
