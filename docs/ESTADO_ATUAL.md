@@ -14,3 +14,12 @@ Base auditada: 64134cb84f99a434f96719bd182ae2eed1263563. Este mapa é ponto de p
 | Testes | scripts/test-core.sh, src/*_tests.rs, tools/test_prepare_knowledge.py | evidências históricas, não resultado do HEAD; testar mudanças |
 Os últimos avanços de crafting e voz não foram compilados no Android nesta sessão. Não existe evidência atual de build ARM64/SMOD funcionando. O SDK, NDK, fontes da engine e catálogos 26.3 não estão versionados; veja FERRAMENTAS.md. O arquivo de configuração ElevenLabs nunca deve conter credenciais no Git.
 Prioridades sugeridas, não uma ordem: conseguir validação do código e corrigir erros; tornar dados e ações genéricos; integrar percepção/planejamento/aprendizado; melhorar voz e frametime; ampliar todas as habilidades. A autonomia técnica permite trabalhar em qualquer área e reorganizar todo o projeto.
+
+## Sessão autônoma de 2026-12-09 (commits 791a467 → 0b8a3c0)
+Evidência: `cargo check` (com e sem features) contra a fonte exata da engine pinada via `scripts/dev.sh apicheck`, e `scripts/dev.sh unit` (508 testes de host passando, 1 ignorado) com Rust 1.95, não o 1.99.1 pinado. Nada disso é teste ARM64/Sunrise em jogo.
+- **Build**: o `main` não compilava contra o Preview 8 (residency, chaves NBT, `RegistryName`); corrigido. Ramos do SDK legado removidos. 3 testes errados corrigidos.
+- **Linguagem**: `semantics.rs` entende chat informal (abreviações, acentos, letras repetidas, erros de digitação) só depois que a gramática exata falha. Infere apenas intenções reversíveis; negação com modal, pedidos compostos e pistas conflitantes continuam pedindo esclarecimento. Comandos com consentimento nunca são inferidos: uma digitação quase certa recebe a frase exata a digitar (`Intent::Suggest`).
+- **Aprendizagem**: `experience.rs` agora tem um diário por mundo e dono (`sunrise-mod-data/mira/memory/experience.v1`) alimentado pelos resultados finais de mineração, construção e coleta. Ao iniciar uma tarefa, Mira cita o próprio histórico e avisa quando costuma falhar. Novo pedido: `@Mira, o que você aprendeu?`.
+- **Autonomia**: `routine.rs` aprende por setor da bússola quais direções são alcançáveis e passa a preferir as que funcionam depois que as rejeições temporárias expiram.
+- **Voz**: o ElevenLabs passou a ajustar a entrega pelo tom, enviar `previous_text` para dar continuidade, usar uma seed estável por texto e aceitar o `model-id.txt` opcional (lista permitida).
+Próximos passos: validar em jogo; ligar `experience` à escolha de alvos de mineração e de estratégias; ampliar a defesa (hoje só fuga ranqueada).
