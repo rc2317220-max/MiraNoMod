@@ -23,7 +23,7 @@ mod native {
     type Contents=StackList<ItemResource>;
     type Key=AttachmentKey<Contents>;
     #[derive(Default)]
-    pub struct Inventory{key:Mutex<Option<Key>>,energy:Mutex<Option<AttachmentKey<crate::metabolism::Energy>>>,meal_blocked:Mutex<Option<u128>>,pending:Mutex<Option<Receipt>>}
+    pub struct Inventory{key:Mutex<Option<Key>>,energy:Mutex<Option<AttachmentKey<crate::metabolism::Energy>>>,meal_blocked:Mutex<Option<u128>>,repair_blocked:Mutex<Option<u128>>,pending:Mutex<Option<Receipt>>}
     struct Receipt{player:PlayerRef,body:EntityRef,uuid:u128,level:LevelRef,tick:i64,deadline:u64,
         after:Contents,resource:ItemResource,expected:Destination,line:String}
     enum Destination{Hand(u32),MainHand(u32),PlayerSlot{slot:usize,count:u32},StorageOnly,FarmPlant{at:[i32;3]},Container{anchor:crate::storage::Anchor,after:Vec<Option<ItemStack>>},Meal(crate::metabolism::Energy)}
@@ -198,11 +198,13 @@ mod native {
         }
         pub fn has_plain_iron(&self,host:&mut dyn ServerHost,e:EntityRef)->bool{
             if self.pending_for(e)||!crate::body::registered(host,e){return false;}
+            if e.uuid(host).is_some_and(|uuid|*self.repair_blocked.lock().unwrap_or_else(|e|e.into_inner())==Some(uuid)){return false;}
             let Some(key)=self.key()else{return false;};
             let Some(before)=read(&key,host,e)else{return false;};
             before.values().any(|(r,n)|*n>0&&item_is(host,r,"minecraft:iron_ingot")&&Self::default_components(host,r))
         }
-        /// Consumes 1 plain iron ingot in a verified journal transaction, then invokes native heal (+4 HP max).
+        /// Consume one real iron ingot and invoke native heal (+4 HP, capped at max).
+        /// A native true return does not prove healing: hooks can cancel or modify it.
         pub fn iron_repair(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,now:u64)->Result<(),&'static str>{
             if !authorized(host,p,e)||!crate::body::registered(host,e){return Err("autorreparo indisponível fora das condições autorizadas.");}
             if self.pending.lock().unwrap_or_else(|e|e.into_inner()).is_some(){return Err("há uma movimentação pendente na mochila.");}
@@ -210,6 +212,7 @@ mod native {
             if p.entity().level(host)!=Some(level){return Err("precisamos estar na mesma dimensão.");}
             let tick=level.game_time(host).ok_or("tempo indisponível.")?;
             let uuid=e.uuid(host).ok_or("identidade indisponível.")?;
+            if *self.repair_blocked.lock().unwrap_or_else(|e|e.into_inner())==Some(uuid){return Err("autorreparo interrompido após uma cura não confirmada; confira a mochila e recarregue o mundo.");}
             let l=host.living(e).ok_or("corpo indisponível.")?;
             let (h,max)=(l.health(host).ok_or("vida indisponível.")?,l.max_health(host).ok_or("vida máxima indisponível.")?);
             if l.alive(host)!=Some(true)||!crate::metabolism::IronRepair::eligible(h,max){return Err("não preciso de reparo agora.");}
@@ -226,15 +229,31 @@ mod native {
                 Ok(())
             }).is_err(){return Err("não consegui confirmar o consumo da barra de ferro; não repetirei.");}
             let _=l.heal(host,crate::metabolism::IRON_REPAIR_HP);
+            let observed=l.health(host);
+            let (expected_contents,line)=if observed.is_some_and(|next|next.is_finite()&&next>h){
+                (after,"Mira: Usei uma barra de ferro e confirmei recuperação de vida.".to_string())
+            }else{
+                // A cancelled native heal can return true. Never claim a repair
+                // or automatically spend another ingot on an uncertain result.
+                *self.repair_blocked.lock().unwrap_or_else(|e|e.into_inner())=Some(uuid);
+                let refunded=observed==Some(h)&&host.transaction(|host,tx|->Result<(),()>{
+                    if e.uuid(host)!=Some(uuid)||e.level(host)!=Some(level)||l.health(host)!=Some(h)
+                        ||read(&key,host,e).as_ref()!=Some(&after){return Err(());}
+                    for &(i,n) in &moves{if slots.insert_at(host,tx,i,&resource,n).map_err(|_|())?!=n{return Err(());}}
+                    if read(&key,host,e).as_ref()!=Some(&before){return Err(());}Ok(())
+                }).is_ok();
+                if refunded{(before,"Mira: A cura não ocorreu. Restituí a barra; suspendi o autorreparo nesta sessão.".into())}
+                else{(after,"Mira: A cura não foi confirmada; confira a barra na mochila. Suspendi o autorreparo nesta sessão.".into())}
+            };
             *self.pending.lock().unwrap_or_else(|e|e.into_inner())=Some(Receipt{
-                player:p,body:e,uuid,level,tick,deadline:now.saturating_add(5000),after,resource,
-                expected:Destination::StorageOnly,line:"Mira: Usei uma barra de ferro para me reparar.".into(),
+                player:p,body:e,uuid,level,tick,deadline:now.saturating_add(5000),after:expected_contents,resource,
+                expected:Destination::StorageOnly,line,
             });
             Ok(())
         }
         fn key(&self)->Option<Key>{self.key.lock().unwrap_or_else(|e|e.into_inner()).clone()}
         pub fn pending_for(&self,e:EntityRef)->bool{self.pending.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|p|p.body==e)}
-        pub fn reset(&self){self.pending.lock().unwrap_or_else(|e|e.into_inner()).take();self.meal_blocked.lock().unwrap_or_else(|e|e.into_inner()).take();}
+        pub fn reset(&self){self.pending.lock().unwrap_or_else(|e|e.into_inner()).take();self.meal_blocked.lock().unwrap_or_else(|e|e.into_inner()).take();self.repair_blocked.lock().unwrap_or_else(|e|e.into_inner()).take();}
         pub fn total_stock(&self,host:&mut dyn ServerHost,e:EntityRef,kind:Material)->Option<u32>{
             // The same component filter as the physical placement executor.
             self.plain_stock(host,e,kind)
