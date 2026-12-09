@@ -48,7 +48,7 @@ impl ClientVoice{
         if state.level!=current{state.reset(current);}
         if current.is_none(){return;}
         let now=state.now();
-        if let Some((scope,tone,stopped))=state.playing.as_ref().map(|p|(p.scope,p.tone,p.handle.state()!=AudioStreamState::Playing)){
+        if let Some((scope,stopped))=state.playing.as_ref().map(|p|(p.scope,p.handle.state()!=AudioStreamState::Playing)){
             if stopped||!scope_valid(host,scope){if let Some(p)=state.playing.take(){eprintln!("[mira voice] mixer closed: {}ms, {} underrun frames",p.started.elapsed().as_millis(),p.feed.underrun_frames());p.feed.abort();}}
         }
         {let State{worker,queue,..}=&mut *state;if let Some(w)=worker.as_ref(){w.preempt(queue,now);}}
