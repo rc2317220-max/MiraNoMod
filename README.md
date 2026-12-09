@@ -2,7 +2,10 @@
 
 Companheira artificial autônoma para Minecraft, em Rust, destinada a Starling/Sunrise Preview 8.
 
-**Especificação vigente: [Plano Diretor V3.0](docs/PLANO_DIRETOR.md).** O código remoto é uma migração experimental da R01 para o contrato V3.0, ainda sem SMOD validado. A árvore remota está parcialmente importada: recursos OBJ, texturas e fontes artísticas R08 ainda precisam ser importados do pacote integral.
+**Especificação vigente: [Plano Diretor V3.0](docs/PLANO_DIRETOR.md).** O código remoto é uma migração experimental da R01 para o contrato V3.0, ainda sem SMOD validado. Os recursos OBJ e texturas runtime R08 estão versionados; fontes artísticas editáveis, SDK e catálogos completos são externos.
+
+## Comece aqui
+[Estado atual](docs/ESTADO_ATUAL.md) · [Ferramentas e fontes](docs/FERRAMENTAS.md) · [AGENTS.md](AGENTS.md) · [CLAUDE.md](CLAUDE.md). Trabalhe diretamente no projeto existente. As seções R01–R18 abaixo são histórico, não estado atual.
 
 ## Produto-alvo
 - Inteligência simbólica própria offline, sem LLM nem API cognitiva. Voz opcional via ElevenLabs (rede e credencial apenas para fala).
@@ -23,12 +26,12 @@ Companheira artificial autônoma para Minecraft, em Rust, destinada a Starling/S
 ```sh
 rustc --edition=2024 --test src/brain.rs -o /tmp/mira-brain-tests
 /tmp/mira-brain-tests
-rustc --edition=2024 --test src/dialogue.rs -o /tmp/mira-dialogue-tests
+rustc --edition=2024 --test src/dialogue_tests.rs -o /tmp/mira-dialogue-tests
 /tmp/mira-dialogue-tests
 cargo sunrise-mod check
 cargo sunrise-mod build
 ```
-19 testes de núcleo históricos; não reexecutados na revisão documental 3.0. A tentativa oficial anterior parou no DNS para autenticação SDK; sem linkagem ARM64 ou teste no mundo. Ver [base técnica](docs/PREVIEW8.md). Não confundir teste de núcleo com comportamento in-game. Antes de build, completar importação, autenticar SDK e validar pin. Exportação R08 histórica usa `python tools/export_mira.py art/mira_rig.glb art/mira_emissive.png` quando fontes/ferramenta estiverem presentes; Pillow/NumPy apenas no desenvolvimento.
+19 testes de núcleo históricos; não reexecutados na revisão documental 3.0. A tentativa oficial anterior parou no DNS para autenticação SDK; sem linkagem ARM64 ou teste no mundo. Ver [base técnica](docs/PREVIEW8.md). Não confundir teste de núcleo com comportamento in-game. Para build, preparar SDK e validar pin; os assets runtime estão presentes. Exportação R08 histórica usa `python tools/export_mira.py art/mira_rig.glb art/mira_emissive.png` quando fontes/ferramenta estiverem presentes; Pillow/NumPy apenas no desenvolvimento.
 
 ## Documentação e continuidade
 - [Plano Diretor V3.0](docs/PLANO_DIRETOR.md) — autoridade de produto/engenharia.

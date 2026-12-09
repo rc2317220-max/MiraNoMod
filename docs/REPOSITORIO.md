@@ -1,6 +1,3 @@
 # Repositório oficial
-
-`rc2317220-max/MiraNoMod` / `main`. Visibilidade pública. A importação remota atual é parcial; a fundação local preserva a árvore integral de 87 arquivos e a arte R08. Importar os recursos ausentes a partir de `Mira-Mod-Fundacao.zip`, mantendo os caminhos originais e sem sobrescrever mudanças posteriores. Não usar force push. Não publicar SDKs, segredos, JARs de terceiros ou arquivos proprietários.
-
-## R07 — importação de recursos gráficos
-- Publicados os 17 OBJ e o atlas R08 de 512×512, sem alteração de bytes; 17 descritores de modelo reconciliados com a árvore local. Os 41 arquivos runtime de assets têm manifesto Git em evidence/r07/asset-hashes.json. A arte editável Blender/GLB permanece no ZIP integral, não é necessária para carregar os OBJ. Nenhuma validação de renderização dentro do jogo ou compilação ARM64 foi realizada. SDK alvo e ações físicas continuam pendentes.
+rc2317220-max/MiraNoMod, main. Trabalhe diretamente nos arquivos do projeto existente, via workspace ou GitHub. Não há exigência de clone adicional, fork, backup integral ou branch de ensaio. O agente tem liberdade técnica ampla conforme AGENTS.md. Não sobrescreva alterações concorrentes; use histórico Git para revisão e recuperação. SDK, credenciais e arquivos externos não são versionados indiscriminadamente.
+Os 17 OBJ, atlas e descritores runtime R08 foram importados. Fontes editáveis Blender/GLB permanecem externas; não são necessárias para carregar OBJ. Veja docs/ESTADO_ATUAL.md e docs/FERRAMENTAS.md.

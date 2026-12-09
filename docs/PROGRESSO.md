@@ -340,3 +340,6 @@ Baú simples/barril: inspeção, transferência real com journal e recibo bilate
 
 ## VOICE-01/02/03 — substituição explícita por ElevenLabs (2026-12-09)
 - Proprietário rejeitou Kokoro. Removidos feature, backend, arquivos de configuração e preparadores/benchmark Kokoro de main; runtime ElevenLabs padrão com opt-in local, sem fallback. HTTPS isolado, PCM completo 24 kHz, cache RAM limitado por configuração/época, prefetch de uma fala e telemetria. Cognição permanece offline. Mantido histórico e licenças. Três testes novos escritos; sem rustc/SDK/ARM64 ou API real nesta sessão. Não usar branches antigas de voz neural.
+
+## Autonomia de desenvolvimento (2026-12-09)
+- Proprietário autorizou agentes a atuar amplamente, diretamente no mod, sem cópias adicionais por rotina nem ordem fixa de fases. AGENTS.md e CLAUDE.md revisados; mapa atual, fontes pinadas e atalhos dev.sh adicionados. Nenhum clone do mod, download de SDK ou build executado nesta rodada. Fontes externas e catálogos continuam externos, com referências explícitas.

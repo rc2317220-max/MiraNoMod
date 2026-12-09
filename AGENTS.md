@@ -1,8 +1,20 @@
-# Protocolo de agentes — Mira V3.0
-Leia README.md, docs/PLANO_DIRETOR.md (normativo), docs/PROGRESSO.md, docs/COBERTURA.csv, docs/BACKLOG.csv, docs/FONTES.md e docs/PREVIEW8.md. Verifique manifesto, revisão e disponibilidade do SDK antes de editar.
-- Contrato: IA própria offline sem LLM/API cognitiva; única exceção de rede autorizada: ElevenLabs para saída de voz; somente chat com menção literal case-sensitive @Mira; nenhum comando registrado, inclusive debug. Voz feminina PT-BR via ElevenLabs, opt-in; sem modelo local. Token único, apenas recuperação; memória não é item. Corpo e ações físicas reais; autonomia e defesa proporcional. Migrar comandos, receita e vínculo legados R01 sem fingir que já foram removidos.
-- Trabalhe a partir do último commit; ordem normativa das fases no plano, IDs históricos do backlog estáveis. Um sistema/coerência por commit; atualize progresso, cobertura e evidência. Preserve assets R08 e arquivos históricos. Não refazer auditoria geral sem motivo.
-- Autonomia técnica para pesquisar, testar e corrigir; não alterar objetivos, remover dados ou modificar outros repositórios sem autorização. Não incorporar código/voz/asset sem licença; registrar origem e hash.
-- Não confunda simulação, check, build e execução. Não declarar funcional sem evidência. Sem stubs de sucesso, geração/duplicação de itens, dano artificial, teleporte de atalho ou violação de regras vanilla. API pública primeiro; hooks nativos com pin, prova de necessidade e ABI. Nenhuma habilidade bloqueada deve parecer funcional.
-- Sem Actions automático enquanto quota indisponível; priorizar testes locais e build oficial manual. Sem segredos, SDK privado ou binários gigantes no Git. Não gerar imagens IA como substituto de R08.
-- Ao encerrar: commits, evidências, mudanças efetivas, regressões, pendências e próximo item concreto. Se limite impedir: PAREI POR LIMITE. Próximo item: ... .
+# MiraNoMod — mandato de desenvolvimento
+O proprietário concede autonomia técnica ampla a qualquer agente de programação que trabalhe neste projeto. Este arquivo é orientação, não uma fila de tarefas obrigatórias. A solicitação mais recente do proprietário tem precedência sobre documentos históricos.
+
+## Trabalhe no projeto real
+- Use o checkout ou workspace existente, ou a API GitHub diretamente em rc2317220-max/MiraNoMod, main. Edite os próprios arquivos Rust, assets, dados, manifesto e ferramentas. Não crie clones, forks, worktrees, cópias de segurança do repositório ou branches temporárias por rotina. Use Git para histórico e recuperação; não sobrescreva mudanças concorrentes. Se a plataforma impuser uma branch ou checkout, use o workspace que ela oferece e entregue as mudanças ao main pelo mecanismo disponível; não crie outra cópia.
+- Você pode modificar, criar, remover, substituir, reorganizar ou reescrever qualquer componente do mod e de sua infraestrutura quando melhorar o resultado. Não há obrigação de preservar arquiteturas, APIs internas, enumerações, planos, limitações legadas ou ordem de fases. Investigue o projeto inteiro, inclusive problemas que o proprietário não mencionou. Não peça confirmação para decisões técnicas comuns.
+- Use livremente terminal, Git, GitHub, busca web, compiladores, SDK, ferramentas de análise, CI, bibliotecas, geração de assets e testes que estiverem disponíveis e forem adequados. Escolha a estratégia e o escopo. Não repita downloads, builds enormes ou auditorias já úteis sem razão; aproveite cache e evidências. CI é permitido quando houver recursos e acesso. O repositório não concede permissões que a plataforma não possui.
+- Entregue código integrado de verdade, não apenas planos, exemplos, relatórios ou funções isoladas sem uso. Investigue e corrija regressões. Se um recurso externo estiver indisponível, continue nas partes que não dependem dele; informe o bloqueio concreto no final. Não invente resultados de testes.
+
+## Direção do produto (não limites da arquitetura)
+Mira é uma companheira autônoma de Minecraft Java 26.3 em Starling/Sunrise Preview 8, Rust/ARM64, com inteligência própria, generalização, memória, aprendizado por experiência e ações reais. O objetivo é resolver situações novas, não acumular respostas, receitas, construções e rotinas predefinidas. Use o conhecimento do jogo e as APIs reais para deduzir ações. O cérebro deve continuar offline, sem LLM remoto; a voz feminina usa ElevenLabs, não Kokoro ou TTS neural local. Chat via @Mira, personalidade e habilidades amplas, performance especialmente no Galaxy A55. Essas são decisões atuais do proprietário, não proibições de experimentar internamente.
+Preserve integridade do mundo e dos itens, autoridade e consentimento de jogadores, segredos e licenças; não disfarce simulação como resultado real. Use APIs públicas, hooks, mixins, bridges, algoritmos e dependências conforme a necessidade técnica e a compatibilidade comprovável. Não altere outros projetos ou instalações do usuário sem pedido.
+
+## Orientação rápida
+- docs/ESTADO_ATUAL.md: mapa do código e pendências reais.
+- docs/FERRAMENTAS.md: fontes pinadas, SDK, dados, testes e comandos.
+- docs/PLANO_DIRETOR.md e docs/COGNITION.md: visão, ideias, contexto de produto; revise quando necessário.
+- docs/PROGRESSO.md, docs/BACKLOG.csv, docs/COBERTURA.csv e evidence/: histórico, não uma ordem mandatória.
+- Comece pelo código atual. Leia documentos conforme a necessidade; não gaste a sessão inteira lendo histórico.
+- Ao finalizar, resuma alterações concretas, validações realizadas, falhas restantes e commits. Não declare funcionamento em jogo sem evidência.

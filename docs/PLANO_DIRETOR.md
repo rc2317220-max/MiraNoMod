@@ -1,7 +1,7 @@
 # MIRA — Plano Diretor de Desenvolvimento V3.0
 
 Revisão 3.0 • 7 de dezembro de 2026 • Starling/Sunrise Preview 8.
-Documento normativo de produto e engenharia. Substitui as revisões anteriores. Não é declaração de implementação nem de release 3.0. A R01 e suas evidências permanecem históricas.
+Visão de produto e referência de engenharia, revisável pelo agente conforme a solicitação atual do proprietário. Não impõe arquitetura ou ordem de trabalho. Não é declaração de implementação nem de release 3.0. A R01 e suas evidências permanecem históricas.
 
 ## I. Identidade e contrato de produto
 
@@ -190,7 +190,7 @@ Preservar layout R01 até migração testada; destino lógico modular, não árv
 
 ## XXIV. Fases e gates de implementação
 
-Ordem normativa, com experiências completas cedo. O backlog usa IDs permanentes; workstreams F1–F10 históricos não são ordem de execução.
+Ordem sugerida, com experiências completas cedo; agentes podem priorizar livremente. O backlog usa IDs permanentes; workstreams F1–F10 históricos não são ordem de execução.
 
 | Fase | Entrega | Gate |
 |---|---|---|
@@ -239,7 +239,7 @@ Critérios principais de aceitação:
 - [ ] Multiplayer autorizado e consistente; zero produção em chunks descarregados.
 - [ ] Desempenho aceitável no Galaxy A55 com métricas publicadas.
 
-Registrar comando, versão, commit, logs, resultados, limitações e regressões em evidence/ e docs/PROGRESSO.md. Release 1.0 exige gates e ausência de bloqueadores críticos. Não executar Actions enquanto quota indisponível; usar teste local e build oficial manual quando acessíveis. Não publicar SDKs binários privados nem credenciais.
+Registrar comando, versão, commit, logs, resultados, limitações e regressões em evidence/ e docs/PROGRESSO.md. Release 1.0 exige gates e ausência de bloqueadores críticos. Usar Actions, CircleCI, testes locais e build oficial quando disponíveis, evitando gastos e repetição desnecessários. Não publicar SDKs binários privados nem credenciais.
 
 ## XXVI. Abordagens descartadas
 
@@ -274,4 +274,4 @@ Mira: Vamos! Vou guardar as ferramentas, colocar botas de ouro e separar resist�
 
 Cada fala deve corresponder a fato, plano, memória ou ação real. Sem LLM, conversação geral continua limitada pelo motor linguístico e conhecimento implementado. O objetivo é máxima competência especializada dentro do Minecraft, não equivalência universal a Claude/ChatGPT. A maior incerteza técnica são as operações com semântica de jogador na Sunrise exata, além de desempenho e timbre de voz no Android. O plano não prova que esses problemas já foram resolvidos.
 
-**Esta revisão é a fonte de verdade normativa; README, AGENTS, backlog e cobertura distinguem especificação de legado R01 e evidência de implementação.**
+**Esta revisão registra a visão de produto; a solicitação atual do proprietário e o código efetivo têm precedência.**
