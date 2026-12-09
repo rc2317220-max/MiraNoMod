@@ -40,6 +40,16 @@ fn boundary(text: &str, start: usize, end: usize) -> bool {
     }
     true
 }
+/// Address-only filter for the remote agent. No natural language interpretation.
+pub fn cloud_addressed(raw:&str)->bool{
+    if raw.len()>MAX_CHAT_BYTES||raw.trim_start().starts_with('/'){return false;}
+    let mut n=0;
+    for (i,_) in raw.match_indices('@'){
+        let Some(candidate)=raw.get(i..i+MENTION.len())else{continue;};
+        if candidate.eq_ignore_ascii_case(MENTION)&&boundary(raw,i,i+MENTION.len()){n+=1;}
+    }
+    n==1
+}
 /// None means no addressed player message: do not persist, interpret or respond.
 /// A second valid mention is treated conservatively as ambiguous.
 pub fn parse(raw: &str) -> Option<Intent> {
@@ -353,3 +363,5 @@ mod tests {
 #[test]fn summon(){for s in ["@mira, apareca","@Mira, apareça!","Apareça, @Mira"]{assert_eq!(parse(s),Some(Intent::Summon));}}
 #[test]fn no_accidental_spawn(){for s in ["apareça","@mira2, apareça","/say @Mira apareça","@Mira não apareça","@Mira apareça e me siga","@Mira @mira apareça"]{assert_ne!(parse(s),Some(Intent::Summon));}}
 }
+
+#[cfg(test)]mod cloud_address_tests{use super::*;#[test]fn addressed(){for x in ["@mira me siga","@MIRA eai","oi @Mira!"]{assert!(cloud_addressed(x));}for x in ["@mira2 oi","/say @Mira hi","@Mira @mira","x@Mira"]{assert!(!cloud_addressed(x));}}}
