@@ -20,6 +20,7 @@ mod voice_settings;
 mod manus;
 mod manus_settings;
 mod manus_perception;
+mod manus_motion;
 mod construction;
 mod engineering;
 mod engineering_host;
@@ -87,6 +88,7 @@ struct MiraMod {
     context:Mutex<language::Store<(PlayerRef,LevelRef,u128)>>,
 
     manus:Mutex<manus::Brain<(PlayerRef,LevelRef,u128)>>,
+    manus_motion:Mutex<Option<manus_motion::Motion>>,
     voice_client:voice_client::ClientVoice,
     voice_settings:voice_settings::Settings,
     voice_serial:std::sync::atomic::AtomicU64,
@@ -126,6 +128,7 @@ impl Default for MiraMod{
             dialogue_pending:Mutex::new(pending::Queue::new(32)),clock:Instant::now(),context:Mutex::new(language::Store::new()),work:Mutex::new(None),mining:Mutex::new(None),building:Mutex::new(None),build_mark:Mutex::new(None),pack:pack::Inventory::default(),learning:Mutex::new(Learning::default()),
             goal:Mutex::new(None),
             manus:Mutex::new(manus::Brain::default()),
+            manus_motion:Mutex::new(None),
             voice_client:voice_client::ClientVoice::default(),
             voice_settings:voice_settings::Settings::default(),
             voice_serial:std::sync::atomic::AtomicU64::new(1)}
@@ -468,6 +471,23 @@ impl MiraMod {
             "status"=>Some(D::Status),"inventory"=>Some(D::Pack(materials::PackRequest::Status)),"experience"=>Some(D::Experience),
             "cancel"=>Some(D::Work(work::Request::Cancel)),
             "observe"=>return format!("Observação real: {}",self.cloud_context(host,p,e)),
+            "move_to"=>{
+                if self.has_work(e)||!self.ready_for_work(host,e){return "Movimento indisponível: tarefa ativa ou perigo.".into();}
+                let Some(target)=manus_motion::target(&d.item)else{return "Coordenadas inválidas.".into();};
+                let Some(job)=manus_motion::Motion::start(host,p,e,target,self.clock_ms())else{return "Destino não confirmado como acessível dentro do alcance observado.".into();};
+                if !set_mode(host,e,Mode::Stay){return "Não confirmei o modo de movimento.".into();}
+                *self.manus_motion.lock().unwrap_or_else(|e|e.into_inner())=Some(job);
+                return format!("Movimento iniciado para {target:?}; aguarde confirmação.");
+            },
+            "look_at"=>{
+                if self.has_work(e)||!self.ready_for_work(host,e){return "Olhar indisponível: tarefa ativa ou perigo.".into();}
+                let Some(target)=manus_motion::target(&d.item)else{return "Coordenadas inválidas.".into();};
+                let point=target.map(|n|f64::from(n)+0.5);
+                if !e.eye_position(host).is_some_and(|pos|dist(pos,point)<=12.){return "Alvo fora do alcance.".into();}
+                let Some(mob)=host.mob(e)else{return "Corpo indisponível.".into();};
+                if !set_mode(host,e,Mode::Stay){return "Não confirmei o modo de movimento.".into();}
+                return if mob.look_at(host,point).is_ok(){"Solicitação de olhar aceita; a próxima observação mostrará o resultado.".into()}else{"O corpo recusou a rotação.".into()};
+            },
             "store"=>Some(D::Pack(materials::PackRequest::Store)),
             "stow"=>Some(D::Pack(materials::PackRequest::StowTool)),
             "equip"=>materials::CraftProduct::ALL.into_iter().find(|k|k.output_id()==d.item.as_str()&&k.station()).map(|k|D::Pack(materials::PackRequest::Equip(k))),
@@ -621,13 +641,14 @@ impl MiraMod {
             ||self.mining.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e&&j.issued())
             ||self.building.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e&&j.issued())
     }
-    fn has_work(&self,e:EntityRef)->bool{self.goal_active(e)||self.pack.pending_for(e)||self.mining_active(e)||self.building_active(e)||self.work.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e)}
+    fn has_work(&self,e:EntityRef)->bool{self.manus_motion.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e)||self.goal_active(e)||self.pack.pending_for(e)||self.mining_active(e)||self.building_active(e)||self.work.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e)}
     fn cancel_work(&self,host:&mut dyn ServerHost,e:EntityRef)->bool{
         let pickup={let mut w=self.work.lock().unwrap_or_else(|e|e.into_inner());if w.as_ref().is_some_and(|j|j.body==e){w.take()}else{None}};
         let mining={let mut w=self.mining.lock().unwrap_or_else(|e|e.into_inner());if w.as_ref().is_some_and(|j|j.body==e){w.take()}else{None}};
         let building={let mut w=self.building.lock().unwrap_or_else(|e|e.into_inner());if w.as_ref().is_some_and(|j|j.body==e){w.take()}else{None}};
         let cancelled_goal={let mut g=self.goal.lock().unwrap_or_else(|e|e.into_inner());if g.as_ref().is_some_and(|g|g.body==e){g.take();true}else{false}};
-        let cancelled=cancelled_goal||pickup.is_some()||mining.is_some()||building.is_some();
+        let motion={let mut j=self.manus_motion.lock().unwrap_or_else(|e|e.into_inner());if j.as_ref().is_some_and(|m|m.body==e){j.take().is_some()}else{false}};
+        let cancelled=motion||cancelled_goal||pickup.is_some()||mining.is_some()||building.is_some();
         if let Some(mut j)=building{
             if j.issued()&&host.player(j.player.uuid())==Some(j.player){reply(host,j.player,"Mira: O projeto foi interrompido com uma operação ainda sem confirmação. Confira o mundo e a mochila.");}
             j.clear(host);
@@ -1037,6 +1058,16 @@ impl MiraMod {
             if let Some(r)=self.runtime.lock().unwrap_or_else(|e|e.into_inner()).get_mut(&e){r.travel.clear();r.routine.interrupt();}
             return;
         }
+        if let Some(mut job)={
+            let mut g=self.manus_motion.lock().unwrap_or_else(|e|e.into_inner());
+            if g.as_ref().is_some_and(|j|j.body==e){g.take()}else{None}
+        }{
+            if let Some(line)=job.tick(host,mob,self.clock_ms(),safe&&!settling){
+                self.cloud_feedback(&line);
+                if host.player(job.player.uuid())==Some(job.player){reply(host,job.player,&line);}
+                if safe{let _=mob.stop(host);}
+            }else{*self.manus_motion.lock().unwrap_or_else(|e|e.into_inner())=Some(job);return;}
+        }
         if !should_plan{return;}
         if self.advance_work(host,e,mob,safe,settling){
             if let Some(r)=self.runtime.lock().unwrap_or_else(|e|e.into_inner()).get_mut(&e){r.travel.clear();r.routine.interrupt();}
@@ -1156,6 +1187,7 @@ impl Hooks for MiraMod {
         self.runtime.lock().unwrap_or_else(|e|e.into_inner()).clear();
         self.dialogue_rate.lock().unwrap_or_else(|e|e.into_inner()).clear();
         self.manus.lock().unwrap_or_else(|e|e.into_inner()).reset();
+        self.manus_motion.lock().unwrap_or_else(|e|e.into_inner()).take();
         self.dialogue_pending.lock().unwrap_or_else(|e|e.into_inner()).clear();
         self.context.lock().unwrap_or_else(|e|e.into_inner()).clear();
         self.pack.reset();
