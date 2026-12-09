@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 mod brain;
+mod knowledge;
+mod cognition;
 mod visual;
 mod dialogue;
 mod language;
@@ -77,6 +79,8 @@ struct MiraMod {
     voice_serial:std::sync::atomic::AtomicU64,
     work:Mutex<Option<pickup::Pickup>>,
     mining:Mutex<Option<mining::Job>>,
+    #[cfg(not(mira_legacy_sdk_check))]
+    goal:Mutex<Option<cognition::Run>>,
     building:Mutex<Option<building::Job>>,
     build_mark:Mutex<Option<building::Mark>>,
     pack:pack::Inventory,
@@ -94,6 +98,8 @@ impl Default for MiraMod{
     fn default()->Self{
         Self{runtime:Mutex::new(HashMap::new()),dialogue_rate:Mutex::new(HashMap::new()),
             dialogue_pending:Mutex::new(pending::Queue::new(32)),clock:Instant::now(),context:Mutex::new(language::Store::new()),work:Mutex::new(None),mining:Mutex::new(None),building:Mutex::new(None),build_mark:Mutex::new(None),pack:pack::Inventory::default(),
+            #[cfg(not(mira_legacy_sdk_check))]
+            goal:Mutex::new(None),
             voice_client:voice_client::ClientVoice::default(),
             voice_settings:voice_settings::Settings::default(),
             voice_serial:std::sync::atomic::AtomicU64::new(1)}
@@ -475,17 +481,28 @@ impl MiraMod {
     }
     fn building_active(&self,e:EntityRef)->bool{self.building.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e)}
     fn mining_active(&self,e:EntityRef)->bool{self.mining.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e)}
+    fn goal_active(&self,e:EntityRef)->bool{
+        #[cfg(not(mira_legacy_sdk_check))] {self.goal.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|g|g.body==e)}
+        #[cfg(mira_legacy_sdk_check)] {let _=e;false}
+    }
+    fn goal_issued(&self,e:EntityRef)->bool{
+        #[cfg(not(mira_legacy_sdk_check))] {self.goal.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|g|g.body==e&&g.receipt.is_some())}
+        #[cfg(mira_legacy_sdk_check)] {let _=e;false}
+    }
     fn work_issued(&self,e:EntityRef)->bool{
-        self.work.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e&&j.job.state==work::State::Issued)
+        self.goal_issued(e)||self.work.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e&&j.job.state==work::State::Issued)
             ||self.mining.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e&&j.issued())
             ||self.building.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e&&j.issued())
     }
-    fn has_work(&self,e:EntityRef)->bool{self.pack.pending_for(e)||self.mining_active(e)||self.building_active(e)||self.work.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e)}
+    fn has_work(&self,e:EntityRef)->bool{self.goal_active(e)||self.pack.pending_for(e)||self.mining_active(e)||self.building_active(e)||self.work.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e)}
     fn cancel_work(&self,host:&mut dyn ServerHost,e:EntityRef)->bool{
         let pickup={let mut w=self.work.lock().unwrap_or_else(|e|e.into_inner());if w.as_ref().is_some_and(|j|j.body==e){w.take()}else{None}};
         let mining={let mut w=self.mining.lock().unwrap_or_else(|e|e.into_inner());if w.as_ref().is_some_and(|j|j.body==e){w.take()}else{None}};
         let building={let mut w=self.building.lock().unwrap_or_else(|e|e.into_inner());if w.as_ref().is_some_and(|j|j.body==e){w.take()}else{None}};
-        let cancelled=pickup.is_some()||mining.is_some()||building.is_some();
+        #[cfg(not(mira_legacy_sdk_check))]
+        let cancelled_goal={let mut g=self.goal.lock().unwrap_or_else(|e|e.into_inner());if g.as_ref().is_some_and(|g|g.body==e){g.take();true}else{false}};
+        #[cfg(mira_legacy_sdk_check)] let cancelled_goal=false;
+        let cancelled=cancelled_goal||pickup.is_some()||mining.is_some()||building.is_some();
         if let Some(mut j)=building{
             if j.issued()&&host.player(j.player.uuid())==Some(j.player){reply(host,j.player,"Mira: O projeto foi interrompido com uma operação ainda sem confirmação. Confira o mundo e a mochila.");}
             j.clear(host);
@@ -528,15 +545,78 @@ impl MiraMod {
         let safe=self.ready_for_work(host,j.body);
         if let Some(line)=j.tick(host,&self.pack,mob,now,safe){
             if safe{let _=mob.stop(host);}
+            #[cfg(not(mira_legacy_sdk_check))]
+            {
+                let mut g=self.goal.lock().unwrap_or_else(|e|e.into_inner());
+                if let Some(run)=g.as_mut().filter(|run|run.body==j.body&&run.player==p&&run.mining){
+                    if j.completed(){run.mining=false;}
+                    else{g.take();drop(g);if host.player(p.uuid())==Some(p){reply(host,p,&format!("Mira: Meta interrompida. {line}"));}return;}
+                }
+            }
             if host.player(p.uuid())==Some(p){reply(host,p,&line);}
         }else{
             let mut g=self.mining.lock().unwrap_or_else(|e|e.into_inner());
             if g.is_none(){*g=Some(j);}
         }
     }
+    /// Replan against the real backpack after each verified native operation.
+    /// No user chat strings are synthesized to drive another command.
+    #[cfg(not(mira_legacy_sdk_check))]
+    fn advance_goal(&self,host:&mut dyn ServerHost,level:LevelRef){
+        let mut run={
+            let mut g=self.goal.lock().unwrap_or_else(|e|e.into_inner());
+            if !g.as_ref().is_some_and(|r|r.level==level){return;}g.take().unwrap()
+        };
+        let now=self.clock_ms();let (p,e)=(run.player,run.body);
+        let finish=|host:&mut dyn ServerHost,msg:&str|{if host.player(p.uuid())==Some(p){reply(host,p,msg);}};
+        if let Some(receipt)=&run.receipt{
+            match self.pack.verify_preparation(host,receipt,now){
+                Some(true)=>{run.receipt=None;}
+                None if now<run.deadline=>{*self.goal.lock().unwrap_or_else(|e|e.into_inner())=Some(run);return;}
+                _=>{finish(host,"Mira: Não confirmei a fabricação. Interrompi a meta sem repetir a operação.");return;}
+            }
+        }
+        if run.mining{
+            if self.mining_active(e){*self.goal.lock().unwrap_or_else(|e|e.into_inner())=Some(run);}
+            else{finish(host,"Mira: A etapa de extração desapareceu sem confirmação. Interrompi a meta.");}
+            return;
+        }
+        if now>=run.deadline||run.steps>=48||host.player(p.uuid())!=Some(p)||p.entity().level(host)!=Some(level)
+            ||e.level(host)!=Some(level)||!body::registered_identity(host,e).is_some_and(|id|id.owner==p.uuid()){
+            finish(host,"Mira: Meta interrompida por prazo, limite ou mudança de identidade.");return;
+        }
+        if !self.ready_for_work(host,e){*self.goal.lock().unwrap_or_else(|e|e.into_inner())=Some(run);return;}
+        let Some(stock)=self.pack.goal_stock(host,e)else{finish(host,"Mira: Não consegui confirmar meu inventário; não vou adivinhar.");return;};
+        let station=survey::crafting_station(host,e,level).is_some();
+        let plan=match cognition::plan(run.goal,&stock,station){
+            Ok(plan)=>plan,
+            Err(cognition::Error::Station)=>{finish(host,"Mira: Preciso de uma bancada visível e acessível. Ainda não consigo instalar minha própria estação automaticamente.");return;}
+            Err(_)=>{finish(host,"Mira: Não encontrei um plano executável dentro dos conhecimentos e limites atuais.");return;}
+        };
+        let Some(step)=plan.first().copied()else{
+            finish(host,&format!("Mira: Meta confirmada: tenho {} {} na mochila.",stock.get(run.goal.item).copied().unwrap_or(0),run.goal.label()));return;
+        };
+        run.steps+=1;
+        match step{
+            cognition::Action::Gather(kind,count)=>{
+                let Some(job)=mining::Job::start_goal(host,p,e,kind,count,now)else{finish(host,"Mira: Não consegui autorizar a extração necessária.");return;};
+                let mut m=self.mining.lock().unwrap_or_else(|e|e.into_inner());if m.is_some(){return;}*m=Some(job);run.mining=true;
+                finish(host,&format!("Mira: Para avançar na meta, preciso obter {count} {}.",kind.label()));
+            }
+            cognition::Action::Craft(product,count)=>{
+                match self.pack.prepare_goal_craft(host,p,e,level,product,count,now){
+                    Ok(receipt)=>run.receipt=Some(receipt),
+                    Err(reason)=>{finish(host,&format!("Mira: A etapa de fabricação foi interrompida. {reason}"));return;}
+                }
+            }
+        }
+        *self.goal.lock().unwrap_or_else(|e|e.into_inner())=Some(run);
+    }
     fn request_work(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,r:work::Request)->String{
         match r{
             work::Request::Status=>{
+                #[cfg(not(mira_legacy_sdk_check))]
+                if let Some(g)=self.goal.lock().unwrap_or_else(|e|e.into_inner()).as_ref().filter(|g|g.body==e&&g.player==p){return format!("Mira: Minha meta é obter {} {}; {} etapas iniciadas.",g.goal.count,g.goal.label(),g.steps);}
                 if let Some(status)=self.building.lock().unwrap_or_else(|e|e.into_inner()).as_ref().filter(|j|j.body==e&&j.player==p).map(|j|j.status()){return format!("Mira: {status}");}
                 if let Some(status)=self.mining.lock().unwrap_or_else(|e|e.into_inner()).as_ref().filter(|j|j.body==e&&j.player==p).map(|j|j.status()){return format!("Mira: {status}");}
                 let w=self.work.lock().unwrap_or_else(|e|e.into_inner());
@@ -545,6 +625,26 @@ impl MiraMod {
             work::Request::Cancel=>{
                 if self.work_issued(e)||self.pack.pending_for(e){return "Mira: Uma ação já foi iniciada. Preciso verificar o resultado antes de cancelar.".into();}
                 if self.cancel_work(host,e){"Mira: Cancelei a tarefa.".into()}else{"Mira: Não há tarefa ativa.".into()}
+            },
+            work::Request::Acquire(goal)=>{
+                #[cfg(mira_legacy_sdk_check)] {let _=goal;return "Mira: O planejador cognitivo exige o Preview 8.".into();}
+                #[cfg(not(mira_legacy_sdk_check))]
+                {
+                    if self.has_work(e)||!self.ready_for_work(host,e){return "Mira: Preciso estar disponível e em segurança antes de assumir a meta.".into();}
+                    let Some(level)=e.level(host)else{return "Mira: Mundo indisponível.".into();};
+                    if !mining::authorized(host,p,e,level)||!mining::local_rules(host,level){return "Mira: Meta física indisponível nestas condições.".into();}
+                    let Some(stock)=self.pack.goal_stock(host,e)else{return "Mira: Não consegui ler minha mochila.".into();};
+                    let station=survey::crafting_station(host,e,level).is_some();
+                    let plan=match cognition::plan(goal,&stock,station){
+                        Ok(p)=>p,Err(cognition::Error::Station)=>return "Mira: Preciso de uma bancada acessível para esta meta.".into(),
+                        Err(_)=>return "Mira: Ainda não conheço uma estratégia executável para esta meta.".into(),
+                    };
+                    if plan.is_empty(){return format!("Mira: Já tenho a quantidade solicitada de {} na mochila.",goal.label());}
+                    let mut g=self.goal.lock().unwrap_or_else(|e|e.into_inner());
+                    if g.is_some(){return "Mira: Já tenho uma meta ativa.".into();}
+                    *g=Some(cognition::Run{goal,body:e,player:p,level,deadline:self.clock_ms().saturating_add(240_000),steps:0,mining:false,receipt:None});
+                    format!("Mira: Minha meta é obter {} {}. Tracei {} etapas iniciais; vou revisar o plano conforme meus resultados.",goal.count,goal.label(),plan.len())
+                }
             },
             work::Request::Mine(kind,count)=>{
                 if self.has_work(e)||!self.ready_for_work(host,e){return "Mira: Preciso terminar minha tarefa e confirmar condições seguras.".into();}
@@ -556,7 +656,7 @@ impl MiraMod {
                 *g=Some(j);format!("Mira: Vou tentar minerar {count} {} visíveis. Vou verificar e preparar minhas ferramentas se necessário e guardar os drops reais. Esta habilidade é experimental.",kind.label())
             },
             work::Request::Collect(kind)=>{
-                if self.mining_active(e)||self.building_active(e){return "Mira: Já tenho uma tarefa física ativa.".into();}
+                if self.goal_active(e)||self.mining_active(e)||self.building_active(e){return "Mira: Já tenho uma tarefa física ativa.".into();}
                 if self.pack.pending_for(e){return "Mira: Preciso verificar a última movimentação da mochila.".into();}
                 if !self.ready_for_work(host,e){return "Mira: Ainda não confirmei condições seguras para trabalhar.".into();}
                 if self.work.lock().unwrap_or_else(|e|e.into_inner()).is_some(){return "Mira: Já tenho uma tarefa ativa.".into();}
@@ -730,7 +830,7 @@ impl MiraMod {
         };
         if let (Some(p),Some(line))=(player,alert){self.private_reply(host,p,e,&format!("Mira: {line}"),voice::Tone::Alert);}
         // Active mining has its own per-tick executor; do not overwrite its path.
-        if safe&&(self.mining_active(e)||self.building_active(e)||self.pack.pending_for(e)){
+        if safe&&(self.goal_active(e)||self.mining_active(e)||self.building_active(e)||self.pack.pending_for(e)){
             if settling||self.pack.pending_for(e){let _=mob.stop(host);}
             if let Some(r)=self.runtime.lock().unwrap_or_else(|e|e.into_inner()).get_mut(&e){r.travel.clear();r.routine.interrupt();}
             return;
@@ -852,6 +952,8 @@ impl Hooks for MiraMod {
         self.dialogue_pending.lock().unwrap_or_else(|e|e.into_inner()).clear();
         self.context.lock().unwrap_or_else(|e|e.into_inner()).clear();
         self.pack.reset();
+        #[cfg(not(mira_legacy_sdk_check))]
+        self.goal.lock().unwrap_or_else(|e|e.into_inner()).take();
         self.work.lock().unwrap_or_else(|e|e.into_inner()).take();
         self.mining.lock().unwrap_or_else(|e|e.into_inner()).take();
         self.building.lock().unwrap_or_else(|e|e.into_inner()).take();
@@ -969,7 +1071,9 @@ impl Hooks for MiraMod {
         let entities:Vec<_>=tracked.iter().copied()
             .filter(|e|e.level(host)==Some(event.level)).take(64).collect();
         for e in entities{self.tick_mira(host,event.level,e,tick);}
-        if event.level.in_place(host){self.advance_mining(host,event.level);self.advance_build(host,event.level);}
+        if event.level.in_place(host){self.advance_mining(host,event.level);self.advance_build(host,event.level);
+            #[cfg(not(mira_legacy_sdk_check))] self.advance_goal(host,event.level);
+        }
         let expired_mining={
             let mut g=self.mining.lock().unwrap_or_else(|e|e.into_inner());
             if g.as_ref().is_some_and(|j|j.expired(self.clock_ms())){g.take()}else{None}
