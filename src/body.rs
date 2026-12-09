@@ -62,7 +62,7 @@ fn safe_site(host: &dyn ServerHost, level: LevelRef, p: PlayerRef) -> Option<[f6
 // Integrated owner is authoritative even when the game is opened to LAN.
 // A dedicated server has no singleplayer owner; require explicit server-side UUID.
 // Never infer ownership from operator status, client names, or join order.
-pub fn integrated_owner(host:&dyn Host,p:PlayerRef)->bool{
+pub fn integrated_owner(host:&dyn ServerHost,p:PlayerRef)->bool{
     crate::identity::integrated_owner(p.uuid(),
         host.players().singleplayer_profile().map(|profile|profile.uuid),
         p.is_singleplayer_owner(host))
