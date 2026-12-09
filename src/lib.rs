@@ -83,7 +83,6 @@ struct Runtime {
 struct MiraMod {
     runtime:Mutex<HashMap<EntityRef,Runtime>>,
     dialogue_rate:Mutex<HashMap<u128,Instant>>,
-    dialogue_pending:Mutex<pending::Queue<u128,PendingDialogue>>,
     clock:Instant,
     context:Mutex<language::Store<(PlayerRef,LevelRef,u128)>>,
 
@@ -114,19 +113,10 @@ fn learned_tasks()->[(experience::Key,&'static str);4]{
 fn mine_key(kind:work::MineKind)->experience::Key{
     experience::Key::task(experience::family::MINE,match kind{work::MineKind::Wood=>"wood",work::MineKind::Stone=>"stone",_=>kind.drop_id()})
 }
-struct PendingDialogue{
-    player:PlayerRef,
-    level:LevelRef,
-    intent:dialogue::Intent,
-    ticket:Option<handover::Ticket>,
-    stock_offer:Option<pack::StockOffer>,
-    anchor:Option<building::Anchor>,
-    container:Option<storage::Anchor>,
-}
 impl Default for MiraMod{
     fn default()->Self{
         Self{runtime:Mutex::new(HashMap::new()),dialogue_rate:Mutex::new(HashMap::new()),
-            dialogue_pending:Mutex::new(pending::Queue::new(32)),clock:Instant::now(),context:Mutex::new(language::Store::new()),work:Mutex::new(None),mining:Mutex::new(None),building:Mutex::new(None),build_mark:Mutex::new(None),pack:pack::Inventory::default(),learning:Mutex::new(Learning::default()),
+            clock:Instant::now(),context:Mutex::new(language::Store::new()),work:Mutex::new(None),mining:Mutex::new(None),building:Mutex::new(None),build_mark:Mutex::new(None),pack:pack::Inventory::default(),learning:Mutex::new(Learning::default()),
             goal:Mutex::new(None),
             manus:Mutex::new(manus::Brain::default()),
             cloud_input:Mutex::new(pending::Queue::new(8)),
@@ -592,6 +582,10 @@ impl MiraMod {
         }
     }
     fn cloud_poll(&self,host:&mut dyn ServerHost,level:LevelRef){
+        let delivery=self.manus.lock().unwrap_or_else(|e|e.into_inner()).take_delivery(|scope|scope.1==level);
+        if let Some((p,_,_))=delivery{
+            if host.player(p.uuid())==Some(p){reply(host,p,"[Manus] API confirmou: mensagem entregue à sua conversa.");}
+        }
         let result=self.manus.lock().unwrap_or_else(|e|e.into_inner()).poll(|scope|scope.1==level);
         if let Some((scope,result))=result{
             let (p,_,uuid)=scope;
@@ -601,7 +595,7 @@ impl MiraMod {
             match result{
                 Ok(d)=>{
                     let line=self.cloud_decision(host,p,e,&d);
-                    self.cloud_feedback(&line);
+                    if d.action!="say"{self.cloud_feedback(&line);}
                     if d.action=="say"{self.private_reply(host,p,e,&line,voice::Tone::Normal);}
                     else{
                         reply(host,p,&format!("Corpo: {}",line.trim_start_matches("Mira: ")));
@@ -622,7 +616,7 @@ impl MiraMod {
         }
         let Some(e)=body::registered_nearby(host,p,64.)else{self.manus.lock().unwrap_or_else(|e|e.into_inner()).cancel();return;};
         if e.uuid(host)!=Some(uuid){self.manus.lock().unwrap_or_else(|e|e.into_inner()).cancel();return;}
-        if self.has_work(e)||!self.ready_for_work(host,e){return;}
+        if self.has_work(e){return;}
         let cfg=match manus::Config::load(host.config_dir()){Ok(c)=>c,Err(msg)=>{self.manus.lock().unwrap_or_else(|e|e.into_inner()).cancel();reply(host,p,&format!("Sistema Manus: {msg}"));return;}};
         let context=self.cloud_context(host,p,e);
         if let Err(msg)=self.manus.lock().unwrap_or_else(|e|e.into_inner()).continue_goal(scope,cfg,context){reply(host,p,&format!("Mira: {msg}"));}
@@ -1229,7 +1223,6 @@ impl Hooks for MiraMod {
         self.manus.lock().unwrap_or_else(|e|e.into_inner()).reset();
         self.cloud_input.lock().unwrap_or_else(|e|e.into_inner()).clear();
         self.manus_motion.lock().unwrap_or_else(|e|e.into_inner()).take();
-        self.dialogue_pending.lock().unwrap_or_else(|e|e.into_inner()).clear();
         self.context.lock().unwrap_or_else(|e|e.into_inner()).clear();
         self.pack.reset();
         *self.learning.lock().unwrap_or_else(|e|e.into_inner())=Learning::default();
