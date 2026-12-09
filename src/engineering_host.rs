@@ -3,13 +3,13 @@ use mod_api::*;
 use crate::engineering::{self,Farm};
 
 #[cfg(not(mira_legacy_sdk_check))]
-pub fn advise(host:&mut dyn ServerHost,e:EntityRef,kind:Farm)->String {
+pub fn advise(host:&mut dyn ServerHost,e:EntityRef,kind:Farm,pack:&crate::pack::Inventory)->String {
     use crate::engineering::{Bounds,Survey,Rules,SiteKind};
     use std::ops::ControlFlow;
     let Some(level)=e.level(host).filter(|l|l.in_place(host)) else{
         return "Mira: Não consegui verificar o mundo para planejar a farm.".into();
     };
-    if let Farm::Technical(goal)=kind {return advise_technical(host,e,level,goal);}
+    if let Farm::Technical(goal)=kind {return advise_technical(host,e,level,goal,pack);}
     if level.dimension().id(host)!=Some("minecraft:overworld") {
         return "Mira: Ainda não tenho regras de engenharia verificadas para esta dimensão.".into();
     }
@@ -163,7 +163,7 @@ pub fn advise(host:&mut dyn ServerHost,e:EntityRef,kind:Farm)->String {
     line
 }
 #[cfg(mira_legacy_sdk_check)]
-pub fn advise(_host:&mut dyn ServerHost,_e:EntityRef,_kind:Farm)->String {
+pub fn advise(_host:&mut dyn ServerHost,_e:EntityRef,_kind:Farm,_pack:&crate::pack::Inventory)->String {
     "Mira: Sensores de engenharia indisponíveis no SDK legado.".into()
 }
 
@@ -171,7 +171,7 @@ pub fn advise(_host:&mut dyn ServerHost,_e:EntityRef,_kind:Farm)->String {
 /// or world edits. The ray returns the first intersected block or water cell.
 /// The result is deliberately incomplete and expires after the advice.
 #[cfg(not(mira_legacy_sdk_check))]
-fn advise_technical(host:&mut dyn ServerHost,e:EntityRef,level:LevelRef,goal:engineering::catalog::Goal)->String {
+fn advise_technical(host:&mut dyn ServerHost,e:EntityRef,level:LevelRef,goal:engineering::catalog::Goal,pack:&crate::pack::Inventory)->String {
     use engineering::catalog::{self,Dimension,Environment,Terrain,Goal,Status};
     let Some(origin)=e.position(host).and_then(crate::perception::cell)else{return "Mira: Minha posição não foi confirmada.".into();};
     let Some(eye)=e.eye_position(host)else{return "Mira: Minha visão não foi confirmada.".into();};
@@ -336,6 +336,15 @@ fn advise_technical(host:&mut dyn ServerHost,e:EntityRef,level:LevelRef,goal:eng
             let bill=automatic.bill();
             let count=|p|bill.get(&p).copied().unwrap_or(0);
             out.push_str(&format!(" Para automatizar parte da margem, projetei {} módulos sem sobreposição, com {} canas, {} pistões, {} observadores, {} blocos sólidos e {} pós de redstone. A coleta e a alimentação de materiais ainda não fazem parte desse orçamento.",automatic.modules,count(Part::Cane),count(Part::Piston),count(Part::Observer),count(Part::Solid),count(Part::Dust)));
+            let mut deficits=Vec::new();let mut known=true;
+            for (part,id,label) in [(Part::Cane,"minecraft:sugar_cane","canas"),(Part::Piston,"minecraft:piston","pistões"),(Part::Observer,"minecraft:observer","observadores"),(Part::Dust,"minecraft:redstone","redstone"),(Part::Solid,"minecraft:cobblestone","pedregulhos")]{
+                match pack.farm_stock(host,e,id){
+                    Some(n)=>{let missing=count(part).saturating_sub(n as usize);if missing>0{deficits.push(format!("{missing} {label}"));}},
+                    None=>{known=false;},
+                }
+            }
+            if known{if deficits.is_empty(){out.push_str(" A mochila contém os componentes listados (pedregulho como sólido).");}else{out.push_str(&format!(" Déficit na mochila para esses módulos: {}.",deficits.join(", ")));}}
+            else{out.push_str(" Estoque ainda não confirmado.");}
             if let Some(p)=automatic.blocks.iter().find(|p|p.part==Part::Piston){
                 if let Some([dx,_,dz])=p.facing{let [x,y,z]=p.at;out.push_str(&format!(" Primeiro pistão em ({x}, {y}, {z}) voltado para ({dx}, 0, {dz})."));}
             }
@@ -344,6 +353,7 @@ fn advise_technical(host:&mut dyn ServerHost,e:EntityRef,level:LevelRef,goal:eng
             out.push_str(" Não consegui confirmar espaço livre para um módulo automático; manteria colheita manual ou examinaria outra margem.");
         }
     }
+    if goal==Goal::Cane&&!sites.is_empty(){out.push_str(" Posso tentar plantar uma cana da minha mochila no solo que você indicar perto de mim. Olhe para o topo do solo e diga: @Mira, plante uma cana no bloco que estou olhando.");}
     out.push_str(&memory_note);
     out.push_str(" Não confirmei cavernas ocultas, estruturas completas, mob cap, jogadores reais, materiais, permissões ou rendimento. Não construí nada.");
     out

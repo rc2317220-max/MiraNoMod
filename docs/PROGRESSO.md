@@ -318,3 +318,5 @@ R23: layout paramétrico candidato de cana, casca de mob trap e piso de ferro; 9
 R24: tela nativa Config da Mira para voz ElevenLabs, chave visualmente mascarada, limite e remoção, persistência local atômica. Configuração de voz requer reinício; tentativa posterior à alteração/remoção é bloqueada. Sem teste SDK/in-game.
 
 R25: botão Colar chave API, memória ambiental persistente de farms, geometria XP e volume inicial para spawners. 8/8 testes puros de memória. Integração candidata.
+
+R26: primeiro plantio unitário marcado, componentes de farm transferidos por recibo e orçamento descontado da mochila. Candidato integrado, sem build SDK ou mundo.

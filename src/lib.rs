@@ -229,7 +229,12 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
             return if matches!(intent,D::Survey(_)){survey::observe(host,e,goal)}else{survey::recall(host,e,goal)};
         },
         D::Landmark(request)=>return handle_landmark(host,p,e,request),
-        D::FarmPlan(kind)=>return engineering_host::advise(host,e,kind),
+        D::FarmPlan(kind)=>return engineering_host::advise(host,e,kind,&agent.pack),
+        D::PlantCane=>{
+            if agent.has_work(e)||!agent.ready_for_work(host,e){return "Mira: Preciso estar em segurança e sem outra tarefa física.".into();}
+            let Some(anchor)=anchor else{return "Mira: Olhe para o topo de um bloco de solo junto à água.".into();};
+            return agent.pack.plant_cane(host,p,e,anchor,agent.clock_ms());
+        },
         D::Build(design)=>{
             agent.with_context(host,p,e,|c|c.remember(design));
             return project_summary(agent,host,e,design);
@@ -1016,7 +1021,7 @@ impl Hooks for MiraMod {
             }
             _=>None,
         };
-        let anchor=if matches!(intent,dialogue::Intent::MarkBuild){
+        let anchor=if matches!(intent,dialogue::Intent::MarkBuild|dialogue::Intent::PlantCane){
             let Some(anchor)=nearby_owned(host,p,6.).and_then(|e|building::capture(host,p,e))else{
                 event.replies.push(Text::literal("Mira: Não consegui confirmar o topo do bloco de chão para marcar o projeto."));return Flow::Continue;
             };

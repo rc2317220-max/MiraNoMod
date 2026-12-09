@@ -73,3 +73,5 @@ Voz R24,"Configuração client-only em Mods > Mira > Config",Candidato integrado
 
 Engenharia R25,"Memória ambiental e projeto XP/spawner",Núcleo 8 testes aprovados; integração candidata,"Observações por dimensão e dono; pistas históricas separadas; geometria R19/R23; sem executor ou produção"
 Voz R25,"Entrada segura por área de transferência",Candidato não compilado,"Chave nunca montada em widget; colagem explícita; JSON local não criptografado"
+
+Engenharia R26,"Plantio unitário marcado e estoque técnico",Candidato integrado não compilado,"Transação nativa e confirmação de cana por célula; oferta e entrega de seis itens; automação e redstone pendentes"
