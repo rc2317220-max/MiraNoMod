@@ -1,19 +1,16 @@
 [package]
 name = "mod-mira"
-version = "0.1.0-alpha.7"
+version = "0.1.0-alpha.20"
 edition = "2024"
 
 [lib]
 crate-type = ["cdylib"]
 
 [dependencies]
-ureq = { version = "=3.1.4", features = ["json"], optional = true }
-serde_json = { version = "1", optional = true }
 sunrise-mod-api = { path = ".sunrise/sdk/api/crates/sunrise-mod-api" }
-
-[features]
-default = ["voice-elevenlabs"]
-voice-elevenlabs = ["dep:ureq", "dep:serde_json"]
+# Versions already present in the exact Preview 8 engine Cargo.lock.
+ureq = { version = "=2.12.1", default-features = false, features = ["tls"] }
+serde_json = { version = "=1.0.151" }
 
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(mira_host_voice)'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(mira_host_voice)', 'cfg(mira_legacy_sdk_check)'] }

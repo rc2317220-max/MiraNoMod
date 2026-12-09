@@ -13,7 +13,7 @@ pub enum Refusal {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Intent {
-    Summon, Attention, Greeting, Follow, Stay, Autonomous, Status, ReceiveTool, ReturnTool, Transfer(crate::materials::Transfer), Pack(crate::materials::PackRequest), DynamicCraft(crate::craft_request::Request), Storage(crate::storage_contract::Request), Survey(crate::materials::Search), Recall(crate::materials::Search), Landmark(crate::landmarks::Request), Work(crate::work::Request), Build(crate::construction::Design), FarmPlan(crate::engineering::Farm), MarkBuild, ExecuteBuild, ExecuteBuildWithGather, Language(crate::language::Request), Refuse(Refusal), Experience, Suggest(&'static str), Clarify,
+    Summon, Attention, Greeting, Follow, Stay, Autonomous, Status, ReceiveTool, ReturnTool, Transfer(crate::materials::Transfer), Pack(crate::materials::PackRequest), DynamicCraft(crate::craft_request::Request), Storage(crate::storage_contract::Request), Survey(crate::materials::Search), Recall(crate::materials::Search), Landmark(crate::landmarks::Request), Work(crate::work::Request), Build(crate::construction::Design), FarmPlan(crate::engineering::Farm), PlantCane, MarkBuild, ExecuteBuild, ExecuteBuildWithGather, Language(crate::language::Request), Refuse(Refusal), Experience, Suggest(&'static str), Clarify,
 }
 
 fn identifier(c: char) -> bool {
@@ -82,6 +82,7 @@ pub fn parse(raw: &str) -> Option<Intent> {
         "pegue minha ferramenta" | "pega minha ferramenta" |
         "pegue a ferramenta da minha mão" | "receba a ferramenta da minha mão" => Intent::ReceiveTool,
         "devolva minha ferramenta" | "devolve minha ferramenta" => Intent::ReturnTool,
+        "plante uma cana no bloco que estou olhando" | "plante cana no bloco que estou olhando" => Intent::PlantCane,
         "marque o local do projeto" | "marque a construção onde estou olhando" => Intent::MarkBuild,
         "execute o projeto marcado" | "construa o projeto marcado" => Intent::ExecuteBuild,
         "execute o projeto marcado e extraia os materiais que faltarem" | "construa o projeto marcado e extraia os materiais que faltarem" => Intent::ExecuteBuildWithGather,
@@ -143,12 +144,24 @@ fn parse_refusal(s: &str) -> Option<Refusal> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn cane_plant_requires_address_and_exact_scope(){
+        assert_eq!(parse("@Mira, plante uma cana no bloco que estou olhando"),Some(Intent::PlantCane));
+        assert_eq!(parse("plante uma cana no bloco que estou olhando"),None);
+        assert_ne!(parse("@Mira, não plante uma cana no bloco que estou olhando"),Some(Intent::PlantCane));
+    }
     #[test] fn farm_plan_is_read_only_and_addressed(){
         use crate::engineering::Farm;
         assert_eq!(parse("@Mira, planeje uma farm de mobs"),Some(Intent::FarmPlan(Farm::Hostile)));
         assert_eq!(parse("@Mira, planeje uma farm de pólvora"),Some(Intent::FarmPlan(Farm::Gunpowder)));
         assert_eq!(parse("@Mira, projete uma farm de ferro"),Some(Intent::FarmPlan(Farm::Iron)));
         assert_eq!(parse("@Mira, planeje uma farm de trigo"),Some(Intent::FarmPlan(Farm::Crop(crate::engineering::Crop::Wheat))));
+        assert_eq!(parse("@Mira, preciso de uma farm de XP"),Some(Intent::FarmPlan(Farm::Technical(crate::engineering::catalog::Goal::Xp))));
+        assert_eq!(parse("@Mira, precisamos de uma farm de ferro"),Some(Intent::FarmPlan(Farm::Iron)));
+        assert_eq!(parse("@Mira, quero uma farm de cana"),Some(Intent::FarmPlan(Farm::Technical(crate::engineering::catalog::Goal::Cane))));
+        assert_eq!(parse("@Mira, planeje uma farm de XP"),Some(Intent::FarmPlan(Farm::Technical(crate::engineering::catalog::Goal::Xp))));
+        assert_eq!(parse("@Mira, planeje uma farm de cana"),Some(Intent::FarmPlan(Farm::Technical(crate::engineering::catalog::Goal::Cane))));
+        assert_eq!(parse("@Mira, planeje uma farm de xp e pólvora"),Some(Intent::FarmPlan(Farm::Technical(crate::engineering::catalog::Goal::GunpowderXp))));
+        assert_eq!(parse("@Mira, planeje uma farm de xp e roube um baú"),Some(Intent::Clarify));
         assert_eq!(parse("planeje uma farm de ferro"),None);
         assert_eq!(parse("@mira, planeje uma farm de ferro"),None);
         assert_eq!(parse("@Mira, não planeje uma farm de ferro"),Some(Intent::Clarify));

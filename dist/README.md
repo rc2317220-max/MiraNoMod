@@ -1,2 +1,2 @@
-# Mira — pacote fonte do main
-Revisão de código: 0375524766febb1cbdf8f6136e0300d90c4535d3. Pacote: Mira-Preview8-main-0375524-source.smod, 2043024 bytes, 99 arquivos. Git blob SHA-1: 7de93c99a2bed54bffb763648c18630b2fc72e2a. Cada entrada foi recuperada ou reaproveitada somente após verificar seu Git blob e tamanho contra a árvore da revisão. Inclui src, assets, data, knowledge (strategy.tsv usado por include_str), manifesto, Cargo.toml e icon.png. ZIP STORED. Não contém biblioteca ARM64, SDK, credenciais ou Cargo.lock (ausente no main). É um SMOD fonte para compilação pelo Starling; não foi compilado nem executado nesta sessão. Não incorpora a branch divergente voice-elevenlabs-package/Alpha.19. Catálogos externos permanecem necessários para o caminho de crafting que os usa.
+# Mira — distribuição unificada
+Alpha.20 consolida main e Alpha.19. Pacote fonte a ser gerado a partir da revisão integrada; não confundir com binário compilado.

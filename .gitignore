@@ -12,3 +12,5 @@
 /api-key.txt
 **/api-key.txt
 **/elevenlabs/*.txt
+
+**/elevenlabs.json

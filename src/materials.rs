@@ -21,8 +21,20 @@ impl Transfer {
         }
     }
 }
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum FarmItem{Cane,Piston,Observer,Redstone,Hopper,Chest,Dirt}
+impl FarmItem{
+    pub fn id(self)->&'static str{match self{Self::Cane=>"minecraft:sugar_cane",Self::Piston=>"minecraft:piston",Self::Observer=>"minecraft:observer",Self::Redstone=>"minecraft:redstone",Self::Hopper=>"minecraft:hopper",Self::Chest=>"minecraft:chest",Self::Dirt=>"minecraft:dirt"}}
+    pub fn label(self)->&'static str{match self{Self::Cane=>"canas-de-açúcar",Self::Piston=>"pistões",Self::Observer=>"observadores",Self::Redstone=>"pós de redstone",Self::Hopper=>"funis",Self::Chest=>"baús",Self::Dirt=>"blocos de terra"}}
+    pub fn parse(s:&str)->Option<Self>{Some(match s{
+        "cana"|"canas"|"cana-de-açúcar"|"canas-de-açúcar"|"cana de açúcar"=>Self::Cane,
+        "pistão"|"pistao"|"pistões"|"pistoes"=>Self::Piston,"observador"|"observadores"=>Self::Observer,
+        "redstone"|"pó de redstone"|"pós de redstone"=>Self::Redstone,
+        "funil"|"funis"=>Self::Hopper,"baú"|"bau"|"baús"|"baus"=>Self::Chest,"terra"|"terras"|"bloco de terra"|"blocos de terra"=>Self::Dirt,_=>return None,
+    })}
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PackRequest { Status, ResumeMeals, IronRepair, Store, Take(Material,u32), Deliver(Material,u32), ReceiveLogs(u32), ReceiveMaterial(Material,u32), ReceiveFood(crate::storage_contract::Kind,u32), ReceiveIron(u32), CraftPlanks(u32), CraftOther(CraftProduct,u32), DeliverCrafted(CraftProduct,u32), Equip(CraftProduct), StowTool, PrepareMining, PrepareKit }
+pub enum PackRequest { Status, ResumeMeals, IronRepair, Store, Take(Material,u32), Deliver(Material,u32), ReceiveLogs(u32), ReceiveMaterial(Material,u32), ReceiveFood(crate::storage_contract::Kind,u32), ReceiveIron(u32), ReceiveFarm(FarmItem,u32), DeliverFarm(FarmItem,u32), ReceiveKnown(crate::knowledge::Resource,u32), DeliverKnown(crate::knowledge::Resource,u32), CraftPlanks(u32), CraftOther(CraftProduct,u32), DeliverCrafted(CraftProduct,u32), Equip(CraftProduct), StowTool, PrepareMining, PrepareKit }
 
 impl PackRequest {
     /// Explicit offers bind to the selected real source stack at chat receipt.
@@ -32,6 +44,8 @@ impl PackRequest {
             Self::ReceiveMaterial(kind,n)=>Some((kind_id(kind),n)),
             Self::ReceiveFood(kind,n) if matches!(kind,crate::storage_contract::Kind::Bread|crate::storage_contract::Kind::CookedBeef)=>Some((kind.id(),n)),
             Self::ReceiveIron(n)=>Some(("minecraft:iron_ingot",n)),
+            Self::ReceiveFarm(item,n)=>Some((item.id(),n)),
+            Self::ReceiveKnown(item,n)=>Some((item.drop_id(),n)),
             _=>None
         }
     }
@@ -69,7 +83,7 @@ impl CraftProduct {
     pub fn input_count(self,n:u32)->Option<u32>{
         self.ingredients(n).map(|(primary,_)|primary)
     }
-    fn from_name(s:&str)->Option<Self>{match s{
+    pub(crate) fn from_name(s:&str)->Option<Self>{match s{
         "graveto"|"gravetos"=>Some(Self::Sticks),
         "bancada de trabalho"|"bancadas de trabalho"|"mesa de trabalho"|"mesas de trabalho"=>Some(Self::Table),
         "picareta de madeira"|"picaretas de madeira"=>Some(Self::WoodPick),
@@ -99,6 +113,7 @@ pub fn parse_pack(s:&str)->Option<PackRequest>{
     }
     if let Some(rest)=s.strip_prefix("receba ").and_then(|s|s.strip_suffix(" da minha mão na mochila")){
         for (i,_) in rest.match_indices(' '){
+            if let Some(item)=FarmItem::parse(&rest[i+1..]){let n=crate::language::number(&rest[..i])?;return (1..=64).contains(&n).then_some(PackRequest::ReceiveFarm(item,n));}
             if matches!(&rest[i+1..],"barra de ferro"|"barras de ferro"){
                 let n=crate::language::number(&rest[..i])?;
                 return (1..=64).contains(&n).then_some(PackRequest::ReceiveIron(n));
@@ -116,6 +131,7 @@ pub fn parse_pack(s:&str)->Option<PackRequest>{
             let n=crate::language::number(&rest[..i])?;
             return (1..=64).contains(&n).then_some(PackRequest::ReceiveMaterial(kind,n));
         }
+        for (i,_) in rest.match_indices(' '){if let Some(item)=crate::knowledge::by_name(&rest[i+1..]){let n=crate::language::number(&rest[..i])?;return (1..=64).contains(&n).then_some(PackRequest::ReceiveKnown(item,n));}}
     }
     if let Some(n)=s.strip_prefix("receba ").and_then(|s|s.strip_suffix(" troncos de carvalho da minha mão").or_else(||s.strip_suffix(" tronco de carvalho da minha mão"))).and_then(crate::language::number){
         return (1..=64).contains(&n).then_some(PackRequest::ReceiveLogs(n));
@@ -137,6 +153,7 @@ pub fn parse_pack(s:&str)->Option<PackRequest>{
     let s=s.strip_suffix(" da mochila")?;
     for (idx,_) in s.match_indices(' '){
         if deliver {
+            if let Some(item)=FarmItem::parse(&s[idx+1..]){let n=crate::language::number(&s[..idx])?;return (1..=64).contains(&n).then_some(PackRequest::DeliverFarm(item,n));}
             if let Some(product)=CraftProduct::from_name(&s[idx+1..]){
                 let n=crate::language::number(&s[..idx])?;
                 return (1..=64).contains(&n).then_some(PackRequest::DeliverCrafted(product,n));
@@ -149,6 +166,9 @@ pub fn parse_pack(s:&str)->Option<PackRequest>{
         };
         let n=crate::language::number(&s[..idx])?;
         return (1..=64).contains(&n).then_some(if deliver{PackRequest::Deliver(kind,n)}else{PackRequest::Take(kind,n)});
+    }
+    if deliver{
+        for (i,_) in s.match_indices(' '){if let Some(item)=crate::knowledge::by_name(&s[i+1..]){let n=crate::language::number(&s[..i])?;return (1..=64).contains(&n).then_some(PackRequest::DeliverKnown(item,n));}}
     }
     None
 }
@@ -197,6 +217,14 @@ pub fn pickup_counts(source:u32,destination:u32,compatible:bool)->Option<(u32,u3
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]fn farm_stock_requires_explicit_offer(){
+        assert_eq!(parse_pack("receba 5 canas da minha mão na mochila").and_then(PackRequest::receive_spec),Some(("minecraft:sugar_cane",5)));
+        assert_eq!(parse_pack("me entregue 2 observadores da mochila"),Some(PackRequest::DeliverFarm(FarmItem::Observer,2)));
+        assert_eq!(parse_pack("receba 4 pistões do baú na mochila"),None);
+        assert_eq!(parse_pack("me entregue 5 blocos de terra da mochila"),Some(PackRequest::DeliverFarm(FarmItem::Dirt,5)));
+        let sand=crate::knowledge::by_name("areia").unwrap();assert_eq!(parse_pack("me entregue 5 blocos de areia da mochila"),Some(PackRequest::DeliverKnown(sand,5)));
+        assert_eq!(parse_pack("receba 3 blocos de areia da minha mão na mochila").and_then(PackRequest::receive_spec),Some(("minecraft:sand",3)));
+    }
     #[test]fn explicit_give(){assert_eq!(parse("pegue 15 tábuas de carvalho da minha mão"),Some(Transfer::Material{give:true,kind:Material::Oak,count:15}));}
     #[test]fn exact_return(){assert_eq!(parse("devolva quinze pedregulhos"),Some(Transfer::Material{give:false,kind:Material::Cobble,count:15}));}
     #[test]fn no_implicit_permission(){for x in ["pegue 15 pedregulhos","pegue 15 pedregulhos do baú","não pegue 15 pedregulhos da minha mão"]{assert_eq!(parse(x),None);}}

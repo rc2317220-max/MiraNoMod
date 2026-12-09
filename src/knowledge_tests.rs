@@ -1,2 +1,2 @@
 #[path="resources.rs"] mod resources;
-#[path="knowledge.rs"] mod knowledge;
+#[path="reference_knowledge.rs"] mod knowledge;

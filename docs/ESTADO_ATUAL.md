@@ -23,3 +23,6 @@ Evidência: `cargo check` (com e sem features) contra a fonte exata da engine pi
 - **Autonomia**: `routine.rs` aprende por setor da bússola quais direções são alcançáveis e passa a preferir as que funcionam depois que as rejeições temporárias expiram.
 - **Voz**: o ElevenLabs passou a ajustar a entrega pelo tom, enviar `previous_text` para dar continuidade, usar uma seed estável por texto e aceitar o `model-id.txt` opcional (lista permitida).
 Próximos passos: validar em jogo; ligar `experience` à escolha de alvos de mineração e de estratégias; ampliar a defesa (hoje só fuga ranqueada).
+
+## Alpha.20 — consolidação de main e Alpha.19
+Integração por merge de três vias; preservadas correções do main, linguagem tolerante, diário de experiência, exploração adaptativa, aquisição genérica/receitas ativas, recursos/farms, configuração nativa e streaming ElevenLabs. Catálogo de referência V1/V2 agora em reference_knowledge.rs, catálogo de aquisição em knowledge.rs. Voz usa configuração JSON Alpha.19 (model_id opcional), 750 ms de prebuffer e contagem de underrun. Nenhum teste do merge foi executado; compilação ARM64 e integração em jogo pendentes. Os 508 testes anteriores não certificam esta revisão. Sem CI ou branches novas.

@@ -1,5 +1,8 @@
 version: 2.1
 parameters:
+  check_preview8:
+    type: boolean
+    default: false
   run_core_tests:
     type: boolean
     default: false
@@ -32,6 +35,42 @@ jobs:
           command: bash scripts/test-core.sh circle-evidence
       - store_artifacts:
           path: circle-evidence
+  preview8-check:
+    machine:
+      image: ubuntu-2404:current
+    resource_class: large
+    environment:
+      CARGO_BUILD_JOBS: "2"
+    steps:
+      - checkout
+      - run:
+          name: Install pinned toolchain and native host build dependencies
+          command: |
+            set -euo pipefail
+            source config/versions.env
+            sudo apt-get update
+            sudo apt-get install -y build-essential pkg-config clang lld cmake ninja-build libclang-dev libssl-dev libudev-dev libasound2-dev libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev libvulkan-dev python3
+            if ! command -v rustup >/dev/null; then
+              curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            fi
+            export PATH="$HOME/.cargo/bin:$PATH"
+            rustup toolchain install "$RUST_VERSION" --profile minimal
+            rustup default "$RUST_VERSION"
+            echo 'export PATH="$HOME/.cargo/bin:$PATH"' >> "$BASH_ENV"
+      - run:
+          name: Check exact Preview 8 API and actual mod sources
+          no_output_timeout: 30m
+          command: bash scripts/check-preview8.sh circle-evidence
+      - run:
+          name: Verify shipped source SMOD byte-for-byte
+          when: always
+          command: |
+            mkdir -p circle-evidence
+            set -o pipefail
+            python3 scripts/verify-source-package.py | tee circle-evidence/package-verification.log
+      - store_artifacts:
+          path: circle-evidence
+          destination: preview8-check
   r08-import:
     docker:
       - image: cimg/python:3.12
@@ -77,6 +116,10 @@ jobs:
       - store_artifacts:
           path: circle-evidence
 workflows:
+  manual-preview8-check:
+    when: << pipeline.parameters.check_preview8 >>
+    jobs:
+      - preview8-check
   manual-core-tests:
     when: << pipeline.parameters.run_core_tests >>
     jobs:

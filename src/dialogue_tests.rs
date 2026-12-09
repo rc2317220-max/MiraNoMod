@@ -3,6 +3,8 @@
 #[path="storage_contract.rs"] mod storage_contract;
 #[path="materials.rs"] mod materials;
 #[path="handover_contract.rs"] mod handover_contract;
+#[path="knowledge.rs"] mod knowledge;
+#[path="cognition.rs"] mod cognition;
 #[path="work.rs"] mod work;
 #[path="language.rs"] mod language;
 

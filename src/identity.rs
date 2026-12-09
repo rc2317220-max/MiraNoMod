@@ -19,6 +19,16 @@ impl Identity {
         self.owner != 0 && self.body != 0 && self.owner == owner && self.body == body
     }
 }
+/// Identity of the integrated host from the engine's launch profile is
+/// authoritative even when the runtime name-based predicate is false.
+pub fn integrated_owner(player:u128, profile:Option<u128>, native:bool)->bool {
+    player!=0 && (native || profile==Some(player))
+}
+/// A positive alternative engine read can recover an unavailable living
+/// adapter; an explicit dead result is never overridden.
+pub fn alive(primary:Option<bool>, secondary:Option<bool>)->bool {
+    primary!=Some(false)&&secondary!=Some(false)&&(primary==Some(true)||secondary==Some(true))
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WakeGate { Allowed, Unauthorized, WrongLevel, Unavailable, Legacy, Recorded }
 /// Absence of a resident entity is never an input to this decision.
@@ -46,6 +56,13 @@ mod tests {
     #[test] fn unreadable_fails_closed() { assert_eq!(gate(true,true,false,Err(())),WakeGate::Unavailable); }
     #[test] fn legacy_not_replaced() { assert_eq!(gate(true,true,true,Ok(None)),WakeGate::Legacy); }
     #[test] fn existing_record_never_replaced() { assert_eq!(gate(true,true,false,Ok(Some(record()))),WakeGate::Recorded); }
+    #[test] fn profile_uuid_rescues_false_native_owner() { assert!(integrated_owner(5,Some(5),false)); }
+    #[test] fn guest_not_host() { assert!(!integrated_owner(7,Some(5),false)); }
+    #[test] fn dedicated_not_implicitly_owned() { assert!(!integrated_owner(5,None,false)); }
+    #[test] fn official_native_owner_still_recognized() { assert!(integrated_owner(5,None,true)); }
+    #[test] fn zero_never_authorized() { assert!(!integrated_owner(0,Some(0),true)); }
+    #[test] fn unavailable_living_adapter_can_use_entity() { assert!(alive(None,Some(true))); }
+    #[test] fn dead_or_unknown_not_authorized() { for (a,b) in [(Some(false),Some(true)),(Some(true),Some(false)),(None,None),(Some(false),None)] { assert!(!alive(a,b)); } }
     #[test] fn unauthorized_refused() { assert_eq!(gate(false,true,false,Ok(None)),WakeGate::Unauthorized); }
     #[test] fn wrong_dimension_refused() { assert_eq!(gate(true,false,false,Ok(None)),WakeGate::WrongLevel); }
 }

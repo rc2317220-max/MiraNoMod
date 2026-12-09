@@ -1,127 +1,133 @@
-//! Read-only projections from local game knowledge. No native action authority.
-use crate::resources::{self,Recipe,Stock,Error};
-use std::collections::{BTreeMap,BTreeSet};
-const HEADER:&str="MIRA-REFERENCE-RECIPES-V1";
-const HEADER_V2:&str="MIRA-REFERENCE-RECIPES-V2";
-/// Geometry is descriptive, not a native grid or proof of a live recipe.
-#[derive(Clone,Copy,Debug,Eq,PartialEq)]
-pub enum Geometry{Unknown,Shaped{width:u8,height:u8},Shapeless}
-const MAX_BYTES:usize=2*1024*1024;
-#[derive(Debug)]
-pub struct Catalogue{items:BTreeMap<String,u32>,ids:Vec<String>,recipes:Vec<Recipe>,geometry:Vec<Geometry>}
-fn valid_id(id:&str)->bool{
-    let Some((ns,path))=id.split_once(':')else{return false;};
-    let base=|b:u8|b.is_ascii_lowercase()||b.is_ascii_digit()||matches!(b,b'_'|b'.'|b'-');
-    id.len()<=160&&!ns.is_empty()&&ns.bytes().all(base)&&!path.is_empty()
-        &&path.bytes().all(|b|base(b)||b==b'/')&&path.split('/').all(|p|!matches!(p,""|"."|".."))
-}
-fn intern(items:&mut BTreeMap<String,u32>,id:&str)->Result<u32,Error>{
-    if !valid_id(id){return Err(Error::Invalid);}
-    if let Some(n)=items.get(id){return Ok(*n);}
-    if items.len()>=8192{return Err(Error::Budget);}
-    let n=items.len() as u32+1;
-    items.insert(id.to_owned(),n);Ok(n)
-}
-impl Catalogue{
-    pub fn parse(input:&str)->Result<Self,Error>{
-        if input.len()>MAX_BYTES{return Err(Error::Budget);}
-        let mut lines=input.lines();
-        let v2=match lines.next(){Some(HEADER)=>false,Some(HEADER_V2)=>true,_=>return Err(Error::Invalid)};
-        let mut items=BTreeMap::new();let mut ids=Vec::new();let mut recipes=Vec::new();let mut geometry=Vec::new();let mut seen=BTreeSet::new();
-        for line in lines{
-            if recipes.len()>=2048{return Err(Error::Budget);}
-            let fields:Vec<_>=line.split('\t').collect();
-            if fields.len()!=(if v2{8}else{5}){return Err(Error::Invalid);}
-            if !valid_id(fields[0])||!seen.insert(fields[0]){return Err(Error::Invalid);}
-            if fields[1]=="minecraft:air"{return Err(Error::Invalid);}
-            let output=intern(&mut items,fields[1])?;
-            let count=fields[2].parse::<u32>().ok().filter(|n|(1..=64).contains(n)).ok_or(Error::Invalid)?;
-            let (station,shape,ingredients)=if v2{
-                let w=fields[4].parse::<u8>().map_err(|_|Error::Invalid)?;
-                let h=fields[5].parse::<u8>().map_err(|_|Error::Invalid)?;
-                let shape=match fields[3]{
-                    "shaped" if (1..=3).contains(&w)&&(1..=3).contains(&h)=>Geometry::Shaped{width:w,height:h},
-                    "shapeless" if w==0&&h==0=>Geometry::Shapeless,
-                    _=>return Err(Error::Invalid),
-                };
-                let station=match fields[6]{"inventory_or_table"=>0,"crafting_table_required_or_supported"=>1,_=>return Err(Error::Invalid)};
-                (station,shape,fields[7])
-            }else{
-                let station=match fields[3]{"hand"=>0,"table"=>1,_=>return Err(Error::Invalid)};
-                (station,Geometry::Unknown,fields[4])
-            };
-            let mut inputs=Stock::new();let mut slots=0u32;
-            for entry in ingredients.split(','){
-                let (id,n)=entry.split_once('=').ok_or(Error::Invalid)?;
-                let n=n.parse::<u32>().ok().filter(|n|(1..=9).contains(n)).ok_or(Error::Invalid)?;
-                slots=slots.checked_add(n).ok_or(Error::Overflow)?;
-                if slots>9||id=="minecraft:air"||inputs.insert(intern(&mut items,id)?,n).is_some(){return Err(Error::Invalid);}
-            }
-            if inputs.is_empty()||station==0&&slots>4{return Err(Error::Invalid);}
-            match shape{
-                Geometry::Shaped{width,height}=>{
-                    if slots>u32::from(width)*u32::from(height)||station!=(width>2||height>2) as u32{return Err(Error::Invalid);}
-                },
-                Geometry::Shapeless=>if station!=(slots>4) as u32{return Err(Error::Invalid);},
-                Geometry::Unknown=>{},
-            }
-            geometry.push(shape);
-            ids.push(fields[0].to_owned());
-            recipes.push(Recipe{id:ids.len() as u32,output,count,inputs,station,cost:1});
-        }
-        Ok(Self{items,ids,recipes,geometry})
+//! Declarative acquisition knowledge. Facts are hypotheses until the live
+//! registry, block visibility, tool and native drop receipt confirm them.
+use std::sync::OnceLock;
+#[derive(Clone,Copy,Debug,PartialEq,Eq,PartialOrd,Ord,Hash)]
+pub struct Resource(pub(crate) &'static str);
+#[derive(Clone,Copy,Debug)]
+pub struct Rule{pub item:Resource,pub label:&'static str,pub aliases:&'static str,pub sources:&'static str,pub tool:&'static str,pub hand:bool,pub surface:bool}
+const DATA:&str=include_str!("../data/mira/knowledge/resources.tsv");
+fn valid_id(s:&str)->bool{s.strip_prefix("minecraft:").is_some_and(|n|!n.is_empty()&&n.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'_'))}
+fn parse(data:&'static str)->Option<Vec<Rule>>{
+    let mut rows=Vec::new();
+    let mut ids=std::collections::BTreeSet::new();
+    let mut aliases=std::collections::BTreeSet::new();
+    for line in data.lines().filter(|l|!l.is_empty()&&!l.starts_with('#')){
+        let mut f=line.split('|');
+        let (id,label,names,sources,tool,hand,surface)=(f.next()?,f.next()?,f.next()?,f.next()?,f.next()?,f.next()?,f.next()?);
+        if f.next().is_some()||!valid_id(id)||!ids.insert(id)||label.is_empty()||names.split(';').any(|n|n.is_empty()||!aliases.insert(n))
+            ||!sources.split(';').all(valid_id)||!matches!(tool,"axe"|"pickaxe"|"shovel")||!matches!(hand,"0"|"1")||!matches!(surface,"0"|"1"){return None;}
+        rows.push(Rule{item:Resource(id),label,aliases:names,sources,tool,hand:hand=="1",surface:surface=="1"});
+        if rows.len()>256{return None;}
     }
-    pub fn recipe_count(&self)->usize{self.recipes.len()}
-    pub fn geometry(&self,id:&str)->Option<Geometry>{self.ids.iter().position(|s|s==id).and_then(|i|self.geometry.get(i).copied())}
-    /// Advisory stock-goal plan only. Local data cannot establish live recipes,
-    /// permissions, components, remaining containers or execution feasibility.
-    pub fn project(&self,stock:&[(&str,u32)],target:&str,qty:u32,table:bool)->Result<Vec<(String,u32)>,Error>{
-        if qty==0||qty>4096||stock.len()>2048{return Err(Error::Invalid);}
-        let mut known=Stock::new();
-        for &(id,n) in stock{
-            if let Some(&key)=self.items.get(id){
-                let total=known.entry(key).or_insert(0u32);*total=total.checked_add(n).ok_or(Error::Overflow)?;
-            }
-        }
-        let key=*self.items.get(target).ok_or(Error::Missing)?;
-        let stations=if table{BTreeSet::from([0,1])}else{BTreeSet::from([0])};
-        let p=resources::plan(&known,&Stock::from([(key,qty)]),&self.recipes,&stations,4096)?;
-        p.steps.into_iter().map(|s|Ok((self.ids.get(s.recipe as usize-1).ok_or(Error::Invalid)?.clone(),s.batches))).collect()
+    (!rows.is_empty()).then_some(rows)
+}
+pub fn rules()->&'static [Rule]{
+    static DB:OnceLock<Vec<Rule>>=OnceLock::new();
+    DB.get_or_init(||parse(DATA).unwrap_or_default()).as_slice()
+}
+pub fn by_id(id:&str)->Option<Resource>{rules().iter().find(|r|r.item.0==id).map(|r|r.item)}
+pub fn by_name(name:&str)->Option<Resource>{rules().iter().find(|r|r.item.0==name||r.aliases.split(';').any(|a|a==name)).map(|r|r.item)}
+impl Resource{
+    #[allow(non_upper_case_globals)] pub const Wood:Self=Self("minecraft:oak_log");
+    #[allow(non_upper_case_globals)] pub const Stone:Self=Self("minecraft:cobblestone");
+    #[allow(non_upper_case_globals)] pub const Dirt:Self=Self("minecraft:dirt");
+    fn rule(self)->Option<&'static Rule>{rules().iter().find(|r|r.item==self)}
+    pub fn label(self)->&'static str{self.rule().map_or(self.0,|r|r.label)}
+    pub fn drop_id(self)->&'static str{self.0}
+    pub fn matches(self,id:&str)->bool{self.rule().is_some_and(|r|r.sources.split(';').any(|s|s==id))}
+    pub fn supply_source(self,id:&str)->bool{self==Self::Stone&&id=="minecraft:stone"||self!=Self::Stone&&self.matches(id)}
+    pub fn surface(self)->bool{self.rule().is_some_and(|r|r.surface)}
+    pub fn minimum_y(self,feet:i32)->i32{if self.surface(){feet.saturating_sub(1)}else{feet}}
+    pub fn tool(self,id:Option<&str>)->bool{
+        self.rule().is_some_and(|r|match id{
+            None=>r.hand,
+            Some(id)=>crate::handover_contract::tool(id)&&id.rsplit_once('_').is_some_and(|(_,suffix)|suffix==r.tool),
+        })
     }
 }
-#[cfg(test)]
-mod tests{
+#[cfg(test)]mod tests{
     use super::*;
-    const SAMPLE:&str="MIRA-REFERENCE-RECIPES-V1\nexample:planks\texample:planks\t4\thand\texample:log=1\nexample:tool\texample:tool\t1\ttable\texample:planks=3\n";
-    #[test]fn unseen_namespace_and_dependency(){
-        let c=Catalogue::parse(SAMPLE).unwrap();
-        assert_eq!(c.recipe_count(),2);
-        assert_eq!(c.project(&[("example:log",1)],"example:tool",1,true).unwrap(),vec![("example:planks".into(),1),("example:tool".into(),1)]);
+    #[test]fn all_rules_validate(){assert_eq!(rules().len(),19);for r in rules(){assert_eq!(by_id(r.item.drop_id()),Some(r.item));assert!(r.sources.split(';').all(|id|r.item.matches(id)));}}
+    #[test]fn knowledge_not_action(){assert!(by_name("diamantes").is_none());assert!(by_name("areia").unwrap().surface());assert!(!Resource::Stone.tool(None));}
+    #[test]fn invalid_data_is_rejected(){assert!(parse("minecraft:dirt|terra|terra|minecraft:dirt|shovel|2|1").is_none());}
+}
+
+ 
+/// Bounded experiential knowledge; stores only confirmed extraction outcomes.
+/// Learned cost never grants permission or substitutes for actual drops.
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+struct Sample{attempts:u32,units:u32,millis:u64}
+const EXPERIENCE_CAP:usize=512;
+const EXPERIENCE_BYTES:u64=131_072;
+pub struct Experience{
+    path:std::path::PathBuf,owner:u128,dimension:String,
+    rows:std::collections::BTreeMap<(String,String,String),Sample>,dirty:bool,
+}
+fn valid_dimension(s:&str)->bool{s.len()<=96&&s.split_once(':').is_some_and(|(a,b)|!a.is_empty()&&!b.is_empty()&&!b.contains(':'))&&s.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||matches!(b,b':'|b'_'|b'-'|b'.'|b'/'))}
+impl Experience{
+    pub fn open(world:&std::path::Path,owner:u128,dimension:String)->std::io::Result<Self>{
+        use std::io::{Read,Error,ErrorKind};
+        if owner==0||!valid_dimension(&dimension){return Err(Error::new(ErrorKind::InvalidData,"invalid experience identity"));}
+        let path=world.join("sunrise-mod-data/mira/cognition").join(format!("experience-{owner:032x}.v1"));
+        let mut x=Self{path,owner,dimension,rows:Default::default(),dirty:false};
+        let file=match std::fs::File::open(&x.path){Ok(f)=>f,Err(e) if e.kind()==ErrorKind::NotFound=>return Ok(x),Err(e)=>return Err(e)};
+        let mut text=String::new();file.take(EXPERIENCE_BYTES+1).read_to_string(&mut text)?;
+        if text.len() as u64>EXPERIENCE_BYTES{return Err(Error::new(ErrorKind::InvalidData,"experience too large"));}
+        x.decode(&text).ok_or_else(||Error::new(ErrorKind::InvalidData,"invalid experience"))?;
+        Ok(x)
     }
-    #[test]fn no_station_no_plan(){let c=Catalogue::parse(SAMPLE).unwrap();assert_eq!(c.project(&[("example:log",1)],"example:tool",1,false),Err(Error::Missing));}
-    #[test]fn missing_material_is_not_created(){let c=Catalogue::parse(SAMPLE).unwrap();assert_eq!(c.project(&[],"example:tool",1,true),Err(Error::Missing));}
-    #[test]fn v2_geometry_preserved_and_table_required(){
-        let c=Catalogue::parse("MIRA-REFERENCE-RECIPES-V2\nx:r\tx:o\t1\tshaped\t3\t1\tcrafting_table_required_or_supported\tx:i=3\n").unwrap();
-        assert_eq!(c.geometry("x:r"),Some(Geometry::Shaped{width:3,height:1}));
-        assert_eq!(c.project(&[("x:i",3)],"x:o",1,false),Err(Error::Missing));
-        assert_eq!(c.project(&[("x:i",3)],"x:o",1,true).unwrap(),vec![("x:r".into(),1)]);
+    fn decode(&mut self,text:&str)->Option<()>{
+        let mut lines=text.lines();
+        if !text.ends_with('\n')||lines.next()!=Some(format!("MIRA-EXPERIENCE-V1 {:032x}",self.owner).as_str()){return None;}
+        for line in lines{
+            let mut f=line.split_ascii_whitespace();let (d,item,source)=(f.next()?,f.next()?,f.next()?);
+            let sample=Sample{attempts:f.next()?.parse().ok()?,units:f.next()?.parse().ok()?,millis:f.next()?.parse().ok()?};
+            if f.next().is_some()||!valid_dimension(d)||!by_id(item).is_some_and(|r|r.matches(source))
+                ||sample.attempts==0||sample.attempts>1_000_000||u64::from(sample.units)>u64::from(sample.attempts)*64
+                ||sample.millis>u64::from(sample.attempts)*30_000||self.rows.len()>=EXPERIENCE_CAP
+                ||self.rows.insert((d.to_owned(),item.to_owned(),source.to_owned()),sample).is_some(){return None;}
+        }Some(())
     }
-    #[test]fn v2_rejects_inconsistent_dimensions_and_scope(){
-        for row in [
-            "x:r\tx:o\t1\tshaped\t2\t2\tinventory_or_table\tx:i=5",
-            "x:r\tx:o\t1\tshaped\t3\t1\tinventory_or_table\tx:i=3",
-            "x:r\tx:o\t1\tshapeless\t1\t0\tinventory_or_table\tx:i=1",
-            "x:r\tx:o\t1\tshapeless\t0\t0\tcrafting_table_required_or_supported\tx:i=1",
-        ]{assert!(Catalogue::parse(&format!("{HEADER_V2}\n{row}\n")).is_err());}
+    pub fn penalty(&self,item:Resource,source:&str)->f64{
+        // Small prior avoids overfitting one lucky drop. New sources remain explorable.
+        let key=(self.dimension.clone(),item.drop_id().to_owned(),source.to_owned());
+        self.rows.get(&key).map_or(2.,|s|{
+            let mean=(s.millis as f64+2000.+1500.*f64::from(s.attempts))/(f64::from(s.units)+1.)/1000.;
+            mean.clamp(0.,8.)
+        })
     }
-    #[test]fn v2_and_v1_same_advisory_plan(){
-        let old=Catalogue::parse(SAMPLE).unwrap();
-        let new=Catalogue::parse("MIRA-REFERENCE-RECIPES-V2\nexample:planks\texample:planks\t4\tshapeless\t0\t0\tinventory_or_table\texample:log=1\nexample:tool\texample:tool\t1\tshaped\t3\t1\tcrafting_table_required_or_supported\texample:planks=3\n").unwrap();
-        assert_eq!(old.project(&[("example:log",1)],"example:tool",1,true),new.project(&[("example:log",1)],"example:tool",1,true));
+    pub fn observe(&mut self,item:Resource,source:&str,units:u32,millis:u64){
+        if !item.matches(source)||units>64{return;}
+        let key=(self.dimension.clone(),item.drop_id().to_owned(),source.to_owned());
+        if self.rows.len()>=EXPERIENCE_CAP&&!self.rows.contains_key(&key){return;}
+        let s=self.rows.entry(key).or_default();
+        if s.attempts>=1_000_000{s.attempts/=2;s.units/=2;s.millis/=2;}
+        s.attempts+=1;s.units=s.units.saturating_add(units);s.millis=s.millis.saturating_add(millis.min(30_000));self.dirty=true;
     }
-    #[test]fn invalid_or_duplicate_rejected(){
-        assert!(Catalogue::parse("wrong\n").is_err());
-        assert!(Catalogue::parse(&format!("{SAMPLE}example:tool\texample:tool\t1\ttable\texample:log=1\n")).is_err());
-        assert!(Catalogue::parse("MIRA-REFERENCE-RECIPES-V1\nx:r\tx:o\t1\thand\tx:i=9\n").is_err());
+    pub fn save(&mut self)->std::io::Result<()>{
+        use std::io::{Write,Error,ErrorKind};
+        if !self.dirty{return Ok(());}
+        let mut text=format!("MIRA-EXPERIENCE-V1 {:032x}\n",self.owner);
+        for ((d,i,b),s) in &self.rows{text.push_str(&format!("{d} {i} {b} {} {} {}\n",s.attempts,s.units,s.millis));}
+        if text.len() as u64>EXPERIENCE_BYTES{return Err(Error::new(ErrorKind::InvalidData,"experience too large"));}
+        let dir=self.path.parent().ok_or_else(||Error::new(ErrorKind::InvalidInput,"experience path"))?;
+        std::fs::create_dir_all(dir)?;
+        // Refuse to overwrite an invalid on-disk file, including changes during this job.
+        let world=dir.ancestors().nth(3).ok_or_else(||Error::new(ErrorKind::InvalidInput,"world path"))?;
+        let _=Self::open(world,self.owner,self.dimension.clone())?;
+        let temp=self.path.with_extension("pending");
+        let mut file=std::fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
+        let result=(||{file.write_all(text.as_bytes())?;file.sync_all()?;drop(file);std::fs::rename(&temp,&self.path)?;Ok(())})();
+        if result.is_err(){let _=std::fs::remove_file(&temp);}else{self.dirty=false;}
+        result
+    }
+}
+#[cfg(test)]mod experience_tests{
+    use super::*;
+    #[test]fn confirmed_cost_affects_choice(){
+        let mut x=Experience{path:"unused".into(),owner:1,dimension:"minecraft:overworld".into(),rows:Default::default(),dirty:false};
+        for _ in 0..5{x.observe(Resource::Dirt,"minecraft:grass_block",1,500);x.observe(Resource::Dirt,"minecraft:dirt",1,8000);}
+        assert!(x.penalty(Resource::Dirt,"minecraft:grass_block")<x.penalty(Resource::Dirt,"minecraft:dirt"));
+        x.dimension="minecraft:the_nether".into();assert_eq!(x.penalty(Resource::Dirt,"minecraft:dirt"),2.);
     }
 }

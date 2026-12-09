@@ -10,7 +10,7 @@ mod native{
         player:PlayerRef,body:u128,pub kind:Container,
     }
     fn local(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef)->bool{
-        host.player(p.uuid())==Some(p)&&p.is_singleplayer_owner(host)&&host.server_max_players().is_none()&&crate::handover::eligible(host,p,e)
+        host.player(p.uuid())==Some(p)&&crate::body::private_world_owner(host,p)&&crate::handover::eligible(host,p,e)
     }
     fn visible(host:&dyn Host,e:EntityRef,level:LevelRef,pos:[i32;3],reach:f64)->bool{
         let Some(eye)=e.eye_position(host)else{return false;};

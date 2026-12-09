@@ -3,21 +3,8 @@ use crate::construction::Material;
 use std::collections::{BTreeMap,VecDeque};
 pub type Cell=[i32;3];
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub enum Request { Collect(Material), Mine(MineKind,u32), Status, Cancel }
-#[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub enum MineKind{Wood,Stone}
-impl MineKind{
-    pub fn label(self)->&'static str{match self{Self::Wood=>"troncos de carvalho",Self::Stone=>"blocos de pedra"}}
-    pub fn drop_id(self)->&'static str{match self{Self::Wood=>"minecraft:oak_log",Self::Stone=>"minecraft:cobblestone"}}
-    pub fn supply_source(self,id:&str)->bool{match self{Self::Wood=>id=="minecraft:oak_log",Self::Stone=>id=="minecraft:stone"}}
-    pub fn matches(self,id:&str)->bool{match self{Self::Wood=>id=="minecraft:oak_log",Self::Stone=>matches!(id,"minecraft:stone"|"minecraft:cobblestone")}}
-    pub fn tool(self,id:Option<&str>)->bool{match (self,id){
-        (Self::Wood,None)=>true,
-        (Self::Wood,Some(id))=>crate::handover_contract::tool(id)&&id.ends_with("_axe"),
-        (Self::Stone,Some(id))=>crate::handover_contract::tool(id)&&id.ends_with("_pickaxe"),
-        _=>false
-    }}
-}
+pub enum Request { Collect(Material), Mine(MineKind,u32), Acquire(crate::cognition::Goal), AcquireLive(crate::cognition::LiveGoal), Status, Cancel }
+pub use crate::knowledge::Resource as MineKind;
 /// A construction's resource acquisition is an explicit, bounded subgoal.
 /// The quantities are computed from missing *usable* blocks, not number of
 /// break attempts or arbitrary drops.
@@ -66,19 +53,18 @@ pub fn mob_dig_fraction(hardness:f32,speed:f32)->Option<f32>{
     (fraction.is_finite()&&fraction>0.).then_some(fraction.min(1.))
 }
 pub fn parse_mine(s:&str)->Option<Request>{
-    let rest=s.strip_prefix("minere ").or_else(||s.strip_prefix("corte ")).or_else(||s.strip_prefix("extraia "))?;
+    let rest=s.strip_prefix("minere ").or_else(||s.strip_prefix("corte ")).or_else(||s.strip_prefix("extraia ")).or_else(||s.strip_prefix("colete ")).or_else(||s.strip_prefix("recolha ")).or_else(||s.strip_prefix("cave ")).or_else(||s.strip_prefix("pegue "))?;
+    if let Some(kind)=crate::knowledge::by_name(rest.strip_prefix("um pouco de ").unwrap_or(rest)){return Some(Request::Mine(kind,1));}
     for (i,_) in rest.match_indices(' '){
-        let kind=match &rest[i+1..]{
-            "troncos de carvalho"|"tronco de carvalho"=>MineKind::Wood,
-            "blocos de pedra"|"bloco de pedra"=>MineKind::Stone,
-            _=>continue
-        };
+        let Some(kind)=crate::knowledge::by_name(&rest[i+1..])else{continue;};
         let count=crate::language::number(&rest[..i])?;
         return (1..=16).contains(&count).then_some(Request::Mine(kind,count));
     }
     None
 }
 pub fn parse(s:&str)->Option<Request>{
+    if let Some(goal)=crate::cognition::parse(s){return Some(Request::Acquire(goal));}
+    if let Some(goal)=crate::cognition::parse_live(s){return Some(Request::AcquireLive(goal));}
     if let Some(request)=parse_mine(s){return Some(request);}
     Some(match s {
         "pegue as tábuas que joguei no chão"|"recolha as tábuas que joguei no chão"=>Request::Collect(Material::Oak),
@@ -215,6 +201,16 @@ impl Dig{
     assert!(MineKind::Wood.tool(None));assert!(MineKind::Wood.tool(Some("minecraft:wooden_axe")));
     assert!(!MineKind::Stone.tool(None));assert!(!MineKind::Stone.tool(Some("minecraft:iron_axe")));
     assert!(MineKind::Stone.tool(Some("minecraft:stone_pickaxe")));
+ }
+ #[test]fn dirt_requests_and_tools(){
+    assert_eq!(parse("colete 5 blocos de terra"),Some(Request::Mine(MineKind::Dirt,5)));
+    assert_eq!(parse("pegue terra"),Some(Request::Mine(MineKind::Dirt,1)));
+    assert_eq!(parse("não cave terra"),None);
+    assert_eq!(parse("colete 17 terras"),None);
+    assert!(MineKind::Dirt.tool(None));assert!(MineKind::Dirt.tool(Some("minecraft:iron_shovel")));
+    assert!(!MineKind::Dirt.tool(Some("minecraft:iron_pickaxe")));
+    assert!(MineKind::Dirt.matches("minecraft:grass_block"));assert!(!MineKind::Dirt.matches("minecraft:farmland"));
+    assert_eq!(MineKind::Dirt.minimum_y(64),63);assert_eq!(MineKind::Stone.minimum_y(64),64);
  }
  #[test]fn mob_speed_is_bounded(){
     assert!((mob_dig_fraction(1.5,4.).unwrap()-4./45.).abs()<0.0001);

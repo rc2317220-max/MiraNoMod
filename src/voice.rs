@@ -1,5 +1,6 @@
-//! Offline voice boundary. Validated envelopes, bounded queue, isolated synthesis
-//! and owned mono PCM. No world access, remote service, raw chat or mixer locks.
+//! Voice boundary. Validated envelopes, bounded queue, isolated synthesis
+//! and owned mono PCM. No world access, raw chat or mixer locks.
+#[path="voice_performance.rs"] pub mod performance;
 use std::{collections::VecDeque,sync::{mpsc,Arc,atomic::{AtomicBool,Ordering}},thread};
 #[path="voice_text.rs"] mod voice_text;
 pub use voice_text::normalize;
@@ -149,6 +150,62 @@ fn lower_worker_priority(){
 #[cfg(not(any(target_os="android",target_os="linux")))]
 fn lower_worker_priority(){}
 
+/// Single-producer append-only PCM buffer, bounded to a complete utterance.
+/// Publication uses release/acquire; each slot is written exactly once.
+/// The audio reader never locks, allocates, or waits for network data.
+pub const STREAM_RATE:u32=24_000;
+const STREAM_CAP:usize=STREAM_RATE as usize*MAX_SECONDS as usize;
+pub struct StreamFeed{
+    data:Box<[std::sync::atomic::AtomicI16]>,
+    published:std::sync::atomic::AtomicUsize,
+    done:AtomicBool,aborted:AtomicBool,
+    underrun:std::sync::atomic::AtomicUsize,
+}
+impl StreamFeed{
+    pub fn new()->Self{Self{data:(0..STREAM_CAP).map(|_|std::sync::atomic::AtomicI16::new(0)).collect::<Vec<_>>().into_boxed_slice(),
+        published:std::sync::atomic::AtomicUsize::new(0),done:AtomicBool::new(false),aborted:AtomicBool::new(false),underrun:std::sync::atomic::AtomicUsize::new(0)}}
+    pub fn publish(&self,samples:&[i16])->Result<(),&'static str>{
+        if self.aborted(){return Err("voice cancelled");}
+        let start=self.published.load(Ordering::Relaxed);
+        let end=start.checked_add(samples.len()).filter(|&n|n<=self.data.len()).ok_or("voice stream overflow")?;
+        for (slot,&sample) in self.data[start..end].iter().zip(samples){slot.store(sample,Ordering::Relaxed);}
+        self.published.store(end,Ordering::Release);Ok(())
+    }
+    pub fn count(&self)->usize{self.published.load(Ordering::Acquire)}
+    pub fn underrun_frames(&self)->usize{self.underrun.load(Ordering::Relaxed)}
+    pub fn finished(&self)->bool{self.done.load(Ordering::Acquire)}
+    pub fn aborted(&self)->bool{self.aborted.load(Ordering::Acquire)}
+    pub fn abort(&self){self.aborted.store(true,Ordering::Release);}
+    fn finish(&self,ok:bool){if !ok{self.abort();}self.done.store(true,Ordering::Release);}
+    pub fn ready(&self)->bool{!self.aborted()&&(self.count()>=STREAM_RATE as usize*3/4||(self.finished()&&self.count()>0))}
+}
+pub struct StreamClip{feed:Arc<StreamFeed>,cursor:usize}
+impl StreamClip{
+    pub fn new(feed:Arc<StreamFeed>)->Self{Self{feed,cursor:0}}
+    pub fn read(&mut self,out:&mut [i16])->usize{
+        if self.feed.aborted(){return 0;}
+        // Read completion first so an observed EOF also observes the final publication.
+        let done=self.feed.finished();
+        let n=out.len().min(self.feed.count().saturating_sub(self.cursor));
+        for (dst,src) in out[..n].iter_mut().zip(&self.feed.data[self.cursor..self.cursor+n]){*dst=src.load(Ordering::Relaxed);}
+        self.cursor+=n;
+        if done{n}else{self.feed.underrun.fetch_add(out.len()-n,Ordering::Relaxed);out[n..].fill(0);out.len()}
+    }
+}
+#[cfg(test)]mod stream_tests{
+    use super::*;
+    #[test]fn partial_reads_do_not_signal_eof(){
+        let feed=Arc::new(StreamFeed::new());let mut c=StreamClip::new(feed.clone());
+        let mut out=[0;4];feed.publish(&[3,4]).unwrap();
+        assert_eq!(c.read(&mut out),4);assert_eq!(out,[3,4,0,0]);
+        feed.publish(&[5]).unwrap();feed.finish(true);
+        assert_eq!(c.read(&mut out),1);assert_eq!(out[0],5);assert_eq!(c.read(&mut out),0);
+    }
+    #[test]fn prebuffer_and_cancel(){
+        let f=Arc::new(StreamFeed::new());f.publish(&vec![1;18000]).unwrap();assert!(f.ready());
+        f.abort();assert!(!f.ready());assert!(f.publish(&[2]).is_err());assert_eq!(StreamClip::new(f).read(&mut[0;8]),0);
+    }
+}
 /// Bound each neural inference request, without splitting UTF-8 words.
 pub fn split_speech(text:&str)->Result<Vec<String>,&'static str>{
     let normalized=normalize(text);
@@ -180,6 +237,11 @@ pub trait Synth:Send+'static{
     fn synthesize(&mut self,s:&Speech)->Result<Pcm,&'static str>;
     fn on_idle(&mut self){}
     fn on_scope_change(&mut self){}
+    fn synthesize_progressive(&mut self,s:&Speech,cancel:&AtomicBool,feed:&StreamFeed)->Result<Pcm,&'static str>{
+        let pcm=self.synthesize_cancellable(s,cancel)?;
+        if pcm.rate()!=STREAM_RATE{return Err("unexpected streaming rate");}
+        feed.publish(pcm.samples())?;Ok(pcm)
+    }
     fn synthesize_cancellable(&mut self,s:&Speech,cancel:&AtomicBool)->Result<Pcm,&'static str>{
         if cancel.load(Ordering::Relaxed){return Err("voice cancelled");}
         self.synthesize(s)
@@ -188,16 +250,16 @@ pub trait Synth:Send+'static{
 /// Exactly one synthesis thread. No blocking send, wait or model calls on the client.
 struct Flight{epoch:u64,deadline:u64,tone:Tone,cancel:Arc<AtomicBool>}
 pub struct Worker<K>{
-    tx:mpsc::SyncSender<(Job<K>,Arc<AtomicBool>)>,
+    tx:mpsc::SyncSender<(Job<K>,Arc<AtomicBool>,Option<Arc<StreamFeed>>)>,
     rx:mpsc::Receiver<(Job<K>,Result<Pcm,&'static str>)>,
     flight:Option<Flight>,failed:bool,
 }
 impl<K:Send+'static> Worker<K>{
     pub fn new(mut backend:impl Synth)->std::io::Result<Self>{
-        let (tx,work)=mpsc::sync_channel::<(Job<K>,Arc<AtomicBool>)>(1);
+        let (tx,work)=mpsc::sync_channel::<(Job<K>,Arc<AtomicBool>,Option<Arc<StreamFeed>>)>(1);
         let (done,rx)=mpsc::sync_channel(1);
         thread::Builder::new().name("mira-tts".into()).spawn(move||{lower_worker_priority();let mut epoch=None;loop{
-            let (job,cancel)=match work.recv_timeout(std::time::Duration::from_secs(60)){
+            let (job,cancel,feed)=match work.recv_timeout(std::time::Duration::from_secs(60)){
                 Ok(job)=>job,
                 Err(mpsc::RecvTimeoutError::Timeout)=>{
                     if std::panic::catch_unwind(std::panic::AssertUnwindSafe(||backend.on_idle())).is_err(){break;}
@@ -207,11 +269,15 @@ impl<K:Send+'static> Worker<K>{
             };
             let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||{
                 if epoch!=Some(job.epoch){backend.on_scope_change();epoch=Some(job.epoch);}
-                backend.synthesize_cancellable(&job.speech,&cancel)
+                match &feed{
+                    Some(feed)=>backend.synthesize_progressive(&job.speech,&cancel,feed),
+                    None=>backend.synthesize_cancellable(&job.speech,&cancel),
+                }
             }));
             let panicked=result.is_err();
             let result=result.unwrap_or(Err("backend panic"));
             let result=if cancel.load(Ordering::Relaxed){Err("voice cancelled")}else{result};
+            if let Some(feed)=feed{feed.finish(result.is_ok());}
             if done.send((job,result)).is_err()||panicked{break;}
         }})?;
         Ok(Self{tx,rx,flight:None,failed:false})
@@ -224,11 +290,13 @@ impl<K:Send+'static> Worker<K>{
             if f.epoch!=queue.epoch()||now>=f.deadline||queue.interrupts(f.tone,now){self.cancel();}
         }
     }
-    pub fn submit(&mut self,j:Job<K>)->bool{
+    pub fn submit(&mut self,j:Job<K>)->bool{self.submit_inner(j,None)}
+    pub fn submit_progressive(&mut self,j:Job<K>,feed:Arc<StreamFeed>)->bool{self.submit_inner(j,Some(feed))}
+    fn submit_inner(&mut self,j:Job<K>,feed:Option<Arc<StreamFeed>>)->bool{
         if !self.idle(){return false;}
         let cancel=Arc::new(AtomicBool::new(false));
         let f=Flight{epoch:j.epoch,deadline:j.deadline,tone:j.speech.tone,cancel:cancel.clone()};
-        match self.tx.try_send((j,cancel)){Ok(())=>{self.flight=Some(f);true},Err(_)=>{self.failed=true;false}}
+        match self.tx.try_send((j,cancel,feed)){Ok(())=>{self.flight=Some(f);true},Err(_)=>{self.failed=true;false}}
     }
     pub fn poll(&mut self)->Option<(Job<K>,Result<Pcm,&'static str>)>{
         match self.rx.try_recv(){
