@@ -12,21 +12,23 @@ pub struct Pickup {
 }
 fn available(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,level:LevelRef)->bool{
     if !level.in_place(host)||host.player(p.uuid())!=Some(p)||!crate::body::private_world_owner(host,p)
-        ||p.is_creative(host)!=Some(false)||p.is_spectator(host)!=Some(false)
-        ||p.has_infinite_materials(host)!=Some(false)||p.entity().level(host)!=Some(level)
+        ||p.is_spectator(host)!=Some(false)||p.entity().level(host)!=Some(level)
         ||e.level(host)!=Some(level)||super::owner(host,e)!=Some(p.uuid())||!super::body::registered(host,e){return false;}
     let (Some(a),Some(b))=(e.position(host),p.entity().position(host))else{return false;};
     let Some(l)=host.living(e)else{return false;};
-    super::dist(a,b)<=8.&&l.alive(host)==Some(true)&&l.item_use_remaining(host)==Some(0)
+    super::dist(a,b)<=64.&&l.alive(host)==Some(true)&&l.item_use_remaining(host)==Some(0)
         &&host.living(p.entity()).and_then(|l|l.alive(host))==Some(true)
         &&crate::perception::observe(host,e,l).is_some_and(|(o,s)|s.danger(o.health_fraction(),false)==crate::survival::Danger::None)
 }
 fn offered(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,target:EntityRef,level:LevelRef)->Option<ItemStack>{
     if target.level(host)!=Some(level){return None;}
     let item=host.item_entity(target)?;
-    if item.owner(host)!=Some(p.entity())||item.target(host).is_some()||item.pickup_delay(host)!=Some(0)||item.age(host)?<0{return None;}
+    let owner=item.owner(host);
+    // Unowned public drops can be collected in an isolated world; never take
+    // another player's attributed or reserved item.
+    if owner.is_some_and(|o|o!=p.entity())||(owner.is_none()&&host.server_max_players().is_some())||item.target(host).is_some()||item.pickup_delay(host)!=Some(0)||item.age(host)?<0{return None;}
     let a=e.position(host)?;let b=target.position(host)?;
-    if !(super::dist(a,b)<=6.)||host.living(e)?.has_line_of_sight(host,target)!=Some(true){return None;}
+    if !(super::dist(a,b)<=12.)||host.living(e)?.has_line_of_sight(host,target)!=Some(true){return None;}
     let s=handover::project(host,&ItemPlace::ItemEntity{id:target.id()})?;
     (s.count()>0&&s.count()<=64).then_some(s)
 }
@@ -43,11 +45,11 @@ impl Pickup{
         let pos=e.position(host)?;
         // Collect handles only inside the visitor; do not mutate or project stacks in a live walk.
         let mut candidates=Vec::new();
-        let r=level.visit_entities_in(host,pos.map(|x|x-6.),pos.map(|x|x+6.),&mut |a|{
+        let r=level.visit_entities_in(host,pos.map(|x|x-12.),pos.map(|x|x+12.),&mut |a|{
             if candidates.len()>=64{return ControlFlow::Break(());}
             candidates.push(a);ControlFlow::Continue(())
         });
-        if !matches!(r,Ok(ControlFlow::Continue(()))){return None;}
+        if r.is_err(){return None;}
         let mut best=None;
         for target in candidates{
             let Some(stack)=offered(host,p,e,target,level)else{continue;};
