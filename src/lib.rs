@@ -173,13 +173,13 @@ fn safe_ground(host:&dyn Host,level:LevelRef,pos:[i32;3])->bool{
 fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:dialogue::Intent,ticket:Option<&handover::Ticket>,stock_offer:Option<&pack::StockOffer>,anchor:Option<&building::Anchor>,container:Option<&storage::Anchor>)->String{
     use dialogue::Intent as D;
     if intent==D::Summon{
-        if let Some(e)=nearby_owned(host,p,24.){
+        if let Some(e)=body::registered_nearby(host,p,24.){
             if agent.has_work(e)||!agent.ready_for_work(host,e){return "Mira: Estou ocupada ou em perigo. Vou me estabilizar primeiro.".into();}
         }
         return body::first_wake(host,p).into();
     }
-    let Some(e)=nearby_owned(host,p,6.) else {
-        return "Sistema Mira: nenhum corpo vinculado disponível por perto.".into();
+    let Some(e)=body::registered_nearby(host,p,6.) else {
+        return body::dialogue_diagnostic(host,p).into();
     };
     if !body::registered(host,e){return "Sistema Mira: identidade ainda não reconciliada.".into();}
     let Some(l)=host.living(e) else{return "Sistema Mira: corpo indisponível.".into();};
@@ -924,11 +924,14 @@ impl Hooks for MiraMod {
     }
     fn entity_interact(&self,host:HostSide,event:&mut EntityInteractEvent<'_>)->Option<InteractionResult>{
         if event.kind!=KIND{return None;}
-        // No alternate dialogue channel or legacy command hint.
-        // The actual profile screen is a pending F01/F13 gate.
+        // The profile screen is not implemented; report the actual binding
+        // state rather than directing an unbound entity to an unusable dialogue.
         if let HostSide::Server(host)=host {
             if let Some(p)=host.players().acting_player(){
-                reply(host,p,"Sistema Mira: perfil ainda indisponível. Para conversar, mencione @Mira no chat.");
+                let line=if body::registered_nearby(host,p,6.).is_some_and(|e|event.entity>0&&e.id()==event.entity as u32){
+                    "Sistema Mira: corpo vinculado. Converse comigo pelo chat usando @Mira."
+                }else{body::dialogue_diagnostic(host,p)};
+                reply(host,p,line);
             }
         }
         Some(InteractionResult::SuccessServer)
@@ -956,7 +959,12 @@ impl Hooks for MiraMod {
                 if host.player(d.player.uuid())!=Some(d.player)||d.player.entity().level(host)!=Some(event.level){continue;}
                 let tone=if matches!(d.intent,dialogue::Intent::Greeting|dialogue::Intent::Attention){voice::Tone::Social}else{voice::Tone::Normal};
                 let line=handle_dialogue(self,host,d.player,d.intent,d.ticket.as_ref(),d.stock_offer.as_ref(),d.anchor.as_ref(),d.container.as_ref());
-                if let Some(e)=nearby_owned(host,d.player,6.){
+                if let Some(e)=body::registered_nearby(host,d.player,6.){
+                    // A body adopted after entity_join_level did not have runtime
+                    // identity then. Admit it now, before its first autonomous tick.
+                    if let Some(id)=body::registered_identity(host,e){
+                        self.runtime.lock().unwrap_or_else(|e|e.into_inner()).entry(e).or_default().identity=Some(id);
+                    }
                     self.private_reply(host,d.player,e,&line,tone);
                 }else{reply(host,d.player,&line);}
             }
