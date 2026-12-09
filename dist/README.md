@@ -1,3 +1,3 @@
-# Mira Alpha.10 — Preview 8
+# Mira Alpha.11 — Preview 8
 
-Pacote fonte experimental, não binário compilado. Inclui correções Alpha.9 e engenharia R22. 36 novos objetivos, 39 métodos e seleção ambiental. Não testado in-game ou compilado com SDK. Voz ElevenLabs desativada por padrão.
+Pacote fonte experimental, não binário compilado. Preserva Alpha.10 e integra R23: layout paramétrico de cana, casca de mob trap, piso de ferro e orçamento. 9/9 testes puros aprovados no Rust 1.99.1; compilação integrada e execução in-game não verificadas. Voz ElevenLabs desativada por padrão.

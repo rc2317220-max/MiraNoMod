@@ -66,3 +66,5 @@ Engenharia R21,"Projeto de irrigação para solo irregular",Candidato integrado 
 Regressão BODY-04,"Restaurar tipos de autorreparo ausentes e acesso por entidade",Candidato não compilado,"Máquina de estado pura restaurada; verificação de cura e SDK ainda pendentes"
 
 Engenharia R22,"Catálogo de farms técnicas e adaptação ambiental",Candidato integrado não compilado,"39 métodos; bioma, dimensão, água, pontos escuros, spawners e cana por raios visíveis; execução, calibração e rendimento pendentes"
+
+Engenharia R23,"Geometria paramétrica e orçamento por componentes",Núcleo 9 testes aprovados; integração candidata,"Cana orientada sem sobreposição; casca mob trap e piso ferro; sem executor, circuito validado ou produção"
