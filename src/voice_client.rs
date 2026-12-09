@@ -43,13 +43,13 @@ impl ClientVoice{
     pub fn tick(&self,host:&dyn ClientHost){
         let current=level(host);
         // Keep one bounded producer and one mixer stream. The latter can start
-        // after 750 ms of PCM, before the HTTP response reaches EOF.
+        // only after the entire PCM utterance has arrived and been validated.
         let mut state=self.state.lock().unwrap_or_else(|e|e.into_inner());
         if state.level!=current{state.reset(current);}
         if current.is_none(){return;}
         let now=state.now();
         if let Some((scope,tone,stopped))=state.playing.as_ref().map(|p|(p.scope,p.tone,p.handle.state()!=AudioStreamState::Playing)){
-            if stopped||!scope_valid(host,scope)||state.queue.interrupts(tone,now){if let Some(p)=state.playing.take(){eprintln!("[mira voice] mixer closed: {}ms, {} underrun frames",p.started.elapsed().as_millis(),p.feed.underrun_frames());p.feed.abort();}}
+            if stopped||!scope_valid(host,scope){if let Some(p)=state.playing.take(){eprintln!("[mira voice] mixer closed: {}ms, {} underrun frames",p.started.elapsed().as_millis(),p.feed.underrun_frames());p.feed.abort();}}
         }
         {let State{worker,queue,..}=&mut *state;if let Some(w)=worker.as_ref(){w.preempt(queue,now);}}
         if let Some((job,result))=state.worker.as_mut().and_then(Worker::poll){
@@ -59,7 +59,7 @@ impl ClientVoice{
             }
         }
         if let Some((job,feed))=state.pending.as_ref().map(|p|(p.job.clone(),p.feed.clone())){
-            if feed.aborted()||!state.queue.live(&job,now)||!scope_valid(host,job.scope)||state.queue.interrupts(job.speech.tone,now){
+            if feed.aborted()||!state.queue.live(&job,now)||!scope_valid(host,job.scope){
                 feed.abort();state.pending=None;if let Some(w)=&state.worker{w.cancel();}
             }
         }
