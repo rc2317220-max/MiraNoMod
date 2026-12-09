@@ -320,3 +320,7 @@ R24: tela nativa Config da Mira para voz ElevenLabs, chave visualmente mascarada
 R25: botão Colar chave API, memória ambiental persistente de farms, geometria XP e volume inicial para spawners. 8/8 testes puros de memória. Integração candidata.
 
 R26: primeiro plantio unitário marcado, componentes de farm transferidos por recibo e orçamento descontado da mochila. Candidato integrado, sem build SDK ou mundo.
+
+## Hotfix Alpha.12 — E0502 na memória de farms
+- Commit 260c888: `advise_technical` guarda flags de água/spawner e bioma próprios em vez de referências ao host; consulta identidade mutável antes de obter os dados de mundo/dimensão. Preserva observações positivas e negativas, limites e orçamento de materiais. Sincronizado na branch de ensaio (98fe0f6).
+- Diff e blob remoto conferidos. Diagnóstico por inspeção estática, sem linha do compilador, Rust/SDK disponível neste ambiente ou build ARM64. Nenhuma Action disparada manualmente. Próximo gate: recompilar no Preview 8 e validar tela Config e plantio/recibo em mundo descartável; depois avançar execução física dos circuitos e colheita.
