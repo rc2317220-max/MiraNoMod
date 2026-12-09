@@ -93,6 +93,15 @@ mod native{
         let Ok(ClipOutcome::Hit(hit))=level.clip(host,eye,inner,ClipBlock::Outline,ClipFluid::Any,CollisionContext::Entity(e))else{return false;};
         !hit.miss&&!hit.inside&&!hit.world_border&&hit.block==support&&super::super::dist(hit.location,face)<0.04
     }
+    pub fn valid_registry_placement(host:&dyn Host,e:EntityRef,level:LevelRef,at:Pos,s:BlockState)->bool{
+        if !level.in_place(host)||e.level(host)!=Some(level)||e.on_ground(host)!=Some(true)
+            ||!border(host,level,at)||level.entity_ticking(host,at)!=Some(true)
+            ||!super::super::block_is_air(host,level,at)
+            ||host.block_states().has_block_entity(s)!=Some(false)
+            ||!matches!(level.can_survive(host,at,s),Ok(true))||!matches!(level.is_unobstructed(host,at,s),Ok(true)){return false;}
+        let Some(eye)=e.eye_position(host)else{return false;};
+        construction::neighbors(at).any(|support|face_visible(host,e,level,eye,at,support))
+    }
     pub fn valid_placement(host:&dyn Host,e:EntityRef,level:LevelRef,a:Placement,s:BlockState)->bool{
         if !level.in_place(host)||e.level(host)!=Some(level)||e.on_ground(host)!=Some(true)||e.is_in_water(host)!=Some(false)
             ||!border(host,level,a.target)||level.entity_ticking(host,a.target)!=Some(true)
@@ -310,5 +319,5 @@ mod native{
         }
     }
 }
-pub use native::{Anchor,Mark,Job,capture,valid_placement};
+pub use native::{Anchor,Mark,Job,capture,valid_placement,valid_registry_placement};
 
