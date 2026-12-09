@@ -1,2 +1,3 @@
-# Mira — distribuição unificada
-Alpha.20 consolida main e Alpha.19. Pacote fonte a ser gerado a partir da revisão integrada; não confundir com binário compilado.
+# Mira Alpha.20 unificada
+Pacote fonte único: [Mira-Preview8-alpha20-unified.smod](Mira-Preview8-alpha20-unified.smod).
+Revisão de código 70021f194bbb2f557a9845a7b1b581e7607f3130; fusão de main e Alpha.19. 108 entradas, 2169931 bytes. Git blob 0918af4daeb2bf63a3b60718d059280f75192561. Todas as entradas e CRC foram conferidos contra a árvore Git; ZIP STORED. Não contém SDK, biblioteca ARM64, chave ElevenLabs ou Cargo.lock. Compilar no Starling Preview 8; a fusão não foi compilada/testada nesta sessão. As versões anteriores permanecem no histórico Git, não na distribuição vigente. Configuração da voz: config/mira/voice/elevenlabs.json. Catálogo de referência externo pode ser necessário para crafting por nomes, independentemente da descoberta de receitas ativas.
