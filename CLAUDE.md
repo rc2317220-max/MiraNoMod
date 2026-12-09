@@ -1,3 +1,6 @@
+# Atualização de direção — Manus remoto
+A decisão mais recente do proprietário substitui a exigência de cérebro offline. Use Manus Lite para linguagem, planejamento e personalidade, Rust para execução física e ElevenLabs para fala. Consulte docs/MANUS_SETUP.md e docs/MANUS_BRAIN.md. Não use LLM local.
+
 # MiraNoMod — instruções para Claude Code e outros agentes
 
 @AGENTS.md
