@@ -1,12 +1,5 @@
-# Mira Alpha.13 — Preview 8
+# MiraNoMod — Alpha.15 / Starling Preview 8
 
-**Pacote atual:** [Mira-ElevenLabs-Preview8-alpha13.smod](Mira-ElevenLabs-Preview8-alpha13.smod) (fonte, 2.039.260 bytes; 96 entradas verificadas).
+**Pacote de fonte atual:** [Mira-ElevenLabs-Preview8-alpha15.smod](Mira-ElevenLabs-Preview8-alpha15.smod) (2049115 bytes; 96 entradas verificadas contra a árvore Git do commit db740b97116924552edce0c9aef293ae38cf1230). Blob Git SHA-1: `81b5ac5d55d35d15cd731ce6752c54f2142ab8cd`.
 
-Corrige a retenção de referências ao host no planejamento de farms (E0502) e verifica HP real após autorreparo com ferro, com restituição condicionada e suspensão em falha. Modelos, texturas, voz e demais recursos preservados. Alpha.12 mantida apenas como histórico.
-
-Config: Opções > Mods > Mira > Config, botão Colar chave API, ativação, ID de voz e limite por sessão; reinicie após salvar. Chave local JSON sem criptografia, nunca incluída no pacote. Não envie a chave no chat.
-
-Memória de farms, geometria XP/spawner, plantio unitário marcado e estoque técnico continuam experimentais. Pacote fonte conferido, mas compilação SDK/Android, áudio e comportamento in-game ainda não testados. Automação completa pendente. CircleCI pode ser iniciado manualmente com check_preview8=true; nenhum GitHub Actions iniciado por esta rodada.
-
-## Histórico Alpha.12
-Pacote fonte experimental. Config: Opções > Mods > Mira > Config, botão Colar chave API, ativação, ID de voz e limite por sessão; reinicie após salvar. Chave local JSON sem criptografia, nunca incluída no pacote. R25: memória persistente de farms, geometria XP/spawner (8 testes puros aprovados). R26: plantio unitário marcado e estoque técnico, não compilado no SDK ou testado no jogo. Automação completa ainda pendente. Sem GitHub Actions.
+Não é binário ARM64: importe no Starling e use Compile. Cargo e manifesto têm 0.1.0-alpha.15. Nenhuma API key incluída. Veja [auditoria](../docs/ALPHA15_AUDIT.md). A regressão relatada em Alpha.13 ocorreu em singleplayer; o diagnóstico e o reconhecimento por UUID estão implementados, mas ainda não validados no jogo. Configuração de voz: arquivo local `config/mira/voice/elevenlabs.json` ou interface nativa se disponível. Os pacotes alpha.12 e alpha.13 são históricos, não atuais.
