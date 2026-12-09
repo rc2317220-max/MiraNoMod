@@ -66,7 +66,7 @@ fn save(path:&Path,d:&Draft)->Result<(),&'static str>{
     result
 }
 #[derive(Clone,Default)]
-pub struct Settings{draft:Arc<Mutex<Option<(PathBuf,Draft)>>>}
+pub struct Settings{draft:Arc<Mutex<Option<(PathBuf,Draft)>>>,manus:crate::manus_settings::Settings}
 impl Settings{
     pub fn register(&self,r:&mut dyn Registrar){
         let state=self.draft.clone();
@@ -76,14 +76,21 @@ impl Settings{
         };
         if r.register_config_screen(Arc::new(factory)).is_err(){eprintln!("[mira voice] config screen registration failed");}
     }
-    pub fn close(&self){*self.draft.lock().unwrap_or_else(|e|e.into_inner())=None;}
+    pub fn close(&self){*self.draft.lock().unwrap_or_else(|e|e.into_inner())=None;self.manus.close();}
     pub fn init(&self,host:&dyn ClientHost,event:&mut ScreenInitPostEvent<'_>){
         if host.mod_screen()!=Some("mira"){return;}
         let mut guard=self.draft.lock().unwrap_or_else(|e|e.into_inner());
         if guard.is_none(){let path=host.config_dir().join(FILE);*guard=Some((path.clone(),Draft::load(&path)));}
         let Some((_,d))=guard.as_ref()else{return;};let d=d.clone();drop(guard);
         let width=event.screen.rect[2];let height=event.screen.rect[3];
-        let w=(width-12.).clamp(100.,280.);let x=((width-w)/2.).max(2.);let y=((height-182.)/2.).max(2.);
+        // Landscape Android uses two balanced columns. For a tall narrow
+        // window, stack the two groups if there is sufficient height.
+        let stacked=width<270.&&height>=366.;
+        let w=if stacked{(width-12.).clamp(100.,280.)}else{((width-16.)/2.).clamp(80.,280.)};
+        let x=if stacked{((width-w)/2.).max(2.)}else{((width-w*2.-8.)/2.).max(2.)};
+        let y=if stacked{((height-366.)/2.).max(2.)}else{((height-182.)/2.).max(2.)};
+        let (mx,my)=if stacked{(x,y+184.)}else{(x+w+8.,y)};
+        self.manus.init(host,event,mx,my,w);
         event.widgets.add_widget(Box::new(StringWidget::new([x,y,w,12.],Text::literal("Mira | Voz - ElevenLabs"))));
         let state=self.draft.clone();
         event.widgets.add_widget(Box::new(Checkbox::new([x,y+15.,w,18.],Text::literal("Ativar voz online (consome créditos)"),d.enabled).on_change(move |v,_|{if let Some((_,d))=state.lock().unwrap_or_else(|e|e.into_inner()).as_mut(){d.enabled=v;}})));
@@ -109,7 +116,7 @@ impl Settings{
             .on_change(move |v,_|{if let Some((_,d))=state.lock().unwrap_or_else(|e|e.into_inner()).as_mut(){d.limit=v.into();}}));
         event.widgets.add_widget(Box::new(StringWidget::new([x,y+124.,w,10.],Text::literal("Limite por sessão; reinicie após salvar."))));
         let state=self.draft.clone();
-        event.widgets.add_button(Button::new([x,y+138.,w,20.],Text::literal("Salvar e voltar"),move |button,host|{
+        event.widgets.add_button(Button::new([x,y+138.,w,20.],Text::literal("Salvar voz e voltar"),move |button,host|{
             let result={let g=state.lock().unwrap_or_else(|e|e.into_inner());match g.as_ref(){Some((path,d))=>save(path,d),None=>Err("Reabra as configurações")}};
             match result{Ok(())=>{host.mod_screen_close("mira");},Err(err)=>{button.message=Text::literal(err);}}
         }));
