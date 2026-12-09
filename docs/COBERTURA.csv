@@ -74,3 +74,5 @@ Conhecimento KNOW-01,"Ingestão local e planejamento por IDs arbitrários",Candi
 Conhecimento estratégico,"Grafo de alternativas de farms e comércio a partir de referências",Candidato isolado não testado,"17 regras; sem execução, quantidades ou integração Host"
 
 Conhecimento Prismarine,"Importação de catálogo Java 26.1 e 1684 variantes de receita",Conversão Python real aprovada,"26.3 recusado; referência local; Rust e SDK pendentes"
+
+Conhecimento V2,"Leitura de geometria de receitas e compatibilidade V1",Validação estrutural Python do pacote aprovada,"1684 linhas equivalentes; parser Rust ainda não compilado; sem integração Host"

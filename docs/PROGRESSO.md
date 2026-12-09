@@ -319,3 +319,6 @@ Baú simples/barril: inspeção, transferência real com journal e recibo bilate
 
 ## KNOW-01 — importação Prismarine fornecida (2026-12-09)
 - Importador específico para dataPaths.json e receitas numéricas do Minecraft-data. Conversão real Python da versão Java 26.1: 1.684 projeções, 1.506 itens, 1.168 blocos, 157 entidades; pedido 26.3 recusado. Proveniência por categoria preservada, incluindo loot legado de 1.20. Índices Reddit/YouTube analisados integralmente, sem textos ou transcrições. Não distribuídos dados brutos nem adicionada autoridade de execução. Rust e integração Sunrise não verificados.
+
+## KNOW-01 — pacote expandido e formato V2 (2026-12-09)
+- ZIP fornecido: verificação independente de 27/27 hashes e tamanhos, 1.684 linhas V2 válidas e equivalentes ao V1. Parser Rust agora aceita ambos, preserva geometria e rejeita inconsistências de estação/slots. Três testes escritos, não executados (rustc ausente). Overlay 26.3 não é catálogo completo; não incorporados dados brutos nem autoridade de execução. Próximo: catálogo ativo e correspondência de grid real no SDK Preview 8.

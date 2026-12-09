@@ -1,0 +1,21 @@
+{
+  "archive": "Mira-knowledge-reference-26.3-expanded.zip",
+  "sha256": "13453650c2dd30c16c59a3abc8cbeaa925f0e3b0e6e7111ee66d5fc17b786cca",
+  "bytes": 690767,
+  "archive_members": 28,
+  "manifest_members": 27,
+  "manifest_hashes_and_sizes": "27/27 matched",
+  "base_profile": "26.1",
+  "overlay_profile": "26.3",
+  "complete_26_3_registry_dump": false,
+  "recipe_v2_rows": 1684,
+  "unique_recipe_refs": 1684,
+  "structural_errors": 0,
+  "v1_v2_projection_equivalence": "1684/1684",
+  "shaped": 1362,
+  "shapeless": 322,
+  "loot_source": "pc/1.20",
+  "rust_tests": "written, not executed; rustc unavailable",
+  "runtime": "not validated",
+  "source_claims": "not independently verified"
+}
