@@ -351,9 +351,9 @@ mod native {
                 return "Mira: O autorreparo com ferro é iniciado pelo estado ativo do corpo.".into();
             }
             if request==PackRequest::Status{
-                let(mut oak,mut cobble,mut logs,mut sticks,mut tables,mut iron,mut other)=(0u32,0u32,0u32,0u32,0u32,0u32,0u32);
-                for (r,n) in before.values(){match material(host,r){Some(Material::Oak)=>oak+=*n,Some(Material::Cobble)=>cobble+=*n,None if is_log(host,r)=>logs+=*n,None if item_is(host,r,CraftProduct::Sticks.output_id())=>sticks+=*n,None if item_is(host,r,CraftProduct::Table.output_id())=>tables+=*n,None if item_is(host,r,"minecraft:iron_ingot")=>iron+=*n,None=>other+=*n}}
-                return format!("Mira: Mochila: {}/36 espaços ocupados; {oak} tábuas de carvalho, {cobble} pedregulhos, {logs} troncos de carvalho, {sticks} gravetos, {tables} bancadas de trabalho, {iron} barras de ferro e {other} outros itens. A mão secundária é separada.",before.len());
+                let(mut oak,mut cobble,mut logs,mut sticks,mut tables,mut iron,mut dirt,mut other)=(0u32,0u32,0u32,0u32,0u32,0u32,0u32,0u32);
+                for (r,n) in before.values(){match material(host,r){Some(Material::Oak)=>oak+=*n,Some(Material::Cobble)=>cobble+=*n,None if is_log(host,r)=>logs+=*n,None if item_is(host,r,CraftProduct::Sticks.output_id())=>sticks+=*n,None if item_is(host,r,CraftProduct::Table.output_id())=>tables+=*n,None if item_is(host,r,"minecraft:iron_ingot")=>iron+=*n,None if item_is(host,r,"minecraft:dirt")=>dirt+=*n,None=>other+=*n}}
+                return format!("Mira: Mochila: {}/36 espaços ocupados; {oak} tábuas de carvalho, {cobble} pedregulhos, {logs} troncos de carvalho, {sticks} gravetos, {tables} bancadas de trabalho, {iron} barras de ferro, {dirt} terras e {other} outros itens. A mão secundária é separada.",before.len());
             }
             let Some(level)=e.level(host).filter(|l|l.in_place(host))else{return "Mira: Mundo indisponível.".into();};
             let Some(tick)=level.game_time(host)else{return "Mira: Tempo do mundo indisponível.".into();};
@@ -669,7 +669,7 @@ mod native {
             let (stages,after,equip)=if let Some((_,_,r))=existing.into_iter().next(){
                 let (after,changes)=withdraw(base,&r,1).ok_or_else(||"Ferramenta indisponível.".to_string())?;
                 (Vec::new(),after.clone(),Some(HandStage{resource:r,changes,after}))
-            }else if kind==crate::work::MineKind::Wood{
+            }else if matches!(kind,crate::work::MineKind::Wood|crate::work::MineKind::Dirt){
                 if stow.is_none(){return Err("Não consegui confirmar uma forma segura de cortar este bloco.".into());}
                 (Vec::new(),base.clone(),None)
             }else{

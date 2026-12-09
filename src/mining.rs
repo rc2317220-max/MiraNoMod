@@ -58,7 +58,7 @@ mod native{
     pub fn valid(host:&dyn Host,p:PlayerRef,e:EntityRef,level:LevelRef,t:Target)->bool{
         let Some(pos)=e.position(host)else{return false;};let Some(player)=p.entity().position(host)else{return false;};
         let Some(feet)=foot(pos)else{return false;};
-        if t.at[1]<feet[1]||supports(t.at,pos)||supports(t.at,player)||level.entity_ticking(host,t.at)!=Some(true)
+        if t.at[1]<t.kind.minimum_y(feet[1])||supports(t.at,pos)||supports(t.at,player)||level.entity_ticking(host,t.at)!=Some(true)
             ||level.block_state(host,t.at)!=Some(t.state)||!t.state.block().id(host).is_some_and(|id|t.kind.matches(id))
             ||host.block_states().has_block_entity(t.state)!=Some(false){return false;}
         let Some([min_x,min_z,max_x,max_z])=level.world_border(host)else{return false;};
@@ -67,7 +67,7 @@ mod native{
         let Some(y)=t.at[1].checked_add(1)else{return false;};
         let above=[t.at[0],y,t.at[2]];
         level.entity_ticking(host,above)==Some(true)
-            &&level.block(host,above).and_then(|b|b.id(host)).is_some_and(|id|!gravity(id))
+            &&level.block(host,above).and_then(|b|b.id(host)).is_some_and(|id|!gravity(id)&&(t.kind!=MineKind::Dirt||matches!(id,"minecraft:air"|"minecraft:cave_air"|"minecraft:void_air")))
     }
     pub fn tool_and_speed(host:&mut dyn ServerHost,e:EntityRef,level:LevelRef,t:Target)->Option<(Option<ItemStack>,f32)>{
         let place=ItemPlace::Equipment{entity:e.id(),slot:EquipmentSlot::MainHand};
@@ -87,7 +87,12 @@ mod native{
     fn select(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,level:LevelRef,kind:MineKind,alternatives:&Alternatives,protected:&BTreeSet<work::Cell>,supply:bool)->Option<Target>{
         let eye=e.eye_position(host)?;let [_,pitch]=e.rotation(host)?;let yaw=e.head_yaw(host)?;
         let mut candidates=Vec::new();
-        for end in crate::materials::rays(eye,f64::from(yaw),f64::from(pitch))?{
+        let mut rays=crate::materials::rays(eye,f64::from(yaw),f64::from(pitch))?;
+        if kind==MineKind::Dirt{
+            // Explicit ground survey: ordinary forward rays miss flat terrain.
+            rays.extend(crate::materials::rays(eye,f64::from(yaw),55.)?);
+        }
+        for end in rays{
             let Ok(ClipOutcome::Hit(hit))=level.clip(host,eye,end,ClipBlock::Outline,ClipFluid::Any,CollisionContext::Entity(e))else{continue;};
             if hit.miss||hit.inside||hit.world_border||alternatives.contains(hit.block)||protected.contains(&hit.block)||candidates.iter().any(|(_,t):&(f64,Target)|t.at==hit.block){continue;}
             let Some(state)=level.block_state(host,hit.block)else{continue;};
@@ -105,7 +110,7 @@ mod native{
         for dy in [0,1,-1]{for dx in -2..=2{for dz in -2..=2{
             let (Some(x),Some(y),Some(z))=(t.at[0].checked_add(dx),feet[1].checked_add(dy),t.at[2].checked_add(dz))else{continue;};
             let at=[x,y,z];
-            if at==feet||at[1]>t.at[1]||!crate::perception::walk_cell(host,level,eye,at,Some(t.at)){continue;}
+            if at==feet||t.kind.minimum_y(at[1])>t.at[1]||!crate::perception::walk_cell(host,level,eye,at,Some(t.at)){continue;}
             let [x,_,z]=center(at);let from=[x,f64::from(at[1])+height,z];
             if ray(host,e,level,from,t.at).is_some_and(|d|d<=2.9){choices.push((super::super::dist(pos,from),at));}
         }}}
@@ -229,7 +234,7 @@ mod native{
                 let Some(goals)=approaches(host,self.body,self.level,t)else{return self.replace_target(host,mob,t,"Esgotei as alternativas de aproximação segura.");};
                 let level=self.level;
                 self.nav.visit(pos);
-                let Some(step)=self.nav.plan_to_any(pos,&goals,now,true,|a,b|b[1]<=t.at[1]&&crate::perception::walk_edge(host,level,eye,a,b,Some(t.at)))else{return self.replace_target(host,mob,t,"Esgotei os caminhos seguros para os alvos observados.");};
+                let Some(step)=self.nav.plan_to_any(pos,&goals,now,true,|a,b|t.kind.minimum_y(b[1])<=t.at[1]&&crate::perception::walk_edge(host,level,eye,a,b,Some(t.at)))else{return self.replace_target(host,mob,t,"Esgotei os caminhos seguros para os alvos observados.");};
                 if step.issue{
                     let [x,y,z]=step.cell;let at=[f64::from(x)+0.5,f64::from(y),f64::from(z)+0.5];
                     if mob.move_to_path(host,vec![PathNode::new(at)],0.9).is_ok(){self.nav.accepted(step.cell);}

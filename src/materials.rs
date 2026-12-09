@@ -22,15 +22,15 @@ impl Transfer {
     }
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub enum FarmItem{Cane,Piston,Observer,Redstone,Hopper,Chest}
+pub enum FarmItem{Cane,Piston,Observer,Redstone,Hopper,Chest,Dirt}
 impl FarmItem{
-    pub fn id(self)->&'static str{match self{Self::Cane=>"minecraft:sugar_cane",Self::Piston=>"minecraft:piston",Self::Observer=>"minecraft:observer",Self::Redstone=>"minecraft:redstone",Self::Hopper=>"minecraft:hopper",Self::Chest=>"minecraft:chest"}}
-    pub fn label(self)->&'static str{match self{Self::Cane=>"canas-de-açúcar",Self::Piston=>"pistões",Self::Observer=>"observadores",Self::Redstone=>"pós de redstone",Self::Hopper=>"funis",Self::Chest=>"baús"}}
+    pub fn id(self)->&'static str{match self{Self::Cane=>"minecraft:sugar_cane",Self::Piston=>"minecraft:piston",Self::Observer=>"minecraft:observer",Self::Redstone=>"minecraft:redstone",Self::Hopper=>"minecraft:hopper",Self::Chest=>"minecraft:chest",Self::Dirt=>"minecraft:dirt"}}
+    pub fn label(self)->&'static str{match self{Self::Cane=>"canas-de-açúcar",Self::Piston=>"pistões",Self::Observer=>"observadores",Self::Redstone=>"pós de redstone",Self::Hopper=>"funis",Self::Chest=>"baús",Self::Dirt=>"blocos de terra"}}
     pub fn parse(s:&str)->Option<Self>{Some(match s{
         "cana"|"canas"|"cana-de-açúcar"|"canas-de-açúcar"|"cana de açúcar"=>Self::Cane,
         "pistão"|"pistao"|"pistões"|"pistoes"=>Self::Piston,"observador"|"observadores"=>Self::Observer,
         "redstone"|"pó de redstone"|"pós de redstone"=>Self::Redstone,
-        "funil"|"funis"=>Self::Hopper,"baú"|"bau"|"baús"|"baus"=>Self::Chest,_=>return None,
+        "funil"|"funis"=>Self::Hopper,"baú"|"bau"|"baús"|"baus"=>Self::Chest,"terra"|"terras"|"bloco de terra"|"blocos de terra"=>Self::Dirt,_=>return None,
     })}
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -216,6 +216,7 @@ mod tests {
         assert_eq!(parse_pack("receba 5 canas da minha mão na mochila").and_then(PackRequest::receive_spec),Some(("minecraft:sugar_cane",5)));
         assert_eq!(parse_pack("me entregue 2 observadores da mochila"),Some(PackRequest::DeliverFarm(FarmItem::Observer,2)));
         assert_eq!(parse_pack("receba 4 pistões do baú na mochila"),None);
+        assert_eq!(parse_pack("me entregue 5 blocos de terra da mochila"),Some(PackRequest::DeliverFarm(FarmItem::Dirt,5)));
     }
     #[test]fn explicit_give(){assert_eq!(parse("pegue 15 tábuas de carvalho da minha mão"),Some(Transfer::Material{give:true,kind:Material::Oak,count:15}));}
     #[test]fn exact_return(){assert_eq!(parse("devolva quinze pedregulhos"),Some(Transfer::Material{give:false,kind:Material::Cobble,count:15}));}
