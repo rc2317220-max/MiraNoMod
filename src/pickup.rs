@@ -33,6 +33,10 @@ fn offered(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,target:EntityRef,lev
 fn slot(e:EntityRef)->ItemPlace{ItemPlace::Equipment{entity:e.id(),slot:EquipmentSlot::OffHand}}
 impl Pickup{
     pub fn start(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,kind:Material,now:u64)->Option<Self>{
+        Self::start_id(host,p,e,materials::kind_id(kind),now)
+    }
+    pub fn start_id(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,item_id:&str,now:u64)->Option<Self>{
+        if !crate::slot_knowledge::valid(item_id)||item_id=="minecraft:air"{return None;}
         let level=e.level(host)?;
         if !available(host,p,e,level){return None;}
         let destination=handover::read_place(host,&slot(e))?;
@@ -47,7 +51,7 @@ impl Pickup{
         let mut best=None;
         for target in candidates{
             let Some(stack)=offered(host,p,e,target,level)else{continue;};
-            if stack.item().id(host)!=Some(materials::kind_id(kind)){continue;}
+            if stack.item().id(host)!=Some(item_id){continue;}
             let Some((take,left,total))=materials::pickup_counts(stack.count(),destination.as_ref().map_or(0,|s|s.count()),destination.as_ref().is_none_or(|s|handover::compatible(&stack,s)))else{continue;};
             let Some(uuid)=target.uuid(host).filter(|n|*n!=0)else{continue;};
             let Some(at)=target.position(host)else{continue;};
