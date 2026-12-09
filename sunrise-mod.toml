@@ -1,6 +1,6 @@
 id = "mira"
 name = "Mira"
-version = "0.1.0-alpha.23"
+version = "0.1.0-alpha.24"
 description = "Mira — corpo nativo para inteligência Manus, voz ElevenLabs e modelo R08."
 side = "both"
 authors = []
