@@ -74,7 +74,7 @@ impl Settings{
             let path=host.config_dir().join(FILE);let draft=Draft::load(&path);
             *state.lock().unwrap_or_else(|e|e.into_inner())=Some((path,draft));true
         };
-        if r.register_config_screen(Arc::new(factory)).is_err(){eprintln!("[mira voice] config screen registration failed");}
+        match r.register_config_screen(Arc::new(factory)){Ok(())=>eprintln!("[mira config] native Config factory registered"),Err(err)=>eprintln!("[mira config] factory registration failed: {err:?}")}
     }
     pub fn close(&self){*self.draft.lock().unwrap_or_else(|e|e.into_inner())=None;self.manus.close();}
     pub fn init(&self,host:&dyn ClientHost,event:&mut ScreenInitPostEvent<'_>){
