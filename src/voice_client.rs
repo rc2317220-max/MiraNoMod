@@ -3,19 +3,20 @@
 //! No runtime download, raw chat speech, or automatic robotic fallback.
 use mod_api::*;
 use std::{sync::{Arc,Mutex},time::Instant};
-use crate::voice::{self,Speech,Queue,Worker,Pcm,Tone};
+use crate::voice::{self,Speech,Queue,Worker,Tone,StreamFeed};
 const CHANNEL:&str="mira:voice_v1";
 type Scope=(LevelRef,EntityRef);
 #[derive(Clone)]
 pub struct ClientVoice{state:Arc<Mutex<State>>}
 struct Playing{handle:AudioStreamRef,scope:Scope,tone:Tone}
-struct State{clock:Instant,level:Option<LevelRef>,queue:Queue<Scope>,worker:Option<Worker<Scope>>,ready:Option<(voice::Job<Scope>,Pcm)>,playing:Option<Playing>,backend_failed:bool}
+struct Pending{job:voice::Job<Scope>,feed:Arc<StreamFeed>,submitted:u64}
+struct State{clock:Instant,level:Option<LevelRef>,queue:Queue<Scope>,worker:Option<Worker<Scope>>,pending:Option<Pending>,playing:Option<Playing>,backend_failed:bool}
 impl State{
     fn now(&self)->u64{self.clock.elapsed().as_millis().min(u128::from(u64::MAX)) as u64}
-    fn reset(&mut self,level:Option<LevelRef>){if let Some(w)=&self.worker{w.cancel();}self.level=level;self.queue.reset();self.ready=None;self.playing=None;self.backend_failed=false;}
+    fn reset(&mut self,level:Option<LevelRef>){if let Some(w)=&self.worker{w.cancel();}self.level=level;self.queue.reset();if let Some(p)=self.pending.take(){p.feed.abort();}self.playing=None;self.backend_failed=false;}
 }
-impl Default for ClientVoice{fn default()->Self{Self{state:Arc::new(Mutex::new(State{clock:Instant::now(),level:None,queue:Queue::new(),worker:None,ready:None,playing:None,backend_failed:false}))}}}
-struct Source(voice::Clip);
+impl Default for ClientVoice{fn default()->Self{Self{state:Arc::new(Mutex::new(State{clock:Instant::now(),level:None,queue:Queue::new(),worker:None,pending:None,playing:None,backend_failed:false}))}}}
+struct Source(voice::StreamClip);
 impl AudioStream for Source{fn read(&mut self,pcm:&mut[i16])->usize{self.0.read(pcm)}}
 fn level(host:&dyn ClientHost)->Option<LevelRef>{host.local_player()?.entity().level(host)}
 fn scope_valid(host:&dyn ClientHost,scope:Scope)->bool{
@@ -41,53 +42,53 @@ impl ClientVoice{
     pub fn reset(&self){self.state.lock().unwrap_or_else(|e|e.into_inner()).reset(None);}
     pub fn tick(&self,host:&dyn ClientHost){
         let current=level(host);
-        // No engine host calls inside the synthesis worker. The mixer receives
-        // an owned clip; no lock or IO inside AudioStream::read.
-        let playing_scope={let s=self.state.lock().unwrap_or_else(|e|e.into_inner());s.playing.as_ref().map(|p|p.scope)};
-        let still_tracked=playing_scope.is_some_and(|s|scope_valid(host,s));
+        // Keep one bounded producer and one mixer stream. The latter can start
+        // after 250 ms of PCM, before the HTTP response reaches EOF.
         let mut state=self.state.lock().unwrap_or_else(|e|e.into_inner());
         if state.level!=current{state.reset(current);}
         if current.is_none(){return;}
         let now=state.now();
-        if let Some(p)=state.playing.as_ref(){
-            let tone=p.tone;let stopped=p.handle.state()!=AudioStreamState::Playing;
-            if stopped||!still_tracked||state.queue.higher_than(tone,now){state.playing=None;}
+        if let Some((scope,tone,stopped))=state.playing.as_ref().map(|p|(p.scope,p.tone,p.handle.state()!=AudioStreamState::Playing)){
+            if stopped||!scope_valid(host,scope)||state.queue.higher_than(tone,now){state.playing=None;}
         }
-        {
-            let State{worker,queue,..}=&mut *state;
-            if let Some(w)=worker.as_ref(){w.preempt(queue,now);}
-        }
+        {let State{worker,queue,..}=&mut *state;if let Some(w)=worker.as_ref(){w.preempt(queue,now);}}
         if let Some((job,result))=state.worker.as_mut().and_then(Worker::poll){
-            match result{
-                Ok(pcm) if state.queue.live(&job,now)&&!state.queue.higher_than(job.speech.tone,now)=>state.ready=Some((job,pcm)),
-                Err("voice cancelled")=>{},
-                Err(reason)=>eprintln!("[mira voice] {reason}"),
-                _=>{}
+            // Audio is already being fed to the mixer; never enqueue the full clip again.
+            if let Err(reason)=result{if reason!="voice cancelled"{eprintln!("[mira voice] {reason}");}
+                if state.pending.as_ref().is_some_and(|p|p.job.speech.serial==job.speech.serial){state.pending=None;}
             }
         }
-        if state.ready.as_ref().is_some_and(|(j,_)|!state.queue.live(j,now)){state.ready=None;}
-        let ready_tone=state.ready.as_ref().map(|(j,_)|j.speech.tone);
-        if ready_tone.is_some_and(|t|state.queue.higher_than(t,now)){state.ready=None;}
-        if state.playing.is_none()&&state.ready.is_some(){
-            let (job,pcm)=state.ready.take().unwrap();drop(state);
-            if !scope_valid(host,job.scope){return;}
-            let spec=StreamSpec::new(SoundSource::Voice,1,pcm.rate()).with_placement(StreamPlacement::Entity(job.scope.1)).with_range(16.);
-            match host.open_audio_stream(&spec,Box::new(Source(voice::Clip::new(pcm)))){Ok(handle)=>{
+        if let Some((job,feed))=state.pending.as_ref().map(|p|(p.job.clone(),p.feed.clone())){
+            if feed.aborted()||!state.queue.live(&job,now)||!scope_valid(host,job.scope)||state.queue.higher_than(job.speech.tone,now){
+                feed.abort();state.pending=None;if let Some(w)=&state.worker{w.cancel();}
+            }
+        }
+        if state.playing.is_none()&&state.pending.as_ref().is_some_and(|p|p.feed.ready()){
+            let p=state.pending.take().expect("pending checked");drop(state);
+            if !scope_valid(host,p.job.scope){p.feed.abort();return;}
+            let spec=StreamSpec::new(SoundSource::Voice,1,voice::STREAM_RATE).with_placement(StreamPlacement::Entity(p.job.scope.1)).with_range(16.);
+            match host.open_audio_stream(&spec,Box::new(Source(voice::StreamClip::new(p.feed.clone())))){Ok(handle)=>{
                 let mut state=self.state.lock().unwrap_or_else(|e|e.into_inner());
-                if state.queue.live(&job,state.now())&&state.level==Some(job.scope.0){state.playing=Some(Playing{handle,scope:job.scope,tone:job.speech.tone});}
-            },Err(reason)=>eprintln!("[mira voice] mixer refused: {reason}")}
+                if state.queue.live(&p.job,state.now())&&state.level==Some(p.job.scope.0){
+                    eprintln!("[mira voice] mixer opened {} ms after submit",state.now().saturating_sub(p.submitted));
+                    state.playing=Some(Playing{handle,scope:p.job.scope,tone:p.job.speech.tone});
+                }else{p.feed.abort();}
+            },Err(reason)=>{p.feed.abort();eprintln!("[mira voice] mixer refused: {reason}");}}
             return;
         }
         if state.worker.as_ref().is_some_and(Worker::failed){state.worker=None;state.backend_failed=true;eprintln!("[mira voice] worker disconnected");}
-        if state.ready.is_some()||state.backend_failed{return;}
-        // At most one in-flight job. Create a worker only when there is speech.
+        if state.pending.is_some()||state.backend_failed{return;}
         if state.worker.as_ref().is_some_and(|w|!w.idle()){return;}
         let Some(job)=state.queue.take(now)else{return;};
+        if !scope_valid(host,job.scope){return;}
         if state.worker.is_none(){
             let backend=crate::voice_elevenlabs::ElevenLabs::new(host.config_dir().join("mira/voice/elevenlabs.json"));
             match Worker::new(backend){Ok(w)=>state.worker=Some(w),Err(_)=>{state.backend_failed=true;eprintln!("[mira voice] worker creation failed");return;}}
         }
-        if !state.worker.as_mut().is_some_and(|w|w.submit(job)){state.backend_failed=true;}
+        let feed=Arc::new(StreamFeed::new());
+        if state.worker.as_mut().is_some_and(|w|w.submit_progressive(job.clone(),feed.clone())){
+            state.pending=Some(Pending{job,feed,submitted:now});
+        }else{state.backend_failed=true;}
     }
 }
 pub fn send(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,serial:u64,line:&str,tone:Tone){

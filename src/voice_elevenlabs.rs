@@ -59,7 +59,7 @@ fn decode_pcm(bytes:&[u8])->Result<Pcm,&'static str>{
     if bytes.is_empty()||bytes.len()%2!=0||bytes.len()>MAX_PCM{return Err("ElevenLabs invalid PCM length");}
     Pcm::new(RATE,bytes.chunks_exact(2).map(|b|i16::from_le_bytes([b[0],b[1]])).collect()).ok_or("ElevenLabs invalid PCM")
 }
-struct Session { config:Config, client:Agent, remaining:usize, halted:bool }
+struct Session { config:Config, client:Agent, remaining:usize, halted:bool, cache:std::collections::VecDeque<(String,Pcm)> }
 impl Session {
     fn load(path:&Path)->Result<Self,&'static str>{
         let config=read_config(path)?;
@@ -68,21 +68,28 @@ impl Session {
             .timeout_connect(Duration::from_secs(3)).timeout(Duration::from_secs(12))
             .build();
         let remaining=config.limit;
-        Ok(Self{config,client,remaining,halted:false})
+        Ok(Self{config,client,remaining,halted:false,cache:std::collections::VecDeque::new()})
     }
-    fn render(&mut self,s:&Speech,cancel:&AtomicBool)->Result<Pcm,&'static str>{
+    fn render(&mut self,s:&Speech,cancel:&AtomicBool,feed:Option<&voice::StreamFeed>)->Result<Pcm,&'static str>{
         if cancel.load(Ordering::Relaxed){return Err("voice cancelled");}
-        if self.halted{return Err("ElevenLabs stopped for this session");}
         let text=render_text(s,self.config.preview)?;
+        // Exact rendered-text cache, scoped to the fixed session config. No disk or API charge.
+        if let Some(i)=self.cache.iter().position(|(k,_)|k==&text){
+            let entry=self.cache.remove(i).expect("cache index");let pcm=entry.1.clone();self.cache.push_back(entry);
+            if let Some(feed)=feed{feed.publish(pcm.samples())?;}
+            eprintln!("[mira voice] cache hit");return Ok(pcm);
+        }
+        if self.halted{return Err("ElevenLabs stopped for this session");}
         let cost=text.chars().count();
         if cost>self.remaining{self.halted=true;return Err("ElevenLabs local character limit reached");}
         // Charge attempts conservatively before network IO; this is a character
         // guard, not an authoritative provider credit balance.
         self.remaining-=cost;
-        let url=format!("https://api.elevenlabs.io/v1/text-to-speech/{}?output_format=pcm_24000",self.config.voice_id);
+        let url=format!("https://api.elevenlabs.io/v1/text-to-speech/{}/stream?output_format=pcm_24000",self.config.voice_id);
+        let started=std::time::Instant::now();
         let timeout=if s.tone==Tone::Alert{7}else{12};
         if cancel.load(Ordering::Relaxed){return Err("voice cancelled");}
-        let body=json!({"text":text,"model_id":MODEL,"language_code":"pt"}).to_string();
+        let body=json!({"text":&text,"model_id":MODEL,"language_code":"pt"}).to_string();
         let response=match self.client.post(&url).set("xi-api-key",&self.config.key)
             .set("Content-Type","application/json").set("Accept","audio/pcm, application/octet-stream")
             .timeout(Duration::from_secs(timeout)).send_string(&body){
@@ -98,16 +105,25 @@ impl Session {
         if !matches!(kind,"audio/pcm"|"audio/x-pcm"|"audio/raw"|"application/octet-stream"){return Err("ElevenLabs unexpected audio format");}
         if response.header("Content-Length").and_then(|n|n.parse::<u64>().ok()).is_some_and(|n|n>MAX_PCM as u64){return Err("ElevenLabs audio too large");}
         let mut response=response.into_reader();
-        let mut bytes=Vec::new();let mut buf=[0u8;8192];
+        let mut bytes=Vec::new();let mut buf=[0u8;8192];let mut published=0usize;
         loop{
             if cancel.load(Ordering::Relaxed){return Err("voice cancelled");}
             let n=response.read(&mut buf).map_err(|_|"ElevenLabs audio read failed")?;
             if n==0{break;}
             if bytes.len()+n>MAX_PCM{return Err("ElevenLabs audio too large");}
+            if bytes.is_empty(){eprintln!("[mira voice] first PCM bytes {} ms",started.elapsed().as_millis());}
             bytes.extend_from_slice(&buf[..n]);
+            let complete=bytes.len()/2*2;
+            if let Some(feed)=feed{
+                if complete>published{let samples:Vec<_>=bytes[published..complete].chunks_exact(2).map(|b|i16::from_le_bytes([b[0],b[1]])).collect();feed.publish(&samples)?;published=complete;}
+            }
         }
         if cancel.load(Ordering::Relaxed){return Err("voice cancelled");}
-        decode_pcm(&bytes)
+        let pcm=decode_pcm(&bytes)?;
+        eprintln!("[mira voice] complete PCM {} ms",started.elapsed().as_millis());
+        // At most 12 entries AND one million samples (about 2 MB PCM).
+        while self.cache.len()>=12||self.cache.iter().map(|(_,p)|p.samples().len()).sum::<usize>()+pcm.samples().len()>1_000_000{if self.cache.pop_front().is_none(){break;}}
+        self.cache.push_back((text,pcm.clone()));Ok(pcm)
     }
 }
 pub struct ElevenLabs { path:PathBuf, session:Option<Result<Session,&'static str>> }
@@ -116,16 +132,20 @@ impl ElevenLabs {
 }
 impl Synth for ElevenLabs{
     fn synthesize(&mut self,s:&Speech)->Result<Pcm,&'static str>{self.synthesize_cancellable(s,&AtomicBool::new(false))}
-    fn synthesize_cancellable(&mut self,s:&Speech,cancel:&AtomicBool)->Result<Pcm,&'static str>{
+    fn synthesize_cancellable(&mut self,s:&Speech,cancel:&AtomicBool)->Result<Pcm,&'static str>{self.render(s,cancel,None)}
+    fn synthesize_progressive(&mut self,s:&Speech,cancel:&AtomicBool,feed:&voice::StreamFeed)->Result<Pcm,&'static str>{self.render(s,cancel,Some(feed))}
+}
+impl ElevenLabs{
+    fn render(&mut self,s:&Speech,cancel:&AtomicBool,feed:Option<&voice::StreamFeed>)->Result<Pcm,&'static str>{
         if cancel.load(Ordering::Relaxed){return Err("voice cancelled");}
         let path=&self.path;
         match self.session.get_or_insert_with(||Session::load(path)){
             Ok(session)=>{
                 let current=read_config(path)?;
-                if current.key!=session.config.key||current.voice_id!=session.config.voice_id||current.limit!=session.config.limit{
+                if current.key!=session.config.key||current.voice_id!=session.config.voice_id||current.limit!=session.config.limit||current.preview!=session.config.preview{
                     return Err("ElevenLabs configuration changed; restart game");
                 }
-                session.render(s,cancel)
+                session.render(s,cancel,feed)
             },
             Err(reason)=>Err(*reason),
         }
