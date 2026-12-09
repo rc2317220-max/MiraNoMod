@@ -18,6 +18,8 @@ mod voice_elevenlabs;
 mod voice_client;
 mod voice_settings;
 mod manus;
+mod manus_settings;
+mod manus_perception;
 mod construction;
 mod engineering;
 mod engineering_host;
@@ -465,6 +467,11 @@ impl MiraMod {
             "follow"=>Some(D::Follow),"stay"=>Some(D::Stay),"autonomous"=>Some(D::Autonomous),
             "status"=>Some(D::Status),"inventory"=>Some(D::Pack(materials::PackRequest::Status)),"experience"=>Some(D::Experience),
             "cancel"=>Some(D::Work(work::Request::Cancel)),
+            "observe"=>return format!("Observação real: {}",self.cloud_context(host,p,e)),
+            "store"=>Some(D::Pack(materials::PackRequest::Store)),
+            "stow"=>Some(D::Pack(materials::PackRequest::StowTool)),
+            "equip"=>materials::CraftProduct::ALL.into_iter().find(|k|k.output_id()==d.item.as_str()&&k.station()).map(|k|D::Pack(materials::PackRequest::Equip(k))),
+            "survey"=>match d.item.as_str(){"minecraft:oak_log"=>Some(D::Survey(materials::Search::Wood)),"minecraft:cobblestone"=>Some(D::Survey(materials::Search::Stone)),_=>None},
             "mine" if (1..=16).contains(&d.count)=>knowledge::by_name(&d.item).map(|k|D::Work(work::Request::Mine(k,d.count))),
             "acquire" if (1..=64).contains(&d.count)=>{
                 if let Some(item)=cognition::known_id(&d.item){Some(D::Work(work::Request::Acquire(cognition::Goal{item,count:d.count})))}
@@ -499,7 +506,8 @@ impl MiraMod {
         let inventory=self.pack.goal_stock(host,e);
         let energy=self.pack.energy(host,e).map(|n|n.bars());
         let safe=self.ready_for_work(host,e);
-        format!("Vida: {health:?}; energia: {energy:?}; posição Mira: {pos:?}; posição jogador: {player_pos:?}; modo: {movement}; mochila: {inventory:?}; condições seguras: {safe}; tarefa ativa: {}",self.has_work(e))
+        let scene=manus_perception::snapshot(host,e);
+        format!("Vida: {health:?}; energia: {energy:?}; posição Mira: {pos:?}; posição jogador: {player_pos:?}; modo: {movement}; mochila: {inventory:?}; condições seguras: {safe}; tarefa ativa: {}; percepção: {scene}",self.has_work(e))
     }
     fn cloud_feedback(&self,line:&str){
         self.manus.lock().unwrap_or_else(|e|e.into_inner()).record(line);
@@ -1123,6 +1131,7 @@ impl Hooks for MiraMod {
         if let Err(err)=r.register_config(ConfigSpec::new(ConfigKind::Client,voice_elevenlabs::DEFAULT_CONFIG).file("mira/voice/elevenlabs.json"),None){
             eprintln!("[mira voice] config registration failed: {err}");
         }
+        if let Err(err)=r.register_config(ConfigSpec::new(ConfigKind::Client,manus::DEFAULT_CONFIG).file(manus::LOCAL_FILE),None){eprintln!("[mira manus] config registration failed: {err}");}
         self.voice_client.register(r);
         self.voice_settings.register(r);
     }
@@ -1130,6 +1139,7 @@ impl Hooks for MiraMod {
     fn screen_closing(&self,_host:&dyn ClientHost,event:&mut ScreenClosingEvent<'_>){if event.screen.mod_screen==Some("mira"){self.voice_settings.close();}}
     fn client_tick_post(&self,host:&mut dyn ClientHost,_event:&mut ClientTickPostEvent){
 
+        manus::set_client_path(host.config_dir().join(manus::LOCAL_FILE));
         self.voice_client.tick(host);
 
     }
