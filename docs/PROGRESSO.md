@@ -334,3 +334,6 @@ Baú simples/barril: inspeção, transferência real com journal e recibo bilate
 
 ## KNOW-02 — vocabulário aberto de fabricação (2026-12-09)
 - Lexicon gerado dos componentes item_name e traduções PT-BR: 1.658/1.658 itens no pacote real. Parser aceita nomes arbitrários, normaliza acentos, plural simples derivado e esclarece colisões sem escolher item por aproximação. Catálogo instalado também assume pedidos antigos de fabricação; só ausência do arquivo permite caminho legado. Três novos testes escritos; não executados. Dados do pacote não redistribuídos no Git. Próximo: cache/registro ativo, oferta de itens genéricos, remoção validada de executores fechados internos.
+
+## VOICE-03 — reprodução sob carga (2026-12-09)
+- Relato do usuário: voz engasgando no Android. Fonte pinada confirma mixer pull independente de tick, silêncio em underrun, sem controle público de prebuffer. Evitar inferência concorrente com reprodução, reduzir prioridade apenas do worker Linux/Android, interromper fala apenas por alerta crítico, copiar PCM contíguo, rampas de 2 ms nos segmentos, telemetria de frames entregues/duração/RTF. Três regressões escritas, não executadas nesta sessão. Não atribuir causa confirmada sem log/dispositivo.

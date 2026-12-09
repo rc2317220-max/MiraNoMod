@@ -89,12 +89,15 @@ impl Synth for Kokoro{
             let req=SynthesisRequest::new(part).with_language("pt-br").with_voice("pf_dora").with_speed(speed);
             let audio=model.synthesize(&req).map_err(|_|"neural synthesis failed")?;
             if audio.sample_rate!=RATE||audio.samples.len()>CAP-out.len()||audio.samples.is_empty()||audio.samples.iter().any(|s|!s.is_finite()){return Err("invalid neural PCM");}
+            let start=out.len();
             out.extend(audio.samples.into_iter().map(|x|(x.clamp(-1.0,1.0)*32767.0).round() as i16));
+            crate::voice::soften_edges(&mut out[start..],RATE);
         }
         if cancel.load(Ordering::Relaxed){return Err("voice cancelled");}
         let pcm=Pcm::new(RATE,out).ok_or("invalid neural PCM")?;
         self.cache_put(s,&pcm);
-        eprintln!("[mira voice] synthesis {} ms, {} frames",started.elapsed().as_millis(),pcm.samples().len());
+        let ms=started.elapsed().as_millis();let audio_ms=pcm.samples().len() as u128*1000/u128::from(RATE);
+        eprintln!("[mira voice] synthesis {ms}ms, audio {audio_ms}ms, RTF {:.3}",ms as f64/audio_ms.max(1) as f64);
         Ok(pcm)
     }
 }

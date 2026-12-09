@@ -2,21 +2,27 @@
 //! The server sends only its own private Mira reply, never the player's raw chat.
 //! No runtime download, raw chat speech, or automatic robotic fallback.
 use mod_api::*;
-use std::{sync::{Arc,Mutex},time::Instant};
+use std::{sync::{Arc,Mutex,atomic::{AtomicUsize,Ordering}},time::Instant};
 use crate::voice::{self,Speech,Queue,Worker,Pcm,Tone};
 const CHANNEL:&str="mira:voice_v1";
 type Scope=(LevelRef,EntityRef);
 #[derive(Clone)]
 pub struct ClientVoice{state:Arc<Mutex<State>>}
-struct Playing{handle:AudioStreamRef,scope:Scope,tone:Tone}
+struct Playing{handle:AudioStreamRef,scope:Scope,tone:Tone,started:Instant,frames:usize,rate:u32,pulled:Arc<AtomicUsize>}
+impl Playing{
+    fn report(&self,reason:&str){
+        let delivered=self.pulled.load(Ordering::Relaxed);
+        eprintln!("[mira voice] playback {reason}: elapsed={}ms nominal={}ms pulled={delivered}/{} frames",self.started.elapsed().as_millis(),self.frames as u64*1000/u64::from(self.rate),self.frames);
+    }
+}
 struct State{clock:Instant,level:Option<LevelRef>,queue:Queue<Scope>,worker:Option<Worker<Scope>>,ready:Option<(voice::Job<Scope>,Pcm)>,playing:Option<Playing>,backend_failed:bool}
 impl State{
     fn now(&self)->u64{self.clock.elapsed().as_millis().min(u128::from(u64::MAX)) as u64}
     fn reset(&mut self,level:Option<LevelRef>){if let Some(w)=&self.worker{w.cancel();}self.level=level;self.queue.reset();self.ready=None;self.playing=None;self.backend_failed=false;}
 }
 impl Default for ClientVoice{fn default()->Self{Self{state:Arc::new(Mutex::new(State{clock:Instant::now(),level:None,queue:Queue::new(),worker:None,ready:None,playing:None,backend_failed:false}))}}}
-struct Source(voice::Clip);
-impl AudioStream for Source{fn read(&mut self,pcm:&mut[i16])->usize{self.0.read(pcm)}}
+struct Source{clip:voice::Clip,pulled:Arc<AtomicUsize>}
+impl AudioStream for Source{fn read(&mut self,pcm:&mut[i16])->usize{let n=self.clip.read(pcm);self.pulled.fetch_add(n,Ordering::Relaxed);n}}
 fn level(host:&dyn ClientHost)->Option<LevelRef>{host.local_player()?.entity().level(host)}
 fn scope_valid(host:&dyn ClientHost,scope:Scope)->bool{
     let (l,e)=scope;
@@ -51,7 +57,9 @@ impl ClientVoice{
         let now=state.now();
         if let Some(p)=state.playing.as_ref(){
             let tone=p.tone;let stopped=p.handle.state()!=AudioStreamState::Playing;
-            if stopped||!still_tracked||state.queue.higher_than(tone,now){state.playing=None;}
+            if stopped||!still_tracked||state.queue.interrupts(tone,now){
+                if let Some(p)=state.playing.take(){p.report(if stopped{"stopped"}else if !still_tracked{"untracked"}else{"alert preemption"});}
+            }
         }
         {
             let State{worker,queue,..}=&mut *state;
@@ -59,7 +67,7 @@ impl ClientVoice{
         }
         if let Some((job,result))=state.worker.as_mut().and_then(Worker::poll){
             match result{
-                Ok(pcm) if state.queue.live(&job,now)&&!state.queue.higher_than(job.speech.tone,now)=>state.ready=Some((job,pcm)),
+                Ok(pcm) if state.queue.live(&job,now)&&!state.queue.interrupts(job.speech.tone,now)=>state.ready=Some((job,pcm)),
                 Err("voice cancelled")=>{},
                 Err(reason)=>eprintln!("[mira voice] {reason}"),
                 _=>{}
@@ -67,19 +75,22 @@ impl ClientVoice{
         }
         if state.ready.as_ref().is_some_and(|(j,_)|!state.queue.live(j,now)){state.ready=None;}
         let ready_tone=state.ready.as_ref().map(|(j,_)|j.speech.tone);
-        if ready_tone.is_some_and(|t|state.queue.higher_than(t,now)){state.ready=None;}
+        if ready_tone.is_some_and(|t|state.queue.interrupts(t,now)){state.ready=None;}
         if state.playing.is_none()&&state.ready.is_some(){
             let (job,pcm)=state.ready.take().unwrap();drop(state);
             if !scope_valid(host,job.scope){return;}
-            let spec=StreamSpec::new(SoundSource::Voice,1,pcm.rate()).with_placement(StreamPlacement::Entity(job.scope.1)).with_range(16.);
-            match host.open_audio_stream(&spec,Box::new(Source(voice::Clip::new(pcm)))){Ok(handle)=>{
+            let rate=pcm.rate();let frames=pcm.samples().len();let pulled=Arc::new(AtomicUsize::new(0));
+            let spec=StreamSpec::new(SoundSource::Voice,1,rate).with_placement(StreamPlacement::Entity(job.scope.1)).with_range(16.);
+            match host.open_audio_stream(&spec,Box::new(Source{clip:voice::Clip::new(pcm),pulled:pulled.clone()})){Ok(handle)=>{
                 let mut state=self.state.lock().unwrap_or_else(|e|e.into_inner());
-                if state.queue.live(&job,state.now())&&state.level==Some(job.scope.0){state.playing=Some(Playing{handle,scope:job.scope,tone:job.speech.tone});}
+                if state.queue.live(&job,state.now())&&state.level==Some(job.scope.0){state.playing=Some(Playing{handle,scope:job.scope,tone:job.speech.tone,started:Instant::now(),frames,rate,pulled});}
             },Err(reason)=>eprintln!("[mira voice] mixer refused: {reason}")}
             return;
         }
         if state.worker.as_ref().is_some_and(Worker::failed){state.worker=None;state.backend_failed=true;eprintln!("[mira voice] worker disconnected");}
-        if state.ready.is_some()||state.backend_failed{return;}
+        // Protect the shared mixer from neural CPU contention while audio plays.
+        // An alert first interrupts ordinary playback, then starts synthesis.
+        if state.playing.is_some()||state.ready.is_some()||state.backend_failed{return;}
         // At most one in-flight job. Create a worker only when there is speech.
         if state.worker.as_ref().is_some_and(|w|!w.idle()){return;}
         let Some(job)=state.queue.take(now)else{return;};

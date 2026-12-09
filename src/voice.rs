@@ -75,6 +75,7 @@ impl<K> Queue<K>{
         let index=self.jobs.iter().position(|j|j.speech.tone==tone)?;self.jobs.remove(index)
     }
     pub fn higher_than(&mut self,tone:Tone,now:u64)->bool{self.purge(now);self.jobs.iter().any(|j|j.speech.tone>tone)}
+    pub fn interrupts(&mut self,tone:Tone,now:u64)->bool{self.purge(now);self.jobs.iter().any(|j|interrupt(tone,j.speech.tone))}
 }
 #[derive(Clone,Debug)]
 pub struct Pcm{rate:u32,samples:Vec<i16>}
@@ -112,8 +113,42 @@ impl Pcm{
         Self::new(rate?,data?.chunks_exact(2).map(|x|i16::from_le_bytes([x[0],x[1]])).collect())
     }
 }
-pub struct Clip(std::vec::IntoIter<i16>);
-impl Clip{pub fn new(p:Pcm)->Self{Self(p.samples.into_iter())}pub fn read(&mut self,out:&mut [i16])->usize{let mut n=0;for (o,s) in out.iter_mut().zip(self.0.by_ref()){*o=s;n+=1;}n}}
+/// Only critical alerts interrupt a spoken sentence. Normal dialogue waits.
+pub fn interrupt(playing:Tone,queued:Tone)->bool{queued==Tone::Alert&&playing!=Tone::Alert}
+/// A full immutable PCM clip: no allocations, locks, decoding or inference
+/// in the shared pull worker. Return only complete frames; zero means EOF.
+pub struct Clip{samples:Vec<i16>,cursor:usize}
+impl Clip{
+    pub fn new(p:Pcm)->Self{Self{samples:p.samples,cursor:0}}
+    pub fn read(&mut self,out:&mut[i16])->usize{
+        let n=out.len().min(self.samples.len()-self.cursor);
+        out[..n].copy_from_slice(&self.samples[self.cursor..self.cursor+n]);
+        self.cursor+=n;n
+    }
+}
+/// Short edge ramps suppress discontinuities at independently synthesized
+/// segments, without deleting phonemes or inserting gaps.
+pub fn soften_edges(samples:&mut[i16],rate:u32){
+    let n=(rate as usize/500).min(samples.len()/2);
+    if n==0{return;}
+    let len=samples.len();
+    for i in 0..n{
+        samples[i]=(i32::from(samples[i])*i as i32/n as i32) as i16;
+        let j=len-1-i;samples[j]=(i32::from(samples[j])*i as i32/n as i32) as i16;
+    }
+}
+/// Lower only this Linux/Android worker's scheduling priority. On Linux
+/// nice is per thread; do not alter process-wide environment or pool settings.
+#[cfg(any(target_os="android",target_os="linux"))]
+fn lower_worker_priority(){
+    unsafe extern "C"{fn setpriority(which:i32,who:u32,prio:i32)->i32;}
+    // PRIO_PROCESS=0, who=0 selects the calling thread on Linux.
+    let result=unsafe{setpriority(0,0,5)};
+    if result!=0{eprintln!("[mira voice] could not lower synthesis worker priority");}
+}
+#[cfg(not(any(target_os="android",target_os="linux")))]
+fn lower_worker_priority(){}
+
 /// Bound each neural inference request, without splitting UTF-8 words.
 pub fn split_speech(text:&str)->Result<Vec<String>,&'static str>{
     let normalized=normalize(text);
@@ -160,7 +195,7 @@ impl<K:Send+'static> Worker<K>{
     pub fn new(mut backend:impl Synth)->std::io::Result<Self>{
         let (tx,work)=mpsc::sync_channel::<(Job<K>,Arc<AtomicBool>)>(1);
         let (done,rx)=mpsc::sync_channel(1);
-        thread::Builder::new().name("mira-tts".into()).spawn(move||loop{
+        thread::Builder::new().name("mira-tts".into()).spawn(move||{lower_worker_priority();loop{
             let (job,cancel)=match work.recv_timeout(std::time::Duration::from_secs(60)){
                 Ok(job)=>job,
                 Err(mpsc::RecvTimeoutError::Timeout)=>{
@@ -174,7 +209,7 @@ impl<K:Send+'static> Worker<K>{
             let result=result.unwrap_or(Err("backend panic"));
             let result=if cancel.load(Ordering::Relaxed){Err("voice cancelled")}else{result};
             if done.send((job,result)).is_err()||panicked{break;}
-        })?;
+        }})?;
         Ok(Self{tx,rx,flight:None,failed:false})
     }
     pub fn idle(&self)->bool{self.flight.is_none()&&!self.failed}
@@ -182,7 +217,7 @@ impl<K:Send+'static> Worker<K>{
     pub fn cancel(&self){if let Some(f)=&self.flight{f.cancel.store(true,Ordering::Relaxed);}}
     pub fn preempt(&self,queue:&mut Queue<K>,now:u64){
         if let Some(f)=&self.flight{
-            if f.epoch!=queue.epoch()||now>=f.deadline||queue.higher_than(f.tone,now){self.cancel();}
+            if f.epoch!=queue.epoch()||now>=f.deadline||queue.interrupts(f.tone,now){self.cancel();}
         }
     }
     pub fn submit(&mut self,j:Job<K>)->bool{
@@ -236,6 +271,9 @@ impl Synth for HostEspeak{
  #[test]fn expiry_and_epoch(){let mut q=Queue::new();q.push(s(1,Tone::Normal),1,0);let j=q.take(1).unwrap();assert!(q.live(&j,29_999));assert!(!q.live(&j,30_000));q.reset();assert!(!q.live(&j,2));assert!(q.push(s(1,Tone::Normal),2,3));}
  #[test]fn wav_roundtrip(){let p=Pcm::new(24_000,vec![-32768,0,32767]).unwrap();let q=Pcm::from_wav(&p.wav(),false).unwrap();assert_eq!(q.samples,p.samples);assert_eq!(q.rate,p.rate);}
  #[test]fn wav_invalid(){let mut b=Pcm::new(24_000,vec![1,2,3]).unwrap().wav();b[22]=2;assert!(Pcm::from_wav(&b,false).is_none());b[22]=1;b.pop();assert!(Pcm::from_wav(&b,false).is_none());assert!(Pcm::new(48_001,vec![1]).is_none());assert!(Pcm::new(8000,vec![0;160001]).is_none());}
+ #[test]fn ordinary_speech_never_interrupts(){assert!(!interrupt(Tone::Social,Tone::Normal));assert!(interrupt(Tone::Normal,Tone::Alert));assert!(!interrupt(Tone::Alert,Tone::Alert));}
+ #[test]fn clip_variable_buffer_sizes_preserve_every_sample(){let samples=(0..4800).map(|v|v as i16).collect::<Vec<_>>();let mut c=Clip::new(Pcm::new(24000,samples.clone()).unwrap());let mut actual=vec![];for n in [1,17,256,1024,2048,4096]{let mut b=vec![0;n];let read=c.read(&mut b);actual.extend_from_slice(&b[..read]);}assert_eq!(samples,actual);assert_eq!(c.read(&mut[0;32]),0);}
+ #[test]fn edge_ramp_keeps_duration_and_interior(){let mut a=vec![10000;2400];soften_edges(&mut a,24000);assert_eq!(a.len(),2400);assert_eq!(a[0],0);assert_eq!(a[2399],0);assert_eq!(a[48],10000);assert_eq!(a[1200],10000);}
  #[test]fn clip_no_lock_or_padding(){let mut c=Clip::new(Pcm::new(22050,vec![1,2,3]).unwrap());let mut a=[0;2];assert_eq!(c.read(&mut a),2);assert_eq!(a,[1,2]);assert_eq!(c.read(&mut a),1);assert_eq!(a[0],3);assert_eq!(c.read(&mut a),0);}
  struct Stub;impl Synth for Stub{fn synthesize(&mut self,_:&Speech)->Result<Pcm,&'static str>{Ok(Pcm::new(22050,vec![1]).unwrap())}}
  #[test]fn worker_nonblocking_and_stale(){let mut q=Queue::new();q.push(s(1,Tone::Normal),1,0);let mut w=Worker::new(Stub).unwrap();assert!(w.submit(q.take(0).unwrap()));assert!(!w.idle());q.reset();let start=std::time::Instant::now();loop{if let Some((j,r))=w.poll(){assert!(r.is_ok());assert!(!q.live(&j,0));break;}assert!(start.elapsed().as_secs()<3);thread::sleep(std::time::Duration::from_millis(1));}assert!(w.idle());}
