@@ -550,6 +550,76 @@ mod native {
             let prepared=Prepared{stow:None,stages,equip:None,after,line};
             self.commit_prepared(host,p,e,key,before,level,station,None,prepared,now)
         }
+        /// Generic preflight. The catalogue proposes concrete grids;
+        /// the live matcher supplies the result and confirms the recipe ID.
+        fn dynamic_stage(host:&mut dyn ServerHost,level:LevelRef,slots:&AttachedItems,before:&Contents,step:&crate::dynamic_craft::Step<'_>)->Option<Stage>{
+            let side=if step.table{3}else{2};
+            let size=side as usize;
+            let mut cells=vec![None;size*size];let mut current=before.clone();let mut extracts=Vec::new();
+            for (i,id) in step.grid.iter().enumerate(){
+                let Some(id)=id else{continue;};
+                let pos=if step.width==0{i}else{(i/usize::from(step.width))*size+i%usize::from(step.width)};
+                if pos>=cells.len(){return None;}
+                let r=Self::variants(host,&current,id,1).into_iter().find(|r|Self::default_components(host,r))?;
+                cells[pos]=Some(r.to_stack(1)?);
+                let (after,changes)=withdraw(&current,&r,1)?;current=after;
+                extracts.extend(changes.into_iter().map(|(i,n)|(i,r.clone(),n)));
+            }
+            let grid=RecipeInput::Crafting{width:side,height:side,slots:cells};
+            let kind=Identifier::parse("minecraft:crafting").ok()?;
+            let matched=level.recipe_for(host,&kind,&grid).ok()??;
+            let (ns,path)=step.recipe.split_once(':')?;
+            if matched.recipe.namespace()!=ns||matched.recipe.path()!=path||matched.output.item().id(host)!=Some(step.output)
+                ||matched.output.count()!=step.count||matched.remainders.len()!=size*size||matched.remainders.iter().any(Option::is_some){return None;}
+            let out=ItemResource::of(&matched.output);
+            if !Self::default_components(host,&out){return None;}
+            let (after,inserts)=deposit(host,slots,&current,&out,step.count)?;
+            Some(Stage{before:before.clone(),after,grid,matched,station:step.table,extracts,inserts,out})
+        }
+        pub fn dynamic_craft(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,request:&crate::craft_request::Request,now:u64)->String{
+            if !authorized(host,p,e)||!crate::body::registered(host,e)||self.pending.lock().unwrap_or_else(|e|e.into_inner()).is_some(){
+                return "Mira: Não posso iniciar outra fabricação nessas condições.".into();
+            }
+            let Some(key)=self.key()else{return "Mira: Minha mochila está indisponível.".into();};
+            let Some(before)=read(&key,host,e)else{return "Mira: Não consegui ler meus materiais.".into();};
+            let Some(level)=e.level(host).filter(|l|l.in_place(host))else{return "Mira: Mundo indisponível.".into();};
+            let Some(world)=host.world_dir()else{return "Mira: Diretório do mundo indisponível.".into();};
+            // Fixed operator-provisioned data path; chat cannot select files.
+            let path=world.join("sunrise-mod-data").join("mira").join("knowledge").join("mc26-recipes.tsv");
+            let Ok(file)=std::fs::File::open(path)else{return "Mira: O catálogo de receitas ainda não foi instalado neste mundo.".into();};
+            use std::io::Read;
+            let mut data=String::new();
+            if file.take(2*1024*1024+1).read_to_string(&mut data).is_err()||data.len()>2*1024*1024{return "Mira: Catálogo inválido ou grande demais.".into();}
+            let Ok(catalogue)=crate::slot_knowledge::Catalogue::parse(&data)else{return "Mira: Não consegui interpretar o catálogo.".into();};
+            let mut stock=crate::dynamic_craft::Stock::new();
+            for (r,n) in before.values(){
+                if !Self::default_components(host,r){continue;}
+                let Some(stack)=r.to_stack(1)else{continue;};let Some(id)=stack.item().id(host)else{continue;};
+                let total=stock.entry(id.to_owned()).or_default();*total=total.saturating_add(*n);
+            }
+            let station=crate::survey::crafting_station(host,e,level);
+            let plan=match crate::dynamic_craft::more(&catalogue,&stock,&request.target,request.quantity,station.is_some()){
+                Ok(p)=>p,
+                Err(crate::slot_knowledge::Error::Budget)=>return "Mira: A busca atingiu seu limite; preciso dividir o objetivo em etapas menores.".into(),
+                Err(_)=>return "Mira: Não encontrei uma sequência de fabricação com meus materiais e estações atuais.".into(),
+            };
+            let slots=AttachedItems::new(&key,Holder::Entity(e.id()),SLOTS,64,|_|true);
+            let mut current=before.clone();let mut stages=Vec::new();
+            for step in &plan.steps{
+                let Some(stage)=Self::dynamic_stage(host,level,&slots,&current,step)else{return "Mira: A engine não confirmou a receita, seus componentes, sobras ou capacidade. Não consumi itens.".into();};
+                current=stage.after.clone();stages.push(stage);
+            }
+            // Compare the actual preflight stock against the projected target.
+            let mut amount=0u32;
+            for (r,n) in current.values(){
+                if Self::default_components(host,r)&&item_is(host,r,&request.target){amount=amount.saturating_add(*n);}
+            }
+            let amount=amount.saturating_sub(stock.get(&request.target).copied().unwrap_or(0));
+            if amount<request.quantity||stages.is_empty(){return "Mira: A projeção não confirmou a quantidade adicional. Não consumi itens.".into();}
+            let line=format!("Mira: Fabriquei {amount} de {} em {} etapas verificadas.",request.target,stages.len());
+            let prepared=Prepared{stow:None,stages,equip:None,after:current,line};
+            self.commit_prepared(host,p,e,&key,before,level,station,None,prepared,now)
+        }
         /// A goal selects a feasible tier, reuses owned tools, produces missing
         /// prerequisites and optionally equips the pickaxe. No digging implied.
         fn prepare_tools(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,key:&Key,before:Contents,mining:bool,now:u64)->String{
@@ -991,6 +1061,7 @@ impl Inventory{
     pub fn has_plain_iron(&self,_:&mut dyn ServerHost,_:EntityRef)->bool{false}
     pub fn iron_repair(&self,_:&mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:u64)->Result<(),&'static str>{Err("autorreparo indisponível neste SDK legado.")}
     pub fn storage_request(&self,_:&mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:crate::storage_contract::Request,_:Option<&crate::storage::Anchor>,_:u64)->String{"Mira: Recipientes indisponíveis neste SDK legado.".into()}
+    pub fn dynamic_craft(&self,_:&mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:&crate::craft_request::Request,_:u64)->String{"Mira: Fabricação dinâmica indisponível neste SDK legado.".into()}
     pub fn request(&self,_:&mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:PackRequest,_:Option<&StockOffer>,_:u64)->String{
         "Mira: Inventário persistente indisponível neste SDK legado.".into()
     }

@@ -65,7 +65,7 @@ F6 Transporte,TRANS-02,Barcos,"Embarque, controle, saída",Pendente de validaç�
 F6 Transporte,TRANS-03,Minecarts,"Trilho, estações e desvios",Pendente de validação/implementação específica
 F6 Transporte,TRANS-04,Elytra e foguetes,"Durabilidade, pouso, obstáculos",Pendente de validação/implementação específica
 F6 Transporte,TRANS-05,Portais e dimensão,"Conexão real, identidade, inventário",Pendente de validação/implementação específica
-F7 Conhecimento e projetos,KNOW-01,Registros vanilla versionados,Reload invalida receitas e tags,Planejador multietapas candidato; API ativa e reload pendentes
+F7 Conhecimento e projetos,KNOW-01,Registros vanilla versionados,Reload invalida receitas e tags,Planejador multietapas e adaptador recipe_for candidatos; enumeração ativa e reload pendentes
 F7 Conhecimento e projetos,KNOW-02,Propriedades e compatibilidade,Dados reais em vez de IDs fixos,Pendente de validação/implementação específica
 F7 Conhecimento e projetos,EXP-01,Biomas e estruturas,Somente descoberta e memória,Pendente de validação/implementação específica
 F7 Conhecimento e projetos,EXP-02,Mapas e bússolas,Itens e localização legítima,Pendente de validação/implementação específica

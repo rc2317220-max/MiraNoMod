@@ -4,6 +4,7 @@ mod experience;
 mod knowledge;
 mod slot_knowledge;
 mod dynamic_craft;
+mod craft_request;
 mod strategy;
 mod visual;
 mod dialogue;
@@ -211,6 +212,10 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
                 Ok(())=>"Mira: Vou iniciar o reparo com uma barra de ferro (até 4 HP restaurados). Se surgir perigo ou nova tarefa, interrompo sem consumir o ferro.".into(),
                 Err(msg)=>format!("Mira: {msg}"),
             };
+        },
+        D::DynamicCraft(request)=>{
+            if !agent.ready_for_work(host,e)||agent.has_work(e){return "Mira: Preciso terminar minha tarefa e estar em segurança antes de fabricar.".into();}
+            return agent.pack.dynamic_craft(host,p,e,&request,agent.clock_ms());
         },
         D::Pack(request)=>{
             if request!=materials::PackRequest::Status&&(!agent.ready_for_work(host,e)||agent.has_work(e)){return "Mira: Preciso terminar minha tarefa e estar em segurança antes de mover itens da mochila.".into();}

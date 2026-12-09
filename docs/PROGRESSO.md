@@ -328,3 +328,6 @@ Baú simples/barril: inspeção, transferência real com journal e recibo bilate
 
 ## KNOW-01 — planejamento de fabricação arbitrária (2026-12-09)
 - Novo planejador resolve objetivos namespaced e dependências a partir do catálogo de células, sem enum por produto. Consome estoque projetado, preserva quantidade inicial do alvo, limita busca e ciclos, testa alternativas. Seis testes escritos, ainda não executados. Não prova executabilidade nativa; integração com a mochila é o próximo passo.
+
+## KNOW-01 — adaptador de fabricação dinâmica (2026-12-09)
+- Rota de chat @Mira fabrique N namespace:item, sem enum por produto. Adaptador usa catálogo local fornecido pelo operador, pré-valida cada grid com recipe_for, compara ID/output/remainders/componentes, preserva capacidade, confere quantidade adicional e reusa transação/recibo existentes. Sem execução se faltar arquivo ou validação. Dois testes de interpretação escritos; não compilados. Caminho legado de nove produtos ainda existe. Próximo: lexicon PT-BR, catálogo ativo/reload, ofertas de itens genéricos e migração do legado.

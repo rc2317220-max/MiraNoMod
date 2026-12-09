@@ -11,3 +11,6 @@
 #[path="defense.rs"] mod defense;
 #[path="landmarks.rs"] mod landmarks;
 #[path="engineering.rs"] mod engineering;
+
+#[path="slot_knowledge.rs"] mod slot_knowledge;
+#[path="craft_request.rs"] mod craft_request;

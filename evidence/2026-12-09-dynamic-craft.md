@@ -1,0 +1,2 @@
+# Fabricação dinâmica
+Seis testes de planejamento + dois de gramática escritos. Revisão estática de fluxo: autorização e corpo registrado → estoque real → catálogo local limitado → busca de dependências → preflight receita/capacidade → transação existente → recibo. Sem rustc/SDK autenticado nesta sessão: nenhum teste Rust ou build executado. Casos não suportados: remainders, componentes especiais, ausência de bancada, aquisição externa, busca acima do orçamento, receitas diferentes no servidor, catálogo ausente. Migração legada pendente.

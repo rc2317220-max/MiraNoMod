@@ -13,7 +13,7 @@ pub enum Refusal {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Intent {
-    Summon, Attention, Greeting, Follow, Stay, Autonomous, Status, ReceiveTool, ReturnTool, Transfer(crate::materials::Transfer), Pack(crate::materials::PackRequest), Storage(crate::storage_contract::Request), Survey(crate::materials::Search), Recall(crate::materials::Search), Landmark(crate::landmarks::Request), Work(crate::work::Request), Build(crate::construction::Design), FarmPlan(crate::engineering::Farm), MarkBuild, ExecuteBuild, ExecuteBuildWithGather, Language(crate::language::Request), Refuse(Refusal), Clarify,
+    Summon, Attention, Greeting, Follow, Stay, Autonomous, Status, ReceiveTool, ReturnTool, Transfer(crate::materials::Transfer), Pack(crate::materials::PackRequest), DynamicCraft(crate::craft_request::Request), Storage(crate::storage_contract::Request), Survey(crate::materials::Search), Recall(crate::materials::Search), Landmark(crate::landmarks::Request), Work(crate::work::Request), Build(crate::construction::Design), FarmPlan(crate::engineering::Farm), MarkBuild, ExecuteBuild, ExecuteBuildWithGather, Language(crate::language::Request), Refuse(Refusal), Clarify,
 }
 
 fn identifier(c: char) -> bool {
@@ -64,6 +64,7 @@ pub fn parse(raw: &str) -> Option<Intent> {
         .iter().find_map(|prefix|words.strip_prefix(prefix)).unwrap_or(words);
     if matches!(words,"apareça"|"apareca"|"venha até mim"|"venha ate mim"){return Some(Intent::Summon);}
     if mention!="@Mira"{return None;}
+    if let Some(request)=crate::craft_request::parse(words){return Some(Intent::DynamicCraft(request));}
     Some(match words {
         "" => Intent::Attention,
         "oi" | "olá" | "ola" | "bom dia" | "boa tarde" | "boa noite" => Intent::Greeting,
