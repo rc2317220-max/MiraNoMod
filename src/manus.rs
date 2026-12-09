@@ -1,13 +1,13 @@
 //! Manus v2 cloud cognition. All HTTP runs on a worker; only the game thread may
 //! inspect or mutate world state. A per-world opt-in key is never sent in chat.
 use serde_json::{Value,json};
-use std::{fs,io::Read,path::Path,sync::mpsc,time::{Duration,Instant,SystemTime,UNIX_EPOCH},thread};
+use std::{fs,io::Read,path::{Path,PathBuf},sync::mpsc,time::{Duration,Instant,SystemTime,UNIX_EPOCH},thread};
 
 const BASE:&str="https://api.manus.ai/v2/";
 const MAX_RESPONSE:u64=2*1024*1024;
 const TIMEOUT:Duration=Duration::from_secs(150);
 const GUIDE:&str=include_str!("../docs/MANUS_BRAIN.md");
-pub struct Config{key:String,pub max_turns:u32,task:Option<String>,profile:String,chain_limit:u32}
+pub struct Config{key:String,pub max_turns:u32,task:Option<String>,saved:Option<String>,session_path:PathBuf,profile:String,chain_limit:u32}
 impl Config{
     pub fn load(world:&Path)->Result<Option<Self>,&'static str>{
         let path=world.join("sunrise-mod-data/mira/manus.json");
@@ -20,10 +20,22 @@ impl Config{
         let key=v["api_key"].as_str().filter(|k|!k.is_empty()&&k.len()<=512&&k.bytes().all(|b|b.is_ascii_graphic())).ok_or("Configure uma chave Manus válida fora do chat.")?;
         let max_turns=v["max_turns_per_session"].as_u64().unwrap_or(0).min(u32::MAX as u64) as u32;
         let task=match v["task_id"].as_str().filter(|s|!s.is_empty()){Some(id) if task_id(id)=>Some(id.to_owned()),Some(_)=>return Err("ID da conversa privada da Mira inválido."),None=>None};
+        let session_path=world.join("sunrise-mod-data/mira/manus-task-id.txt");
+        let saved=if task.is_none(){
+            match fs::File::open(&session_path){
+                Ok(f)=>{
+                    let mut text=String::new();f.take(128).read_to_string(&mut text).map_err(|_|"Não consegui ler a identidade Manus salva.")?;
+                    let id=text.trim();if !task_id(id){return Err("Identidade Manus salva inválida; não vou criar outra Mira automaticamente.");}
+                    Some(id.to_owned())
+                },
+                Err(e) if e.kind()==std::io::ErrorKind::NotFound=>None,
+                Err(_)=>return Err("Não consegui abrir a identidade Manus salva.")
+            }
+        }else{None};
         let profile=v["agent_profile"].as_str().unwrap_or("lite");
         if !["lite","standard","max","flex"].contains(&profile){return Err("Perfil Manus inválido.");}
         let chain_limit=v["max_chain_steps"].as_u64().unwrap_or(8).clamp(1,64) as u32;
-        Ok(Some(Self{key:key.to_owned(),max_turns,task,profile:profile.to_owned(),chain_limit}))
+        Ok(Some(Self{key:key.to_owned(),max_turns,task,saved,session_path,profile:profile.to_owned(),chain_limit}))
     }
 }
 #[derive(Clone,Debug,PartialEq,Eq)]
@@ -91,7 +103,15 @@ fn run(cfg:Config,prior:Option<String>,message:String,context:String)->Result<An
     }else{
         body["title"]=json!("Mira — Minecraft");body["locale"]=json!("pt-BR");body["share_visibility"]=json!("private");body["interactive_mode"]=json!(false);
         let v=http(&agent,key,"task.create",Some(&body))?;
-        v["task_id"].as_str().filter(|id|task_id(id)).ok_or("Manus não retornou um identificador válido.")?.to_owned()
+        let id=v["task_id"].as_str().filter(|id|task_id(id)).ok_or("Manus não retornou um identificador válido.")?.to_owned();
+        // Record the thread immediately, even if extraction later times out.
+        // No overwrite of another existing identity.
+        use std::io::Write;
+        let mut opts=fs::OpenOptions::new();opts.write(true).create_new(true);
+        #[cfg(unix)]{use std::os::unix::fs::OpenOptionsExt;opts.mode(0o600);}
+        let mut f=opts.open(&cfg.session_path).map_err(|_|"Conversa criada, mas não consegui salvar a identidade. Confira o Manus antes de tentar novamente.")?;
+        f.write_all(id.as_bytes()).and_then(|_|f.sync_all()).map_err(|_|"Não consegui salvar a identidade Manus; confira a tarefa no aplicativo.")?;
+        id
     };
     loop{
         if started.elapsed()>TIMEOUT{return Err("O Manus demorou demais. Confira a tarefa no aplicativo; não vou repetir o pedido.".into());}
@@ -137,7 +157,7 @@ impl<S:Clone+PartialEq> Brain<S>{
             self.session=None;self.feedback.clear();self.continuation=None;self.configured_task=cfg.task.clone();
             if continued{return Err("A conversa da Mira mudou; faça um novo pedido.".into());}
         }
-        let prior=cfg.task.clone().or_else(||self.session.clone());
+        let prior=cfg.task.clone().or_else(||self.session.clone()).or_else(||cfg.saved.clone());
         let context=format!("{context}\nResultados reais anteriores:\n{}",self.feedback.join("\n"));
         let limit=cfg.chain_limit;
         let (tx,rx)=mpsc::sync_channel(1);
