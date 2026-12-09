@@ -2,6 +2,8 @@
 mod brain;
 mod knowledge;
 mod cognition;
+#[cfg(not(mira_legacy_sdk_check))]
+mod live_recipe;
 mod visual;
 mod dialogue;
 mod language;
@@ -587,6 +589,16 @@ impl MiraMod {
         }
         if !self.ready_for_work(host,e){*self.goal.lock().unwrap_or_else(|e|e.into_inner())=Some(run);return;}
         let Some(stock)=self.pack.goal_stock(host,e)else{finish(host,"Mira: Não consegui confirmar meu inventário; não vou adivinhar.");return;};
+        // Try an actual loaded recipe before projecting the fallback catalogue.
+        // A failed native transaction is never retried through a different path.
+        let deficit=run.goal.count.saturating_sub(stock.get(run.goal.item).copied().unwrap_or(0));
+        if deficit>0&&run.steps<48{
+            match self.pack.prepare_live_goal(host,p,e,level,run.goal.item,deficit,now){
+                Ok(Some(receipt))=>{run.steps+=1;run.receipt=Some(receipt);*self.goal.lock().unwrap_or_else(|e|e.into_inner())=Some(run);return;}
+                Ok(None)=>{}
+                Err(reason)=>{finish(host,&format!("Mira: Fabricação interrompida. {reason}"));return;}
+            }
+        }
         let station=survey::crafting_station(host,e,level).is_some();
         let plan=match cognition::plan(run.goal,&stock,station){
             Ok(plan)=>plan,
@@ -629,6 +641,24 @@ impl MiraMod {
             work::Request::Cancel=>{
                 if self.work_issued(e)||self.pack.pending_for(e){return "Mira: Uma ação já foi iniciada. Preciso verificar o resultado antes de cancelar.".into();}
                 if self.cancel_work(host,e){"Mira: Cancelei a tarefa.".into()}else{"Mira: Não há tarefa ativa.".into()}
+            },
+            work::Request::AcquireLive(goal)=>{
+                #[cfg(mira_legacy_sdk_check)] {let _=goal;return "Mira: Consulta de receitas exige Preview 8.".into();}
+                #[cfg(not(mira_legacy_sdk_check))]
+                {
+                    if self.has_work(e)||!self.ready_for_work(host,e){return "Mira: Preciso estar disponível e em segurança.".into();}
+                    let Some(level)=e.level(host)else{return "Mira: Mundo indisponível.".into();};
+                    let Some(have)=self.pack.live_goal_count(host,e,goal.id())else{return "Mira: Não consegui confirmar o estoque.".into();};
+                    if have>=goal.count{return format!("Mira: Já tenho {have} unidades de {}.",goal.id());}
+                    match self.pack.prepare_live_goal(host,p,e,level,goal.id(),goal.count-have,self.clock_ms()){
+                        Ok(Some(receipt))=>{
+                            self.pack.queue_live_receipt(receipt);
+                            "Mira: Encontrei uma receita real do mundo e executei uma etapa; vou confirmar o resultado no próximo tick.".into()
+                        }
+                        Ok(None)=>"Mira: Não encontrei uma receita direta executável com meu estoque e estação atuais. Ainda não sei obter todas as dependências de um item desconhecido.".into(),
+                        Err(reason)=>format!("Mira: {reason}"),
+                    }
+                }
             },
             work::Request::Acquire(goal)=>{
                 #[cfg(mira_legacy_sdk_check)] {let _=goal;return "Mira: O planejador cognitivo exige o Preview 8.".into();}

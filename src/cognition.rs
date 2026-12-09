@@ -26,6 +26,22 @@ pub fn parse(text:&str)->Option<Goal>{
     }
     None
 }
+/// Explicit registry identity, inline and bounded; no leaked strings or global interning.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct LiveGoal{bytes:[u8;96],len:u8,pub count:u32}
+impl LiveGoal{
+    pub fn new(id:&str,count:u32)->Option<Self>{
+        let (ns,path)=id.split_once(':')?;
+        if id.len()>96||ns.is_empty()||path.is_empty()||!(1..=64).contains(&count)||!ns.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||matches!(b,b'_'|b'-'|b'.'))||!path.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||matches!(b,b'_'|b'-'|b'.'|b'/')){return None;}
+        let mut bytes=[0;96];bytes[..id.len()].copy_from_slice(id.as_bytes());Some(Self{bytes,len:id.len() as u8,count})
+    }
+    pub fn id(&self)->&str{std::str::from_utf8(&self.bytes[..self.len as usize]).expect("validated ASCII")}
+}
+pub fn parse_live(text:&str)->Option<LiveGoal>{
+    let rest=["preciso de ","consiga ","obtenha ","arranje ","junte ","garanta ","quero ter "].into_iter().find_map(|p|text.strip_prefix(p))?;
+    if let Some(g)=LiveGoal::new(rest,1){return Some(g);}
+    for (i,_) in rest.match_indices(' '){if let Some(n)=crate::language::number(&rest[..i]){if let Some(g)=LiveGoal::new(&rest[i+1..],n){return Some(g);}}}None
+}
 struct Planner{stock:Stock,actions:Vec<Action>,stack:BTreeSet<&'static str>,station:bool,budget:usize}
 impl Planner{
     fn count(&self,id:&str)->u32{self.stock.get(id).copied().unwrap_or(0)}

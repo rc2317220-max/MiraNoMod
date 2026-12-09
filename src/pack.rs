@@ -705,6 +705,66 @@ mod native {
             let prepared=Prepared{stow:None,stages,equip:None,after,line:"Etapa cognitiva de fabricação.".into()};
             self.run_prepared(host,p,e,&key,before,level,station,None,prepared,now,true).map(PreparationReceipt)
         }
+        /// One native recipe stage using the live recipe table, including tag
+        /// alternatives and datapack recipes. No world writes during search.
+        fn live_stage(host:&mut dyn ServerHost,level:LevelRef,slots:&AttachedItems,before:&Contents,item:&str,need:u32,station:bool)->Option<Stage>{
+            let recipes=host.recipes_of_type("minecraft:crafting");
+            let kind=Identifier::parse("minecraft:crafting").ok()?;
+            let mut variants:Vec<(ItemResource,ItemStack,u32)>=Vec::new();
+            for (r,n) in before.values(){
+                if !Self::default_components(host,r){continue;}
+                if let Some(v)=variants.iter_mut().find(|v|&v.0==r){v.2=v.2.checked_add(*n)?;}
+                else{variants.push((r.clone(),r.to_stack(1)?,*n));}
+            }
+            let available:Vec<_>=variants.iter().map(|v|v.2).collect();
+            let mut budget=4096usize;let mut seen=0;
+            for recipe in recipes.iter(){
+                let Some((layout,yield_count))=crate::live_recipe::candidate(recipe,host,item,station)else{continue;};
+                seen+=1;if seen>64||budget==0{break;}
+                let mut choices=Vec::new();
+                for ingredient in &recipe.ingredients{
+                    let candidates:Vec<_>=variants.iter().enumerate().filter_map(|(i,v)|ingredient.test(host,&v.1).then_some(i)).collect();
+                    choices.push(candidates);
+                }
+                if choices.iter().any(Vec::is_empty){continue;}
+                let max=need.div_ceil(yield_count).min(64/yield_count);
+                for batches in (1..=max).rev(){
+                    let Some(assignment)=crate::live_recipe::assign(&choices,&available,batches,&mut budget)else{continue;};
+                    let grid=RecipeInput::Crafting{width:layout.side,height:layout.side,slots:layout.slots.iter().map(|i|i.map(|j|variants[assignment[j]].1.clone())).collect()};
+                    let Ok(Some(matched))=level.recipe_for(host,&kind,&grid)else{continue;};
+                    if format!("{}:{}",matched.recipe.namespace(),matched.recipe.path())!=recipe.id
+                        ||matched.output.item().id(host)!=Some(item)||matched.output.count()!=yield_count
+                        ||matched.remainders.len()!=layout.slots.len()||matched.remainders.iter().any(Option::is_some){continue;}
+                    let out=ItemResource::of(&matched.output);if !Self::default_components(host,&out){continue;}
+                    let mut after=before.clone();let mut extracts=Vec::new();let mut valid=true;
+                    for index in assignment{
+                        let r=&variants[index].0;
+                        let Some((next,changes))=withdraw(&after,r,batches)else{valid=false;break;};
+                        after=next;extracts.extend(changes.into_iter().map(|(i,c)|(i,r.clone(),c)));
+                    }
+                    if !valid{continue;}
+                    let Some((after,inserts))=deposit(host,slots,&after,&out,batches*yield_count)else{continue;};
+                    return Some(Stage{before:before.clone(),after,grid,matched,station:layout.side==3,extracts,inserts,out});
+                }
+            }
+            None
+        }
+        pub fn queue_live_receipt(&self,receipt:PreparationReceipt){
+            *self.pending.lock().unwrap_or_else(|e|e.into_inner())=Some(receipt.0);
+        }
+        pub fn live_goal_count(&self,host:&mut dyn ServerHost,e:EntityRef,item:&str)->Option<u32>{
+            self.farm_stock(host,e,item)
+        }
+        pub fn prepare_live_goal(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,level:LevelRef,item:&str,need:u32,now:u64)->Result<Option<PreparationReceipt>,String>{
+            if !(1..=64).contains(&need)||self.pending_for(e)||!crate::mining::authorized(host,p,e,level)||!crate::mining::local_rules(host,level){return Err("Condições de fabricação não autorizadas.".into());}
+            let key=self.key().ok_or_else(||"Inventário indisponível.".to_string())?;
+            let before=read(&key,host,e).ok_or_else(||"Mochila indisponível.".to_string())?;
+            let station=crate::survey::crafting_station(host,e,level);
+            let slots=AttachedItems::new(&key,Holder::Entity(e.id()),SLOTS,64,|_|true);
+            let Some(stage)=Self::live_stage(host,level,&slots,&before,item,need,station.is_some())else{return Ok(None);};
+            let prepared=Prepared{stow:None,after:stage.after.clone(),stages:vec![stage],equip:None,line:"Receita do mundo confirmada.".into()};
+            self.run_prepared(host,p,e,&key,before,level,station,None,prepared,now,true).map(PreparationReceipt).map(Some)
+        }
         pub fn goal_stock(&self,host:&mut dyn ServerHost,e:EntityRef)->Option<crate::cognition::Stock>{
             if self.pending_for(e)||!crate::body::registered(host,e){return None;}
             let contents=read(&self.key()?,host,e)?;

@@ -3,7 +3,7 @@ use crate::construction::Material;
 use std::collections::{BTreeMap,VecDeque};
 pub type Cell=[i32;3];
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub enum Request { Collect(Material), Mine(MineKind,u32), Acquire(crate::cognition::Goal), Status, Cancel }
+pub enum Request { Collect(Material), Mine(MineKind,u32), Acquire(crate::cognition::Goal), AcquireLive(crate::cognition::LiveGoal), Status, Cancel }
 pub use crate::knowledge::Resource as MineKind;
 /// A construction's resource acquisition is an explicit, bounded subgoal.
 /// The quantities are computed from missing *usable* blocks, not number of
@@ -64,6 +64,7 @@ pub fn parse_mine(s:&str)->Option<Request>{
 }
 pub fn parse(s:&str)->Option<Request>{
     if let Some(goal)=crate::cognition::parse(s){return Some(Request::Acquire(goal));}
+    if let Some(goal)=crate::cognition::parse_live(s){return Some(Request::AcquireLive(goal));}
     if let Some(request)=parse_mine(s){return Some(request);}
     Some(match s {
         "pegue as tábuas que joguei no chão"|"recolha as tábuas que joguei no chão"=>Request::Collect(Material::Oak),
