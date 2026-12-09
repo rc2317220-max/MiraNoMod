@@ -10,7 +10,9 @@ mkdir -p "$out"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 for name in brain engineering identity survival_tests handover_contract pending dialogue_tests resources spatial landmarks navigation routine metabolism animation voice; do
-    "$compiler" --edition=2024 --test "src/$name.rs" -o "$tmp/$name" > "$out/$name.log" 2>&1
+    extra=()
+    if [[ "$name" == dialogue_tests ]]; then extra=(--cfg mira_legacy_sdk_check); fi
+    "$compiler" "${extra[@]}" --edition=2024 --test "src/$name.rs" -o "$tmp/$name" > "$out/$name.log" 2>&1
     "$tmp/$name" >> "$out/$name.log" 2>&1
     grep 'test result:' "$out/$name.log"
 done

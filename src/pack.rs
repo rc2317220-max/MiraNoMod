@@ -376,6 +376,7 @@ mod native {
             if let PackRequest::CraftOther(product,n)=request{return self.craft(host,p,e,&key,before,product,n,now);}
             if let PackRequest::DeliverCrafted(product,n)=request{return self.deliver(host,p,e,&key,before,product.output_id(),product.label(),n,now);}
             if let PackRequest::DeliverFarm(item,n)=request{return self.deliver(host,p,e,&key,before,item.id(),item.label(),n,now);}
+            if let PackRequest::DeliverKnown(item,n)=request{return self.deliver(host,p,e,&key,before,item.drop_id(),item.label(),n,now);}
             if let PackRequest::Deliver(kind,n)=request{
                 return self.deliver(host,p,e,&key,before,crate::materials::kind_id(kind),kind.label(),n,now);
             }
@@ -403,7 +404,7 @@ mod native {
                     let Some((after,changes))=withdraw(&before,&res,n)else{return "Mira: Não tenho essa quantidade compatível na mochila.".into();};
                     (false,res,n,total,after,changes,format!("Mira: Retirei {n} blocos; agora tenho {total} na mão."))
                 }
-                PackRequest::Status|PackRequest::ResumeMeals|PackRequest::IronRepair|PackRequest::Deliver(_,_)|PackRequest::ReceiveLogs(_)|PackRequest::ReceiveMaterial(_,_)|PackRequest::ReceiveFood(_,_)|PackRequest::ReceiveIron(_)|PackRequest::ReceiveFarm(_,_)|PackRequest::DeliverFarm(_,_)|PackRequest::CraftPlanks(_)|PackRequest::CraftOther(_,_)|PackRequest::DeliverCrafted(_,_)|PackRequest::Equip(_)|PackRequest::StowTool|PackRequest::PrepareMining|PackRequest::PrepareKit=>unreachable!(),
+                PackRequest::Status|PackRequest::ResumeMeals|PackRequest::IronRepair|PackRequest::Deliver(_,_)|PackRequest::ReceiveLogs(_)|PackRequest::ReceiveMaterial(_,_)|PackRequest::ReceiveFood(_,_)|PackRequest::ReceiveIron(_)|PackRequest::ReceiveFarm(_,_)|PackRequest::DeliverFarm(_,_)|PackRequest::ReceiveKnown(_,_)|PackRequest::DeliverKnown(_,_)|PackRequest::CraftPlanks(_)|PackRequest::CraftOther(_,_)|PackRequest::DeliverCrafted(_,_)|PackRequest::Equip(_)|PackRequest::StowTool|PackRequest::PrepareMining|PackRequest::PrepareKit=>unreachable!(),
             };
             let result=host.transaction(|host,tx|->Result<(),()>{
                 if !authorized(host,p,e)||e.uuid(host)!=Some(uuid)||e.level(host)!=Some(level)

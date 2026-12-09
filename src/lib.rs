@@ -581,7 +581,7 @@ impl MiraMod {
             else{finish(host,"Mira: A etapa de extração desapareceu sem confirmação. Interrompi a meta.");}
             return;
         }
-        if now>=run.deadline||run.steps>=48||host.player(p.uuid())!=Some(p)||p.entity().level(host)!=Some(level)
+        if now>=run.deadline||host.player(p.uuid())!=Some(p)||p.entity().level(host)!=Some(level)
             ||e.level(host)!=Some(level)||!body::registered_identity(host,e).is_some_and(|id|id.owner==p.uuid()){
             finish(host,"Mira: Meta interrompida por prazo, limite ou mudança de identidade.");return;
         }
@@ -596,6 +596,7 @@ impl MiraMod {
         let Some(step)=plan.first().copied()else{
             finish(host,&format!("Mira: Meta confirmada: tenho {} {} na mochila.",stock.get(run.goal.item).copied().unwrap_or(0),run.goal.label()));return;
         };
+        if run.steps>=48{finish(host,"Mira: Atingi meu limite de etapas nesta meta.");return;}
         run.steps+=1;
         match step{
             cognition::Action::Gather(kind,count)=>{
@@ -1094,6 +1095,13 @@ impl Hooks for MiraMod {
             if host.player(j.player.uuid())==Some(j.player){reply(host,j.player,"Mira: A construção expirou; confira a última operação.");}
         }
         if tick%100==0{
+            #[cfg(not(mira_legacy_sdk_check))]
+            {
+                let stale=self.goal.lock().unwrap_or_else(|e|e.into_inner()).as_ref()
+                    .filter(|g|g.level!=event.level&&(g.body.residency(host)==EntityResidency::Gone||host.player(g.player.uuid())!=Some(g.player)||g.player.entity().level(host)!=Some(g.level)))
+                    .map(|g|g.body);
+                if let Some(e)=stale{self.cancel_work(host,e);}
+            }
             let active=self.work.lock().unwrap_or_else(|e|e.into_inner()).as_ref().map(|j|j.body);
             if let Some(body)=active{if body.residency(host)==EntityResidency::Gone{self.cancel_work(host,body);}}
             let gone:Vec<_>=tracked.into_iter().filter(|e|e.residency(host)==EntityResidency::Gone).collect();

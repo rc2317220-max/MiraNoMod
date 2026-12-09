@@ -92,7 +92,7 @@ impl Experience{
         // Small prior avoids overfitting one lucky drop. New sources remain explorable.
         let key=(self.dimension.clone(),item.drop_id().to_owned(),source.to_owned());
         self.rows.get(&key).map_or(2.,|s|{
-            let mean=(s.millis as f64+2000.)/(f64::from(s.units)+1.)/1000.;
+            let mean=(s.millis as f64+2000.+1500.*f64::from(s.attempts))/(f64::from(s.units)+1.)/1000.;
             mean.clamp(0.,8.)
         })
     }
