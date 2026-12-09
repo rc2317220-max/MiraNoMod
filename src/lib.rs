@@ -490,7 +490,10 @@ impl MiraMod {
                 if !set_mode(host,e,Mode::Stay){return "Não confirmei o modo de movimento.".into();}
                 let _=mob.look_at(host,point);return "Rotação solicitada; a próxima observação mostrará o resultado.".into();
             },
-            "store"=>Some(D::Pack(materials::PackRequest::Store)),
+            "store"=>{
+                if self.has_work(e)||!self.ready_for_work(host,e){return "Corpo ocupado ou em perigo.".into();}
+                return self.pack.request(host,p,e,materials::PackRequest::Store,None,self.clock_ms());
+            },
             "stow"=>Some(D::Pack(materials::PackRequest::StowTool)),
             "equip"=>materials::CraftProduct::ALL.into_iter().find(|k|k.output_id()==d.item.as_str()&&k.station()).map(|k|D::Pack(materials::PackRequest::Equip(k))),
             "survey"=>match d.item.as_str(){"minecraft:oak_log"=>Some(D::Survey(materials::Search::Wood)),"minecraft:cobblestone"=>Some(D::Survey(materials::Search::Stone)),_=>None},
@@ -516,12 +519,17 @@ impl MiraMod {
                 else{cognition::LiveGoal::new(&d.item,d.count).map(|g|D::Work(work::Request::AcquireLive(g)))}
             },
             "deliver" if (1..=64).contains(&d.count)=>{
-                if d.item=="minecraft:dirt"{Some(D::Pack(materials::PackRequest::DeliverFarm(materials::FarmItem::Dirt,d.count)))}
-                else if let Some(k)=knowledge::by_name(&d.item){Some(D::Pack(materials::PackRequest::DeliverKnown(k,d.count)))}
-                else if d.item=="minecraft:oak_planks"{Some(D::Pack(materials::PackRequest::Deliver(construction::Material::Oak,d.count)))}
-                else{materials::CraftProduct::ALL.into_iter().find(|k|k.output_id()==d.item.as_str()).map(|k|D::Pack(materials::PackRequest::DeliverCrafted(k,d.count)))}
+                if self.has_work(e)||!self.ready_for_work(host,e){return "Corpo ocupado ou em perigo.".into();}
+                return self.pack.deliver_id(host,p,e,&d.item,d.count,self.clock_ms());
             },
-            "craft"=>craft_request::parse(&format!("fabrique {} {}",d.count,d.item)).map(D::DynamicCraft),
+            "craft" if (1..=64).contains(&d.count)=>{
+                if self.has_work(e)||!self.ready_for_work(host,e){return "Corpo ocupado ou em perigo.".into();}
+                if let Some(product)=materials::CraftProduct::ALL.into_iter().find(|k|k.output_id()==d.item.as_str()){
+                    return self.pack.request(host,p,e,materials::PackRequest::CraftOther(product,d.count),None,self.clock_ms());
+                }
+                if !slot_knowledge::valid(&d.item){return "ID de receita inválido.".into();}
+                return self.pack.dynamic_craft(host,p,e,&craft_request::Request{target:d.item.clone(),quantity:d.count},self.clock_ms());
+            },
             "collect"=>{
                 if self.has_work(e)||!self.ready_for_work(host,e)||self.pack.pending_for(e){return "Mira: Estou ocupada ou não estou em condições de recolher os itens.".into();}
                 let Some(job)=pickup::Pickup::start_id(host,p,e,&d.item,self.clock_ms())else{return "Mira: Não encontrei uma pilha sua disponível para recolher, ou minha mão secundária não tem espaço compatível.".into();};
@@ -533,6 +541,15 @@ impl MiraMod {
             _=>None
         };
         match intent{
+            Some(D::Work(request))=>self.request_work(host,p,e,request),
+            Some(D::Pack(request))=>{
+                if self.has_work(e)||!self.ready_for_work(host,e){return "Corpo ocupado ou em perigo.".into();}
+                self.pack.request(host,p,e,request,None,self.clock_ms())
+            },
+            Some(D::Follow)=>{if set_mode(host,e,Mode::Follow){"Modo seguir solicitado.".into()}else{"Modo seguir não confirmado.".into()}},
+            Some(D::Stay)=>{if set_mode(host,e,Mode::Stay){"Modo permanecer solicitado.".into()}else{"Modo permanecer não confirmado.".into()}},
+            Some(D::Autonomous)=>{if set_mode(host,e,Mode::Stay){"Corpo liberado para novos objetivos do Manus; use move_to e outras ações.".into()}else{"Modo não confirmado.".into()}},
+            Some(D::Status)=>self.cloud_context(host,p,e),
             Some(i)=>handle_dialogue(self,host,p,i,None,None,None,None),
             None=>"Mira: O Manus selecionou uma ação que meu corpo ainda não consegue executar.".into()
         }
@@ -541,7 +558,7 @@ impl MiraMod {
         let health=host.living(e).and_then(|l|l.health(host));
         let pos=e.position(host);let player_pos=p.entity().position(host);
         let movement=match mode(host,e){Mode::Stay=>"stay",Mode::Follow=>"follow",Mode::Autonomous=>"autonomous"};
-        let inventory=self.pack.goal_stock(host,e);
+        let inventory=self.pack.all_stock(host,e);
         let energy=self.pack.energy(host,e).map(|n|n.bars());
         let safe=self.ready_for_work(host,e);
         let scene=manus_perception::snapshot(host,e);
@@ -587,7 +604,7 @@ impl MiraMod {
                     self.cloud_feedback(&line);
                     if d.action=="say"{self.private_reply(host,p,e,&line,voice::Tone::Normal);}
                     else{
-                        reply(host,p,&line);
+                        reply(host,p,&format!("Corpo: {}",line.trim_start_matches("Mira: ")));
                         if !d.speech.trim().is_empty(){self.private_reply(host,p,e,&format!("Mira: {}",d.speech.trim()),voice::Tone::Normal);}
                     }
                     if !self.manus.lock().unwrap_or_else(|e|e.into_inner()).schedule(scope,&d){reply(host,p,"Mira: Pausei a sequência de decisões; podemos retomar o objetivo.");}
@@ -643,7 +660,7 @@ impl MiraMod {
         let Some(tick)=level.game_time(host)else{return false;};
         let rt=self.runtime.lock().unwrap_or_else(|e|e.into_inner());
         rt.get(&e).is_some_and(|r|r.plan_level==Some(level)&&r.last_sample.is_some_and(|t|tick>=t&&tick.saturating_sub(t)<=10)
-            &&r.pending.is_none()&&r.last_threat.is_none_or(|(_,t)|tick>=t&&tick.saturating_sub(t)>200)
+            &&r.pending.is_none()&&r.last_threat.is_none_or(|(_,t)|tick>=t&&tick.saturating_sub(t)>60)
             &&r.last_danger==Some(survival::Danger::None)&&r.commitment.is_some_and(brain::permits_work))
     }
     fn mark_build(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,anchor:Option<&building::Anchor>)->String{
@@ -980,7 +997,7 @@ impl MiraMod {
         let prior=rt.commitment;
         let last_execution=rt.last_execution;
         let last_danger=rt.last_danger;
-        let recent=rt.last_threat.filter(|(_,t)|tick>=*t&&tick.saturating_sub(*t)<=200);
+        let recent=rt.last_threat.filter(|(_,t)|tick>=*t&&tick.saturating_sub(*t)<=60);
         let (hits,severe_pressure)=rt.pressure.assessment(now,o.max_health);
         let mut contact=rt.contact;
         let mut last_seen=rt.last_seen;
@@ -1300,7 +1317,7 @@ impl Hooks for MiraMod {
         // occurs only when the corresponding server level is in place.
         if event.level.in_place(host){
             let now=self.clock_ms();
-            self.pack.reconcile(host,event.level,tick,now);
+            if let Some(line)=self.pack.reconcile(host,event.level,tick,now){self.cloud_feedback(&line);}
             self.cloud_poll(host,event.level);
             self.cloud_dispatch(host,event.level);
             let expired=self.work.lock().unwrap_or_else(|e|e.into_inner()).as_ref().filter(|j|(j.job.expired(now)&&j.job.state!=work::State::Issued)||j.job.receipt_timeout(now)).map(|j|(j.body,j.player,j.job.state));
