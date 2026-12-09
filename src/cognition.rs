@@ -89,9 +89,16 @@ pub fn plan(goal:Goal,stock:&Stock,station:bool)->Result<Vec<Action>,Error>{
     let mut p=Planner{stock:stock.clone(),actions:vec![],stack:BTreeSet::new(),station,budget:256};
     p.ensure(goal.item,goal.count)?;Ok(p.actions)
 }
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum Objective{Known(Goal),Live(LiveGoal)}
+impl Objective{
+    pub fn id(&self)->&str{match self{Self::Known(g)=>g.item,Self::Live(g)=>g.id()}}
+    pub fn count(self)->u32{match self{Self::Known(g)=>g.count,Self::Live(g)=>g.count}}
+    pub fn label(&self)->&str{match self{Self::Known(g)=>g.label(),Self::Live(g)=>g.id()}}
+}
 #[cfg(not(mira_legacy_sdk_check))]
 pub struct Run{
-    pub goal:Goal,pub body:mod_api::EntityRef,pub player:mod_api::PlayerRef,pub level:mod_api::LevelRef,
+    pub goal:Objective,pub body:mod_api::EntityRef,pub player:mod_api::PlayerRef,pub level:mod_api::LevelRef,
     pub deadline:u64,pub steps:u32,pub breaks:u32,pub mining:bool,pub receipt:Option<crate::pack::PreparationReceipt>,
 }
 #[cfg(test)]mod tests{

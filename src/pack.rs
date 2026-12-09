@@ -749,9 +749,6 @@ mod native {
             }
             None
         }
-        pub fn queue_live_receipt(&self,receipt:PreparationReceipt){
-            *self.pending.lock().unwrap_or_else(|e|e.into_inner())=Some(receipt.0);
-        }
         pub fn live_goal_count(&self,host:&mut dyn ServerHost,e:EntityRef,item:&str)->Option<u32>{
             self.farm_stock(host,e,item)
         }

@@ -588,25 +588,28 @@ impl MiraMod {
             finish(host,"Mira: Meta interrompida por prazo, limite ou mudança de identidade.");return;
         }
         if !self.ready_for_work(host,e){*self.goal.lock().unwrap_or_else(|e|e.into_inner())=Some(run);return;}
-        let Some(stock)=self.pack.goal_stock(host,e)else{finish(host,"Mira: Não consegui confirmar meu inventário; não vou adivinhar.");return;};
-        // Try an actual loaded recipe before projecting the fallback catalogue.
-        // A failed native transaction is never retried through a different path.
-        let deficit=run.goal.count.saturating_sub(stock.get(run.goal.item).copied().unwrap_or(0));
-        if deficit>0&&run.steps<48{
-            match self.pack.prepare_live_goal(host,p,e,level,run.goal.item,deficit,now){
-                Ok(Some(receipt))=>{run.steps+=1;run.receipt=Some(receipt);*self.goal.lock().unwrap_or_else(|e|e.into_inner())=Some(run);return;}
-                Ok(None)=>{}
-                Err(reason)=>{finish(host,&format!("Mira: Fabricação interrompida. {reason}"));return;}
-            }
+        let Some(have)=self.pack.live_goal_count(host,e,run.goal.id())else{finish(host,"Mira: Não consegui confirmar meu inventário; não vou adivinhar.");return;};
+        let deficit=run.goal.count().saturating_sub(have);
+        if deficit==0{finish(host,&format!("Mira: Meta confirmada: tenho {have} {} na mochila.",run.goal.label()));return;}
+        if run.steps>=48{finish(host,"Mira: Atingi meu limite de etapas nesta meta.");return;}
+        // Use the loaded table even for an item missing from the manual catalogue.
+        match self.pack.prepare_live_goal(host,p,e,level,run.goal.id(),deficit,now){
+            Ok(Some(receipt))=>{run.steps+=1;run.receipt=Some(receipt);*self.goal.lock().unwrap_or_else(|e|e.into_inner())=Some(run);return;}
+            Ok(None)=>{}
+            Err(reason)=>{finish(host,&format!("Mira: Fabricação interrompida. {reason}"));return;}
         }
+        let cognition::Objective::Known(goal)=run.goal else{
+            finish(host,&format!("Mira: Tenho {have}/{} unidades de {}. Não encontrei outra receita direta executável com meu estoque e estação.",run.goal.count(),run.goal.label()));return;
+        };
+        let Some(stock)=self.pack.goal_stock(host,e)else{finish(host,"Mira: Não consegui confirmar meu inventário; não vou adivinhar.");return;};
         let station=survey::crafting_station(host,e,level).is_some();
-        let plan=match cognition::plan(run.goal,&stock,station){
+        let plan=match cognition::plan(goal,&stock,station){
             Ok(plan)=>plan,
             Err(cognition::Error::Station)=>{finish(host,"Mira: Preciso de uma bancada visível e acessível. Ainda não consigo instalar minha própria estação automaticamente.");return;}
             Err(_)=>{finish(host,"Mira: Não encontrei um plano executável dentro dos conhecimentos e limites atuais.");return;}
         };
         let Some(step)=plan.first().copied()else{
-            finish(host,&format!("Mira: Meta confirmada: tenho {} {} na mochila.",stock.get(run.goal.item).copied().unwrap_or(0),run.goal.label()));return;
+            finish(host,&format!("Mira: Meta confirmada: tenho {} {} na mochila.",stock.get(goal.item).copied().unwrap_or(0),run.goal.label()));return;
         };
         if run.steps>=48{finish(host,"Mira: Atingi meu limite de etapas nesta meta.");return;}
         run.steps+=1;
@@ -632,7 +635,7 @@ impl MiraMod {
         match r{
             work::Request::Status=>{
                 #[cfg(not(mira_legacy_sdk_check))]
-                if let Some(g)=self.goal.lock().unwrap_or_else(|e|e.into_inner()).as_ref().filter(|g|g.body==e&&g.player==p){return format!("Mira: Minha meta é obter {} {}; {} etapas iniciadas.",g.goal.count,g.goal.label(),g.steps);}
+                if let Some(g)=self.goal.lock().unwrap_or_else(|e|e.into_inner()).as_ref().filter(|g|g.body==e&&g.player==p){return format!("Mira: Minha meta é obter {} {}; {} etapas iniciadas.",g.goal.count(),g.goal.label(),g.steps);}
                 if let Some(status)=self.building.lock().unwrap_or_else(|e|e.into_inner()).as_ref().filter(|j|j.body==e&&j.player==p).map(|j|j.status()){return format!("Mira: {status}");}
                 if let Some(status)=self.mining.lock().unwrap_or_else(|e|e.into_inner()).as_ref().filter(|j|j.body==e&&j.player==p).map(|j|j.status()){return format!("Mira: {status}");}
                 let w=self.work.lock().unwrap_or_else(|e|e.into_inner());
@@ -650,14 +653,11 @@ impl MiraMod {
                     let Some(level)=e.level(host)else{return "Mira: Mundo indisponível.".into();};
                     let Some(have)=self.pack.live_goal_count(host,e,goal.id())else{return "Mira: Não consegui confirmar o estoque.".into();};
                     if have>=goal.count{return format!("Mira: Já tenho {have} unidades de {}.",goal.id());}
-                    match self.pack.prepare_live_goal(host,p,e,level,goal.id(),goal.count-have,self.clock_ms()){
-                        Ok(Some(receipt))=>{
-                            self.pack.queue_live_receipt(receipt);
-                            "Mira: Encontrei uma receita real do mundo e executei uma etapa; vou confirmar o resultado no próximo tick.".into()
-                        }
-                        Ok(None)=>"Mira: Não encontrei uma receita direta executável com meu estoque e estação atuais. Ainda não sei obter todas as dependências de um item desconhecido.".into(),
-                        Err(reason)=>format!("Mira: {reason}"),
-                    }
+                    if !mining::authorized(host,p,e,level)||!mining::local_rules(host,level){return "Mira: Meta física indisponível nestas condições.".into();}
+                    let mut g=self.goal.lock().unwrap_or_else(|e|e.into_inner());
+                    if g.is_some(){return "Mira: Já tenho uma meta ativa.".into();}
+                    *g=Some(cognition::Run{goal:cognition::Objective::Live(goal),body:e,player:p,level,deadline:self.clock_ms().saturating_add(240_000),steps:0,breaks:0,mining:false,receipt:None});
+                    format!("Mira: Vou consultar as receitas reais para obter {} unidades de {} e confirmar o resultado.",goal.count,goal.id())
                 }
             },
             work::Request::Acquire(goal)=>{
@@ -669,15 +669,12 @@ impl MiraMod {
                     if !mining::authorized(host,p,e,level)||!mining::local_rules(host,level){return "Mira: Meta física indisponível nestas condições.".into();}
                     let Some(stock)=self.pack.goal_stock(host,e)else{return "Mira: Não consegui ler minha mochila.".into();};
                     let station=survey::crafting_station(host,e,level).is_some();
-                    let plan=match cognition::plan(goal,&stock,station){
-                        Ok(p)=>p,Err(cognition::Error::Station)=>return "Mira: Preciso de uma bancada acessível para esta meta.".into(),
-                        Err(_)=>return "Mira: Ainda não conheço uma estratégia executável para esta meta.".into(),
-                    };
-                    if plan.is_empty(){return format!("Mira: Já tenho a quantidade solicitada de {} na mochila.",goal.label());}
+                    if stock.get(goal.item).copied().unwrap_or(0)>=goal.count{return format!("Mira: Já tenho a quantidade solicitada de {} na mochila.",goal.label());}
+                    let plan=cognition::plan(goal,&stock,station).ok();
                     let mut g=self.goal.lock().unwrap_or_else(|e|e.into_inner());
                     if g.is_some(){return "Mira: Já tenho uma meta ativa.".into();}
-                    *g=Some(cognition::Run{goal,body:e,player:p,level,deadline:self.clock_ms().saturating_add(240_000),steps:0,breaks:0,mining:false,receipt:None});
-                    format!("Mira: Minha meta é obter {} {}. Tracei {} etapas iniciais; vou revisar o plano conforme meus resultados.",goal.count,goal.label(),plan.len())
+                    *g=Some(cognition::Run{goal:cognition::Objective::Known(goal),body:e,player:p,level,deadline:self.clock_ms().saturating_add(240_000),steps:0,breaks:0,mining:false,receipt:None});
+                    format!("Mira: Minha meta é obter {} {}. Vou consultar as receitas do mundo e revisar meu plano conforme os resultados{}",goal.count,goal.label(),plan.map_or(".".into(),|p|format!(" ({} etapas projetadas).",p.len())))
                 }
             },
             work::Request::Mine(kind,count)=>{
