@@ -1182,7 +1182,19 @@ impl Hooks for MiraMod {
         self.voice_client.register(r);
         self.voice_settings.register(r);
     }
-    fn screen_init_post(&self,host:&dyn ClientHost,event:&mut ScreenInitPostEvent<'_>){self.voice_settings.init(host,event);}
+    fn screen_init_post(&self,host:&dyn ClientHost,event:&mut ScreenInitPostEvent<'_>){
+        self.voice_settings.init(host,event);
+        // Independent entry point: even if the Mods list has no Config button,
+        // the native Options screen can open Mira as a child and return to it.
+        if event.screen.id=="options"{
+            let [x,y,w,h]=event.screen.rect;
+            if w>=160.&&h>=90.{
+                event.widgets.add_button(Button::new([x+(w-104.).max(4.),y+4.,100.,20.],Text::literal("Mira | Config"),|button,host|{
+                    if !host.mod_screen_open_child("mira"){button.message=Text::literal("Mira indisponível");}
+                }));
+            }
+        }
+    }
     fn screen_closing(&self,_host:&dyn ClientHost,event:&mut ScreenClosingEvent<'_>){if event.screen.mod_screen==Some("mira"){self.voice_settings.close();}}
     fn client_tick_post(&self,host:&mut dyn ClientHost,_event:&mut ClientTickPostEvent){
 
