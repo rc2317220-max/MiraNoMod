@@ -1,3 +1,3 @@
-# Mira Alpha.18 — Preview 8
+# Mira Alpha.19 — Preview 8
 
-[Pacote fonte atual](Mira-ElevenLabs-Preview8-alpha18.smod). Primeiro núcleo cognitivo com base declarativa de 19 recursos, planejamento de aquisição/fabricação, memória de custo e replanejamento por recibo. Voz progressiva preservada. Ver docs/COGNITION.md. Pacote conferido; compile e teste em mundo descartável local, sobrevivência, mob_griefing ativo. A bancada precisa estar visível para fabricar ferramentas. Sem build/execução validados nesta revisão.
+[Pacote fonte atual](Mira-ElevenLabs-Preview8-alpha19.smod). Consulta de receitas reais do servidor, fabricação genérica com ingredientes disponíveis e metas por ID de registro. Teste: ofereça carvão e gravetos (ou outros ingredientes necessários) e solicite `@Mira, consiga 8 minecraft:torch`. A transferência de ingredientes não cadastrados ainda é limitada; a fabricação depende do estoque real da Mira. Compile e teste em mundo local descartável, sobrevivência, mob_griefing ativo. A bancada é necessária para layouts 3x3. Voz e assets preservados. Pacote conferido, compilação e execução pendentes.

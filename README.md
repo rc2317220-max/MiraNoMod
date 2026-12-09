@@ -1,6 +1,6 @@
-# MiraNoMod — Alpha.15
+# MiraNoMod — Alpha.19
 
-Companheira autônoma experimental para Minecraft 26.3 / Starling Sunrise Preview 8. O mod é versão 0.1.0-alpha.15; Preview 15 é a forma curta. O Plano Diretor é uma especificação de produto, não o número de versão do mod.
+Companheira autônoma experimental para Minecraft 26.3 / Starling Sunrise Preview 8. O mod é versão 0.1.0-alpha.19; Preview 19 é a forma curta. O Plano Diretor é uma especificação de produto, não o número de versão do mod.
 
 **Branch de teste instalável por Compile:** voice-elevenlabs-package. A main é a linha de desenvolvimento offline; a síntese ElevenLabs é uma exceção de laboratório opcional nesta branch, não uma dependência da inteligência.
 
@@ -17,3 +17,6 @@ Companheira autônoma experimental para Minecraft 26.3 / Starling Sunrise Previe
 - [Pacotes](dist/README.md): apenas fonte; Compile no Starling e teste no mundo são gates separados.
 - Documentação antiga usa identificadores históricos. Não os usar como versões atuais; preservar fontes, assets, saves, IDs e evidência.
 
+
+## Cognição Alpha.19
+Consulte docs/COGNITION.md. A fabricação passa a consultar as receitas do mundo, com confirmação nativa e estoque real; a aquisição recursiva de ingredientes desconhecidos permanece pendente.

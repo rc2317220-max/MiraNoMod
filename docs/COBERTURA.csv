@@ -77,3 +77,5 @@ Voz R25,"Entrada segura por área de transferência",Candidato não compilado,"C
 Engenharia R26,"Plantio unitário marcado e estoque técnico",Candidato integrado não compilado,"Transação nativa e confirmação de cana por célula; oferta e entrega de seis itens; automação e redstone pendentes"
 
 Cognição Alpha.18,"Metas de aquisição/fabricação e conhecimento declarativo",Candidato integrado,"19 recursos; 9 produtos; replanejamento e memória de custo confirmada; testes escritos não executados; build e jogo pendentes"
+
+Cognição Alpha.19,"Receitas carregadas e fabricação por ID",Candidato integrado,"shaped/shapeless com ingredientes próprios; journal e recibo; build/jogo pendentes; sem aquisição recursiva universal"
