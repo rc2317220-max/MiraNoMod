@@ -88,6 +88,7 @@ struct MiraMod {
     context:Mutex<language::Store<(PlayerRef,LevelRef,u128)>>,
 
     manus:Mutex<manus::Brain<(PlayerRef,LevelRef,u128)>>,
+    cloud_input:Mutex<pending::Queue<u128,(PlayerRef,LevelRef,String)>>,
     manus_motion:Mutex<Option<manus_motion::Motion>>,
     voice_client:voice_client::ClientVoice,
     voice_settings:voice_settings::Settings,
@@ -128,6 +129,7 @@ impl Default for MiraMod{
             dialogue_pending:Mutex::new(pending::Queue::new(32)),clock:Instant::now(),context:Mutex::new(language::Store::new()),work:Mutex::new(None),mining:Mutex::new(None),building:Mutex::new(None),build_mark:Mutex::new(None),pack:pack::Inventory::default(),learning:Mutex::new(Learning::default()),
             goal:Mutex::new(None),
             manus:Mutex::new(manus::Brain::default()),
+            cloud_input:Mutex::new(pending::Queue::new(8)),
             manus_motion:Mutex::new(None),
             voice_client:voice_client::ClientVoice::default(),
             voice_settings:voice_settings::Settings::default(),
@@ -465,7 +467,7 @@ impl MiraMod {
         if d.action=="say"{
             return if d.speech.trim().is_empty(){"Mira: Não recebi uma resposta utilizável.".into()}else{format!("Mira: {}",d.speech.trim())};
         }
-        if body::registered_nearby(host,p,6.)!=Some(e){return "Mira: Preciso estar mais perto de você para executar esta ação.".into();}
+        if body::registered_nearby(host,p,64.)!=Some(e){return "Corpo indisponível no mundo atual.".into();}
         let intent=match d.action.as_str(){
             "follow"=>Some(D::Follow),"stay"=>Some(D::Stay),"autonomous"=>Some(D::Autonomous),
             "status"=>Some(D::Status),"inventory"=>Some(D::Pack(materials::PackRequest::Status)),"experience"=>Some(D::Experience),
@@ -548,12 +550,36 @@ impl MiraMod {
     fn cloud_feedback(&self,line:&str){
         self.manus.lock().unwrap_or_else(|e|e.into_inner()).record(line);
     }
+    fn cloud_dispatch(&self,host:&mut dyn ServerHost,level:LevelRef){
+        let (expired,inputs)={let mut q=self.cloud_input.lock().unwrap_or_else(|e|e.into_inner());let now=self.clock_ms();(q.drain_expired(now),q.take_matching(now,1,|d|d.1==level))};
+        for (p,_,_) in expired{if host.player(p.uuid())==Some(p){reply(host,p,"Sistema Manus: pedido expirou antes de chegar à API.");}}
+        for (p,_,message) in inputs{
+            if host.player(p.uuid())!=Some(p)||p.entity().level(host)!=Some(level){continue;}
+            if !body::private_world_owner(host,p){reply(host,p,"Sistema Manus: proprietário do mundo não autorizado.");continue;}
+            // Only awakening a missing body is a native administrative operation.
+            if dialogue::parse(&message)==Some(dialogue::Intent::Summon)&&body::registered_nearby(host,p,64.).is_none(){
+                let line=body::first_wake(host,p);
+                reply(host,p,&format!("Sistema Mira: {line}"));
+                if let Some(e)=body::registered_nearby(host,p,64.){self.admit_body(host,e);}
+                continue;
+            }
+            let cfg=match manus::Config::load(host.config_dir()){Ok(c)=>c,Err(msg)=>{reply(host,p,&format!("Sistema Manus: {msg}"));continue;}};
+            let Some(e)=body::registered_nearby(host,p,64.)else{reply(host,p,body::dialogue_diagnostic(host,p));continue;};
+            if !self.admit_body(host,e){reply(host,p,"Sistema Mira: vínculo do corpo indisponível.");continue;}
+            let Some(uuid)=e.uuid(host)else{reply(host,p,"Sistema Mira: identidade do corpo indisponível.");continue;};
+            let context=self.cloud_context(host,p,e);
+            match self.manus.lock().unwrap_or_else(|e|e.into_inner()).submit((p,level,uuid),cfg,message,context){
+                Ok(())=>reply(host,p,"[Manus] Pedido encaminhado ao cliente da API; aguardando confirmação remota."),
+                Err(msg)=>reply(host,p,&format!("Sistema Manus: {msg}"))
+            }
+        }
+    }
     fn cloud_poll(&self,host:&mut dyn ServerHost,level:LevelRef){
         let result=self.manus.lock().unwrap_or_else(|e|e.into_inner()).poll(|scope|scope.1==level);
         if let Some((scope,result))=result{
             let (p,_,uuid)=scope;
             if host.player(p.uuid())!=Some(p)||p.entity().level(host)!=Some(level)||!body::private_world_owner(host,p){return;}
-            let Some(e)=body::registered_nearby(host,p,24.)else{return;};
+            let Some(e)=body::registered_nearby(host,p,64.)else{reply(host,p,"Sistema Manus: corpo não está disponível para receber a decisão.");return;};
             if e.uuid(host)!=Some(uuid){return;}
             match result{
                 Ok(d)=>{
@@ -566,7 +592,7 @@ impl MiraMod {
                     }
                     if !self.manus.lock().unwrap_or_else(|e|e.into_inner()).schedule(scope,&d){reply(host,p,"Mira: Pausei a sequência de decisões; podemos retomar o objetivo.");}
                 },
-                Err(msg)=>reply(host,p,&format!("Mira: {msg}"))
+                Err(msg)=>reply(host,p,&format!("Sistema Manus: {msg}"))
             }
         }
         // No remote polling per game tick. Only a completed/idle executor can
@@ -577,11 +603,10 @@ impl MiraMod {
         if host.player(p.uuid())!=Some(p)||p.entity().level(host)!=Some(level)||!body::private_world_owner(host,p){
             self.manus.lock().unwrap_or_else(|e|e.into_inner()).cancel();return;
         }
-        let Some(e)=body::registered_nearby(host,p,24.)else{self.manus.lock().unwrap_or_else(|e|e.into_inner()).cancel();return;};
+        let Some(e)=body::registered_nearby(host,p,64.)else{self.manus.lock().unwrap_or_else(|e|e.into_inner()).cancel();return;};
         if e.uuid(host)!=Some(uuid){self.manus.lock().unwrap_or_else(|e|e.into_inner()).cancel();return;}
         if self.has_work(e)||!self.ready_for_work(host,e){return;}
-        let cfg=host.world_dir().and_then(|world|manus::Config::load(&world).ok().flatten());
-        let Some(cfg)=cfg else{self.manus.lock().unwrap_or_else(|e|e.into_inner()).cancel();return;};
+        let cfg=match manus::Config::load(host.config_dir()){Ok(c)=>c,Err(msg)=>{self.manus.lock().unwrap_or_else(|e|e.into_inner()).cancel();reply(host,p,&format!("Sistema Manus: {msg}"));return;}};
         let context=self.cloud_context(host,p,e);
         if let Err(msg)=self.manus.lock().unwrap_or_else(|e|e.into_inner()).continue_goal(scope,cfg,context){reply(host,p,&format!("Mira: {msg}"));}
     }
@@ -1067,7 +1092,7 @@ impl MiraMod {
             if plan{rt.next_plan=tick.saturating_add(10);}
             (alert,plan)
         };
-        if let (Some(p),Some(line))=(player,alert){self.private_reply(host,p,e,&format!("Mira: {line}"),voice::Tone::Alert);}
+        if let (Some(_),Some(line))=(player,alert){self.cloud_feedback(&format!("Reflexo físico: {line}"));}
         // Active mining has its own per-tick executor; do not overwrite its path.
         if safe&&(self.goal_active(e)||self.mining_active(e)||self.building_active(e)||self.pack.pending_for(e)){
             if settling||self.pack.pending_for(e)||(self.goal_active(e)&&!self.mining_active(e)){let _=mob.stop(host);}
@@ -1095,35 +1120,6 @@ impl MiraMod {
         };
         let route_now=self.clock_ms();
         match execution {
-            Intent::Idle if mode==Mode::Autonomous&&safe&&!settling=>{
-                let mut routine={
-                    let mut g=self.runtime.lock().unwrap_or_else(|e|e.into_inner());
-                    let Some(r)=g.get_mut(&e)else{return;};std::mem::take(&mut r.routine)
-                };
-                if let Some(cell)=perception::cell(pos){
-                    let hp=if energy.is_some_and(|v|v.rest_needed()){0.5}else{o.health_fraction()};
-                    let action=routine.decide(now,cell,hp,||perception::routine_candidates(host,level,e));
-                    // An actual view, sampled at most every eight seconds of game time.
-                    // Survey stores only first-hit observations, never authorizes harvesting.
-                    if matches!(action,routine::Action::Observe(_))&&routine.scan_due(now){
-                        let _=survey::observe(host,e,materials::Search::Wood);
-                    }
-                    match action{
-                        routine::Action::Observe(i)=>{
-                            travel.clear();let _=mob.stop(host);
-                            let [dx,dz]=[[4.,0.],[0.,4.],[-4.,0.],[0.,-4.]][usize::from(i)];
-                            let _=mob.look_at(host,[pos[0]+dx,pos[1]+1.4,pos[2]+dz]);
-                        }
-                        routine::Action::Roam(goal)|routine::Action::Return(goal)=>{
-                            if !perception::roam(host,level,e,mob,goal,&mut travel,route_now){
-                                routine.failed(goal,now);travel.clear();let _=mob.stop(host);
-                            }else{let _=mob.look_at(host,perception::point(goal));}
-                        }
-                        routine::Action::Rest=>{travel.clear();let _=mob.stop(host);}
-                    }
-                }else{routine.interrupt();travel.clear();let _=mob.stop(host);}
-                if let Some(r)=self.runtime.lock().unwrap_or_else(|e|e.into_inner()).get_mut(&e){r.routine=routine;}
-            }
             Intent::Follow=>{
                 if let Some(target)=owner_pos{
                     let _=mob.look_at(host,[target[0],target[1]+1.5,target[2]]);
@@ -1198,7 +1194,6 @@ impl Hooks for MiraMod {
     fn screen_closing(&self,_host:&dyn ClientHost,event:&mut ScreenClosingEvent<'_>){if event.screen.mod_screen==Some("mira"){self.voice_settings.close();}}
     fn client_tick_post(&self,host:&mut dyn ClientHost,_event:&mut ClientTickPostEvent){
 
-        manus::set_client_path(host.config_dir().join(manus::LOCAL_FILE));
         self.voice_client.tick(host);
 
     }
@@ -1215,6 +1210,7 @@ impl Hooks for MiraMod {
         self.runtime.lock().unwrap_or_else(|e|e.into_inner()).clear();
         self.dialogue_rate.lock().unwrap_or_else(|e|e.into_inner()).clear();
         self.manus.lock().unwrap_or_else(|e|e.into_inner()).reset();
+        self.cloud_input.lock().unwrap_or_else(|e|e.into_inner()).clear();
         self.manus_motion.lock().unwrap_or_else(|e|e.into_inner()).take();
         self.dialogue_pending.lock().unwrap_or_else(|e|e.into_inner()).clear();
         self.context.lock().unwrap_or_else(|e|e.into_inner()).clear();
@@ -1306,30 +1302,11 @@ impl Hooks for MiraMod {
             let now=self.clock_ms();
             self.pack.reconcile(host,event.level,tick,now);
             self.cloud_poll(host,event.level);
+            self.cloud_dispatch(host,event.level);
             let expired=self.work.lock().unwrap_or_else(|e|e.into_inner()).as_ref().filter(|j|(j.job.expired(now)&&j.job.state!=work::State::Issued)||j.job.receipt_timeout(now)).map(|j|(j.body,j.player,j.job.state));
             if let Some((body,player,state))=expired{
                 self.cancel_work(host,body);
                 if host.player(player.uuid())==Some(player){reply(host,player,if state==work::State::Issued{"Mira: A verificação expirou. Confira os materiais; não repetirei automaticamente."}else{"Mira: Interrompi a tarefa por tempo limite."});}
-            }
-            let (expired,pending)={
-                let mut queue=self.dialogue_pending.lock().unwrap_or_else(|e|e.into_inner());
-                let expired=queue.drain_expired(now);
-                let pending=queue.take_matching(now,4,|d|d.level==event.level);
-                (expired,pending)
-            };
-            for d in expired{
-                if host.player(d.player.uuid())==Some(d.player){reply(host,d.player,"Sistema Mira: seu pedido expirou antes de ser processado; envie novamente.");}
-            }
-            for d in pending{
-                if host.player(d.player.uuid())!=Some(d.player)||d.player.entity().level(host)!=Some(event.level){continue;}
-                let tone=if matches!(d.intent,dialogue::Intent::Greeting|dialogue::Intent::Attention){voice::Tone::Social}else{voice::Tone::Normal};
-                let line=handle_dialogue(self,host,d.player,d.intent,d.ticket.as_ref(),d.stock_offer.as_ref(),d.anchor.as_ref(),d.container.as_ref());
-                if let Some(e)=body::registered_nearby(host,d.player,6.){
-                    // A body adopted after entity_join_level did not have runtime
-                    // identity then. Admit it now, before its first autonomous tick.
-                    self.admit_body(host,e);
-                    self.private_reply(host,d.player,e,&line,tone);
-                }else{reply(host,d.player,&line);}
             }
         }
         let tracked:Vec<_>=self.runtime.lock().unwrap_or_else(|e|e.into_inner()).keys().copied().collect();
@@ -1370,91 +1347,17 @@ impl Hooks for MiraMod {
         }
     }
     fn server_chat(&self,host:&mut dyn ServerHost,event:&mut ServerChatEvent<'_>)->Flow{
-        // Only the authentic player-chat hook is used, not public delivery,
-        // system messages, commands, books, signs or the mod's own replies.
-        let parsed=dialogue::parse(event.raw_text);
-        let cloud_address=dialogue::cloud_addressed(event.raw_text);
-        if parsed.is_none()&&!cloud_address{return Flow::Continue;}
-        let legacy_address=parsed.is_some();
-        let intent=parsed.unwrap_or(dialogue::Intent::Clarify);
-        let Some(p)=host.player(event.player) else{return Flow::Continue;};
-        if event.player_id<=0 || p.entity().id()!=event.player_id as u32 {return Flow::Continue;}
+        // No local natural-language parser, fallback, or fabricated NPC speech.
+        if !dialogue::cloud_addressed(event.raw_text){return Flow::Continue;}
+        let Some(p)=host.player(event.player)else{return Flow::Continue;};
+        if event.player_id<=0||p.entity().id()!=event.player_id as u32{return Flow::Continue;}
         if !self.admit_dialogue(p.uuid()){
-            event.replies.push(Text::literal("Sistema Mira: aguarde um instante antes de enviar outro pedido."));
+            event.replies.push(Text::literal("Sistema Manus: aguarde um instante antes de enviar outro pedido."));
             return Flow::Continue;
         }
-        let Some(level)=p.entity().level(host) else{return Flow::Continue;};
-        // The remote brain is opt-in per world. Explicit offers / looked-at targets
-        // still use immediate native capture to preserve inventory and target identity.
-        let native_capture=matches!(&intent,dialogue::Intent::Summon|dialogue::Intent::ReceiveTool|dialogue::Intent::ReturnTool|dialogue::Intent::Transfer(_)|dialogue::Intent::MarkBuild|dialogue::Intent::PlantCane|dialogue::Intent::Storage(_)|dialogue::Intent::Work(work::Request::Cancel))
-            ||matches!(&intent,dialogue::Intent::Pack(request) if request.receive_spec().is_some());
-        if native_capture&&body::private_world_owner(host,p){self.manus.lock().unwrap_or_else(|e|e.into_inner()).cancel();}
-        if !native_capture&&cloud_address&&body::private_world_owner(host,p){
-            if let Some(world)=host.world_dir(){
-                match manus::Config::load(&world){
-                    Err(msg)=>{event.replies.push(Text::literal(format!("Mira: {msg}")));return Flow::Continue;},
-                    Ok(Some(cfg))=>{
-                        let Some(e)=body::registered_nearby(host,p,24.)else{event.replies.push(Text::literal(body::dialogue_diagnostic(host,p)));return Flow::Continue;};
-                        let Some(uuid)=e.uuid(host)else{return Flow::Continue;};
-                        let context=self.cloud_context(host,p,e);
-                        if let Err(msg)=self.manus.lock().unwrap_or_else(|e|e.into_inner()).submit((p,level,uuid),cfg,event.raw_text.to_owned(),context){
-                            event.replies.push(Text::literal(format!("Mira: {msg}")));
-                        }
-                        return Flow::Continue;
-                    },
-                    Ok(None)=>{}
-                }
-            }
-        }
-        if !legacy_address{return Flow::Continue;}
-        let transfer=match &intent{
-            dialogue::Intent::ReceiveTool=>Some(materials::Transfer::Tool{give:true}),
-            dialogue::Intent::ReturnTool=>Some(materials::Transfer::Tool{give:false}),
-            dialogue::Intent::Transfer(t)=>Some(*t),
-            _=>None,
-        };
-        // Every action that captures a target must resolve the same registered
-        // body as dialogue dispatch, before recording inventory or block facts.
-        let needs_capture=transfer.is_some()
-            || matches!(&intent,dialogue::Intent::Pack(request) if request.receive_spec().is_some())
-            || matches!(&intent,dialogue::Intent::MarkBuild|dialogue::Intent::PlantCane|dialogue::Intent::Storage(_));
-        if needs_capture&&body::registered_nearby(host,p,6.).is_none(){
-            event.replies.push(Text::literal(body::dialogue_diagnostic(host,p)));
-            return Flow::Continue;
-        }
-        let ticket=if let Some(spec)=transfer{
-            let Some(t)=body::registered_nearby(host,p,3.).and_then(|e|handover::capture(host,p,e,spec)) else{
-                event.replies.push(Text::literal("Mira: Não consegui confirmar o corpo, os itens, a quantidade ou espaço compatível na mão de destino. Precisamos estar perto e em segurança."));
-                return Flow::Continue;
-            };
-            Some(t)
-        }else{None};
-        let stock_offer=match &intent {
-            dialogue::Intent::Pack(request) if request.receive_spec().is_some()=>{
-                let Some(offer)=body::registered_nearby(host,p,3.).and_then(|e|pack::capture_stock(host,p,e,*request))else{
-                    event.replies.push(Text::literal("Mira: Não consegui confirmar os materiais oferecidos na sua mão."));
-                    return Flow::Continue;
-                };
-                Some(offer)
-            }
-            _=>None,
-        };
-        let anchor=if matches!(intent,dialogue::Intent::MarkBuild|dialogue::Intent::PlantCane){
-            let Some(anchor)=body::registered_nearby(host,p,6.).and_then(|e|building::capture(host,p,e))else{
-                event.replies.push(Text::literal("Mira: Não consegui confirmar o topo do bloco de chão para marcar o projeto."));return Flow::Continue;
-            };
-            Some(anchor)
-        }else{None};
-        let container=if let dialogue::Intent::Storage(request)=&intent{
-            let Some(container)=body::registered_nearby(host,p,3.).and_then(|e|storage::capture(host,p,e,request.container))else{
-                event.replies.push(Text::literal("Mira: Olhe diretamente para um recipiente simples, acessível e próximo de nós, sem bloqueios."));return Flow::Continue;
-            };
-            Some(container)
-        }else{None};
-        let pending=PendingDialogue{player:p,level,intent,ticket,stock_offer,anchor,container};
-        if !self.dialogue_pending.lock().unwrap_or_else(|e|e.into_inner())
-            .insert(p.uuid(),pending,self.clock_ms(),3000){
-            event.replies.push(Text::literal("Mira: Ainda tenho um pedido pendente seu."));
+        let Some(level)=p.entity().level(host)else{event.replies.push(Text::literal("Sistema Mira: mundo indisponível."));return Flow::Continue;};
+        if !self.cloud_input.lock().unwrap_or_else(|e|e.into_inner()).insert(p.uuid(),(p,level,event.raw_text.to_owned()),self.clock_ms(),15_000){
+            event.replies.push(Text::literal("Sistema Manus: já existe um pedido na fila."));
         }
         Flow::Continue
     }
