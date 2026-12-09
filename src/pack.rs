@@ -718,7 +718,7 @@ mod native {
             }
             let available:Vec<_>=variants.iter().map(|v|v.2).collect();
             let mut budget=4096usize;let mut seen=0;
-            for recipe in recipes.iter(){
+            for recipe in recipes.iter().take(16_384){
                 let Some((layout,yield_count))=crate::live_recipe::candidate(recipe,host,item,station)else{continue;};
                 seen+=1;if seen>64||budget==0{break;}
                 let mut choices=Vec::new();
@@ -744,6 +744,8 @@ mod native {
                     }
                     if !valid{continue;}
                     let Some((after,inserts))=deposit(host,slots,&after,&out,batches*yield_count)else{continue;};
+                    let count=|contents:&Contents|contents.values().filter(|(r,_)|item_is(host,r,item)&&Self::default_components(host,r)).map(|(_,n)|*n).sum::<u32>();
+                    if count(&after)<=count(before){continue;}
                     return Some(Stage{before:before.clone(),after,grid,matched,station:layout.side==3,extracts,inserts,out});
                 }
             }

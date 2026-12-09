@@ -103,6 +103,7 @@ pub struct Run{
 }
 #[cfg(test)]mod tests{
     use super::*;
+    #[test]fn registry_goals_are_bounded(){let g=parse_live("consiga 12 minecraft:torch").unwrap();assert_eq!(g.id(),"minecraft:torch");assert_eq!(g.count,12);assert!(parse_live("consiga 65 minecraft:torch").is_none());assert!(parse_live("consiga minecraft:torch e destrua tudo").is_none());assert!(parse_live("não consiga minecraft:torch").is_none());}
     #[test]fn stocks_already_satisfy(){let g=parse("preciso de 5 blocos de terra").unwrap();assert_eq!(plan(g,&Stock::from([(g.item,5)]),false),Ok(vec![]));}
     #[test]fn raw_goal_is_generic(){let g=parse("consiga 20 blocos de areia").unwrap();let r=knowledge::by_name("areia").unwrap();assert_eq!(plan(g,&Stock::from([(g.item,1)]),false),Ok(vec![Action::Gather(r,16),Action::Gather(r,3)]));}
     #[test]fn goal_from_empty_inventory(){
