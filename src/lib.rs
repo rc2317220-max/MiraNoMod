@@ -455,7 +455,7 @@ fn tune_mob(host:&mut dyn ServerHost,e:EntityRef) {
     let _=e.set_custom_name(host,Some(Text::literal("Mira")));
 }
 impl MiraMod {
-    fn cloud_decision(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,d:manus::Decision)->String{
+    fn cloud_decision(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,d:&manus::Decision)->String{
         use dialogue::Intent as D;
         if d.action=="say"{
             return if d.speech.trim().is_empty(){"Mira: Não recebi uma resposta utilizável.".into()}else{format!("Mira: {}",d.speech.trim())};
@@ -466,7 +466,10 @@ impl MiraMod {
             "status"=>Some(D::Status),"inventory"=>Some(D::Pack(materials::PackRequest::Status)),"experience"=>Some(D::Experience),
             "cancel"=>Some(D::Work(work::Request::Cancel)),
             "mine" if (1..=16).contains(&d.count)=>knowledge::by_name(&d.item).map(|k|D::Work(work::Request::Mine(k,d.count))),
-            "acquire"=>cognition::LiveGoal::new(&d.item,d.count).map(|g|D::Work(work::Request::AcquireLive(g))),
+            "acquire" if (1..=64).contains(&d.count)=>{
+                if let Some(item)=cognition::known_id(&d.item){Some(D::Work(work::Request::Acquire(cognition::Goal{item,count:d.count})))}
+                else{cognition::LiveGoal::new(&d.item,d.count).map(|g|D::Work(work::Request::AcquireLive(g)))}
+            },
             "deliver" if (1..=64).contains(&d.count)=>{
                 if d.item=="minecraft:dirt"{Some(D::Pack(materials::PackRequest::DeliverFarm(materials::FarmItem::Dirt,d.count)))}
                 else if let Some(k)=knowledge::by_name(&d.item){Some(D::Pack(materials::PackRequest::DeliverKnown(k,d.count)))}
@@ -489,16 +492,50 @@ impl MiraMod {
             None=>"Mira: O Manus selecionou uma ação que meu corpo ainda não consegue executar.".into()
         }
     }
+    fn cloud_context(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef)->String{
+        let health=host.living(e).and_then(|l|l.health(host));
+        let pos=e.position(host);let player_pos=p.entity().position(host);
+        let movement=match mode(host,e){Mode::Stay=>"stay",Mode::Follow=>"follow",Mode::Autonomous=>"autonomous"};
+        let inventory=self.pack.goal_stock(host,e);
+        let energy=self.pack.energy(host,e).map(|n|n.bars());
+        let safe=self.ready_for_work(host,e);
+        format!("Vida: {health:?}; energia: {energy:?}; posição Mira: {pos:?}; posição jogador: {player_pos:?}; modo: {movement}; mochila: {inventory:?}; condições seguras: {safe}; tarefa ativa: {}",self.has_work(e))
+    }
+    fn cloud_feedback(&self,line:&str){
+        self.manus.lock().unwrap_or_else(|e|e.into_inner()).record(line);
+    }
     fn cloud_poll(&self,host:&mut dyn ServerHost,level:LevelRef){
         let result=self.manus.lock().unwrap_or_else(|e|e.into_inner()).poll(|scope|scope.1==level);
-        let Some(((p,_,uuid),result))=result else{return;};
-        if host.player(p.uuid())!=Some(p)||p.entity().level(host)!=Some(level)||!body::private_world_owner(host,p){return;}
-        let Some(e)=body::registered_nearby(host,p,24.)else{return;};
-        if e.uuid(host)!=Some(uuid){return;}
-        match result{
-            Ok(d)=>{let line=self.cloud_decision(host,p,e,d);self.private_reply(host,p,e,&line,voice::Tone::Normal);},
-            Err(msg)=>reply(host,p,&format!("Mira: {msg}"))
+        if let Some((scope,result))=result{
+            let (p,_,uuid)=scope;
+            if host.player(p.uuid())!=Some(p)||p.entity().level(host)!=Some(level)||!body::private_world_owner(host,p){return;}
+            let Some(e)=body::registered_nearby(host,p,24.)else{return;};
+            if e.uuid(host)!=Some(uuid){return;}
+            match result{
+                Ok(d)=>{
+                    let line=self.cloud_decision(host,p,e,&d);
+                    self.cloud_feedback(&line);
+                    self.private_reply(host,p,e,&line,voice::Tone::Normal);
+                    if !self.manus.lock().unwrap_or_else(|e|e.into_inner()).schedule(scope,&d){reply(host,p,"Mira: Pausei a sequência de decisões; podemos retomar o objetivo.");}
+                },
+                Err(msg)=>reply(host,p,&format!("Mira: {msg}"))
+            }
         }
+        // No remote polling per game tick. Only a completed/idle executor can
+        // request another deliberate decision for an existing authorized goal.
+        let scope=self.manus.lock().unwrap_or_else(|e|e.into_inner()).continuation_scope();
+        let Some(scope)=scope else{return;};let (p,l,uuid)=scope;
+        if l!=level{return;}
+        if host.player(p.uuid())!=Some(p)||p.entity().level(host)!=Some(level)||!body::private_world_owner(host,p){
+            self.manus.lock().unwrap_or_else(|e|e.into_inner()).cancel();return;
+        }
+        let Some(e)=body::registered_nearby(host,p,24.)else{self.manus.lock().unwrap_or_else(|e|e.into_inner()).cancel();return;};
+        if e.uuid(host)!=Some(uuid){self.manus.lock().unwrap_or_else(|e|e.into_inner()).cancel();return;}
+        if self.has_work(e)||!self.ready_for_work(host,e){return;}
+        let cfg=host.world_dir().and_then(|world|manus::Config::load(&world).ok().flatten());
+        let Some(cfg)=cfg else{self.manus.lock().unwrap_or_else(|e|e.into_inner()).cancel();return;};
+        let context=self.cloud_context(host,p,e);
+        if let Err(msg)=self.manus.lock().unwrap_or_else(|e|e.into_inner()).continue_goal(scope,cfg,context){reply(host,p,&format!("Mira: {msg}"));}
     }
     fn admit_body(&self,host:&mut dyn ServerHost,e:EntityRef)->bool{
         let Some(id)=body::registered_identity(host,e)else{return false;};
@@ -642,6 +679,7 @@ impl MiraMod {
         if let Some(line)=j.tick(host,&self.pack,mob,self.clock_ms(),safe){
             if safe{let _=mob.stop(host);}
             self.learn_end(host,LEARN_BUILD,p.uuid(),j.completed());
+            self.cloud_feedback(&line);
             if host.player(p.uuid())==Some(p){reply(host,p,&line);}
         }else{
             let mut g=self.building.lock().unwrap_or_else(|e|e.into_inner());
@@ -663,6 +701,7 @@ impl MiraMod {
         if let Some(line)=j.tick(host,&self.pack,mob,now,safe){
             if safe{let _=mob.stop(host);}
             self.learn_end(host,LEARN_MINE,p.uuid(),j.completed());
+            self.cloud_feedback(&line);
             {
                 let mut g=self.goal.lock().unwrap_or_else(|e|e.into_inner());
                 if let Some(run)=g.as_mut().filter(|run|run.body==j.body&&run.player==p&&run.mining){
@@ -684,7 +723,7 @@ impl MiraMod {
             if !g.as_ref().is_some_and(|r|r.level==level){return;}g.take().unwrap()
         };
         let now=self.clock_ms();let (p,e)=(run.player,run.body);
-        let finish=|host:&mut dyn ServerHost,msg:&str|{if host.player(p.uuid())==Some(p){reply(host,p,msg);}};
+        let finish=|host:&mut dyn ServerHost,msg:&str|{self.cloud_feedback(msg);if host.player(p.uuid())==Some(p){reply(host,p,msg);}};
         if let Some(receipt)=&run.receipt{
             match self.pack.verify_preparation(host,receipt,now){
                 Some(true)=>{run.receipt=None;}
@@ -820,6 +859,7 @@ impl MiraMod {
         if let Some(line)=terminal{
             if safe{let _=mob.stop(host);}
             self.learn_end(host,LEARN_COLLECT,j.player.uuid(),j.job.state==work::State::Complete);
+            self.cloud_feedback(&line);
             if host.player(j.player.uuid())==Some(j.player){reply(host,j.player,&line);}
         }else{
             let mut w=self.work.lock().unwrap_or_else(|e|e.into_inner());
@@ -1270,6 +1310,7 @@ impl Hooks for MiraMod {
         // still use immediate native capture to preserve inventory and target identity.
         let native_capture=matches!(&intent,dialogue::Intent::Summon|dialogue::Intent::ReceiveTool|dialogue::Intent::ReturnTool|dialogue::Intent::Transfer(_)|dialogue::Intent::MarkBuild|dialogue::Intent::PlantCane|dialogue::Intent::Storage(_)|dialogue::Intent::Work(work::Request::Cancel))
             ||matches!(&intent,dialogue::Intent::Pack(request) if request.receive_spec().is_some());
+        if native_capture&&body::private_world_owner(host,p){self.manus.lock().unwrap_or_else(|e|e.into_inner()).cancel();}
         if !native_capture&&body::private_world_owner(host,p){
             if let Some(world)=host.world_dir(){
                 match manus::Config::load(&world){
@@ -1277,11 +1318,7 @@ impl Hooks for MiraMod {
                     Ok(Some(cfg))=>{
                         let Some(e)=body::registered_nearby(host,p,24.)else{event.replies.push(Text::literal(body::dialogue_diagnostic(host,p)));return Flow::Continue;};
                         let Some(uuid)=e.uuid(host)else{return Flow::Continue;};
-                        let health=host.living(e).and_then(|l|l.health(host));
-                        let pos=e.position(host);let player_pos=p.entity().position(host);
-                        let movement=match mode(host,e){Mode::Stay=>"stay",Mode::Follow=>"follow",Mode::Autonomous=>"autonomous"};
-                        let inventory=self.pack.goal_stock(host,e);
-                        let context=format!("Vida: {health:?}; posição Mira: {pos:?}; posição jogador: {player_pos:?}; modo: {movement}; mochila: {inventory:?}; tarefa ativa: {}",self.has_work(e));
+                        let context=self.cloud_context(host,p,e);
                         if let Err(msg)=self.manus.lock().unwrap_or_else(|e|e.into_inner()).submit((p,level,uuid),cfg,event.raw_text.to_owned(),context){
                             event.replies.push(Text::literal(format!("Mira: {msg}")));
                         }
