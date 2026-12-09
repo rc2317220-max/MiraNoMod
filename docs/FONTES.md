@@ -21,3 +21,6 @@ Nenhum código funcional de outro mod foi transplantado nesta rodada. Referênci
 
 ## Inteligência aberta
 Pesquisa externa e limites de reaproveitamento documentados em [COGNITION.md](COGNITION.md). Nenhum código ou corpus de terceiros incorporado.
+
+## Catálogo de referência local
+[KNOWLEDGE_PACK.md](KNOWLEDGE_PACK.md) registra fontes por versão, limitações e licenças. Não redistribuídos dados externos.

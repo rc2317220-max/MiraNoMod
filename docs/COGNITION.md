@@ -38,3 +38,6 @@ E. Android: medir p95 de tempo do tick, RSS, cache, temperatura; limitar busca e
 - Sutton & Barto, Reinforcement Learning: An Introduction, cap. 8 — Dyna integra experiência, modelo e planejamento; aqui começar por atualização tabular de custos, não alegar implementação de Dyna completo.
 - PrismarineJS/minecraft-data: https://github.com/PrismarineJS/minecraft-data — referência de catálogo versionado.
 - Minecraft Wiki, https://minecraft.wiki/w/Recipe_(Java_Edition) e https://minecraft.wiki/w/Tag_(Java_Edition) — formatos e categorias declarativas. Validar contra a engine alvo.
+
+## Ingestão de referência
+Ver [KNOWLEDGE_PACK.md](KNOWLEDGE_PACK.md): importador local e planejador por IDs arbitrários, isolados da autoridade nativa.

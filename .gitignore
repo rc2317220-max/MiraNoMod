@@ -6,3 +6,5 @@
 /dist/
 *.blend1
 .env
+
+/knowledge-local/

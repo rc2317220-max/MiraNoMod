@@ -68,3 +68,5 @@ Regressão BODY-04,"Restaurar tipos de autorreparo ausentes e acesso por entidad
 Navegação R16,"Alternativa após recusa de waypoint; retorno adjacente verificado",Candidato não compilado,"3 testes escritos; engine e execução pendentes"
 
 Aprendizado LEARN-01,"Estimativa empírica de estratégia por contexto e geração",Núcleo candidato não testado,"Sem integração de recibos ou persistência; cinco testes escritos"
+
+Conhecimento KNOW-01,"Ingestão local e planejamento por IDs arbitrários",Candidato isolado não testado,"Dados reais e integração Preview 8 pendentes"
