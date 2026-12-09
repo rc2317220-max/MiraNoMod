@@ -345,3 +345,8 @@ R26: primeiro plantio unitário marcado, componentes de farm transferidos por re
 - Teste unitário de parsing de UUID escrito, não executado. Sem check/build ARM64 nem teste de jogo nesta rodada; reproduzir LAN, dedicado configurado, corpo invocado sem registro, reentrada, dois corpos e visitante não autorizado.
 
 - Continuação alpha.14: removido o seletor antigo baseado apenas em tags; captura de transferências, estoque, construção e recipientes usa o mesmo UUID registrado. Interação com uma segunda entidade informa que não é o corpo registrado. Erro de alteração de modo não é mais confundido com corpo ausente.
+
+## Alpha.15 — auditoria de identidade, chat, voz e distribuição
+- O usuário esclareceu que a recusa aconteceu em singleplayer, não LAN. A causa exata em execução não está confirmada. A checagem anterior combinava modo de jogo, vida e autorização num único erro. Adicionado reconhecimento pelo UUID do perfil de lançamento da engine além do predicado nativo por nome, confirmação alternativa de vida e diagnóstico sem credenciais. O mesmo reconhecimento serve aos executores que antes dependiam apenas do predicado por nome. Restrições de multiplayer de ações físicas permanecem explícitas.
+- O caminho de voz não depende mais do predicado singleplayer; verifica identidade persistente e audiência. Busca de corpo possui fallback de UUID verificado; runtime admite corpo antes de processar diálogo. Mensagens de limitação e expiração explícitas. Cargo e manifesto sincronizados.
+- A documentação atual usa alpha.N; histórico preservado. Testes de política de identidade e fila adicionados, ainda não executados. Ver docs/ALPHA15_AUDIT.md para gates; não declarar mod integralmente jogável.

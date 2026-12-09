@@ -156,6 +156,7 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
     use dialogue::Intent as D;
     if intent==D::Summon{
         if let Some(e)=body::registered_nearby(host,p,24.){
+            agent.admit_body(host,e);
             if agent.has_work(e)||!agent.ready_for_work(host,e){return "Mira: Estou ocupada ou em perigo. Vou me estabilizar primeiro.".into();}
         }
         return body::first_wake(host,p).into();
@@ -163,7 +164,7 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
     let Some(e)=body::registered_nearby(host,p,6.) else {
         return body::dialogue_diagnostic(host,p).into();
     };
-    if !body::registered(host,e){return "Sistema Mira: identidade ainda não reconciliada.".into();}
+    if !agent.admit_body(host,e){return "Sistema Mira: identidade ainda não reconciliada.".into();}
     let Some(l)=host.living(e) else{return "Sistema Mira: corpo indisponível.".into();};
     match intent{
         D::Work(request)=>return agent.request_work(host,p,e,request),
@@ -418,6 +419,14 @@ fn tune_mob(host:&mut dyn ServerHost,e:EntityRef) {
     let _=e.set_custom_name(host,Some(Text::literal("Mira")));
 }
 impl MiraMod {
+    fn admit_body(&self,host:&mut dyn ServerHost,e:EntityRef)->bool{
+        let Some(id)=body::registered_identity(host,e)else{return false;};
+        let mut guard=self.runtime.lock().unwrap_or_else(|e|e.into_inner());
+        let rt=guard.entry(e).or_default();
+        if rt.identity.is_some_and(|old|old!=id){*rt=Runtime::default();}
+        rt.identity=Some(id);
+        true
+    }
     fn private_reply(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,line:&str,tone:voice::Tone){
         reply(host,p,line);
         if body::registered(host,e){
@@ -856,9 +865,7 @@ impl Hooks for MiraMod {
             let entity=Some(event.subject);
             if let Some(e)=entity{
                 tune_mob(host,e);
-                if let Some(id)=body::registered_identity(host,e){
-                    self.runtime.lock().unwrap_or_else(|e|e.into_inner()).entry(e).or_default().identity=Some(id);
-                }else if let Some(m)=host.mob(e){let _=m.stop(host);}
+                if !self.admit_body(host,e){if let Some(m)=host.mob(e){let _=m.stop(host);}}
             }
         }
         Flow::Continue
@@ -937,8 +944,15 @@ impl Hooks for MiraMod {
                 self.cancel_work(host,body);
                 if host.player(player.uuid())==Some(player){reply(host,player,if state==work::State::Issued{"Mira: A verificação expirou. Confira os materiais; não repetirei automaticamente."}else{"Mira: Interrompi a tarefa por tempo limite."});}
             }
-            let pending=self.dialogue_pending.lock().unwrap_or_else(|e|e.into_inner())
-                .take_matching(self.clock_ms(),4,|d|d.level==event.level);
+            let (expired,pending)={
+                let mut queue=self.dialogue_pending.lock().unwrap_or_else(|e|e.into_inner());
+                let expired=queue.drain_expired(now);
+                let pending=queue.take_matching(now,4,|d|d.level==event.level);
+                (expired,pending)
+            };
+            for d in expired{
+                if host.player(d.player.uuid())==Some(d.player){reply(host,d.player,"Sistema Mira: seu pedido expirou antes de ser processado; envie novamente.");}
+            }
             for d in pending{
                 if host.player(d.player.uuid())!=Some(d.player)||d.player.entity().level(host)!=Some(event.level){continue;}
                 let tone=if matches!(d.intent,dialogue::Intent::Greeting|dialogue::Intent::Attention){voice::Tone::Social}else{voice::Tone::Normal};
@@ -946,9 +960,7 @@ impl Hooks for MiraMod {
                 if let Some(e)=body::registered_nearby(host,d.player,6.){
                     // A body adopted after entity_join_level did not have runtime
                     // identity then. Admit it now, before its first autonomous tick.
-                    if let Some(id)=body::registered_identity(host,e){
-                        self.runtime.lock().unwrap_or_else(|e|e.into_inner()).entry(e).or_default().identity=Some(id);
-                    }
+                    self.admit_body(host,e);
                     self.private_reply(host,d.player,e,&line,tone);
                 }else{reply(host,d.player,&line);}
             }
@@ -988,7 +1000,10 @@ impl Hooks for MiraMod {
         let Some(intent)=dialogue::parse(event.raw_text) else{return Flow::Continue;};
         let Some(p)=host.player(event.player) else{return Flow::Continue;};
         if event.player_id<=0 || p.entity().id()!=event.player_id as u32 {return Flow::Continue;}
-        if !self.admit_dialogue(p.uuid()){return Flow::Continue;}
+        if !self.admit_dialogue(p.uuid()){
+            event.replies.push(Text::literal("Sistema Mira: aguarde um instante antes de enviar outro pedido."));
+            return Flow::Continue;
+        }
         let Some(level)=p.entity().level(host) else{return Flow::Continue;};
         let transfer=match &intent{
             dialogue::Intent::ReceiveTool=>Some(materials::Transfer::Tool{give:true}),

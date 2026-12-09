@@ -7,7 +7,7 @@ use crate::materials::{PackRequest,CraftProduct};
 pub struct StockOffer{slot:usize,stack:ItemStack,body_uuid:u128}
 pub fn capture_stock(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,request:PackRequest)->Option<StockOffer>{
     let (id,n)=request.receive_spec()?;
-    if !(1..=64).contains(&n)||!crate::handover::eligible(host,p,e)||!p.is_singleplayer_owner(host)||host.server_max_players().is_some(){return None;}
+    if !(1..=64).contains(&n)||!crate::handover::eligible(host,p,e)||!crate::body::private_world_owner(host,p){return None;}
     let slot=p.selected_slot(host).filter(|&s|s<9)?;
     let place=ItemPlace::PlayerSlot{player:p.uuid(),slot:slot as i32};
     let stack=crate::handover::read_place(host,&place)??;
@@ -80,7 +80,7 @@ mod native {
         }
     }
     fn authorized(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef)->bool{
-        host.player(p.uuid())==Some(p)&&p.is_singleplayer_owner(host)&&host.server_max_players().is_none()
+        host.player(p.uuid())==Some(p)&&crate::body::private_world_owner(host,p)
             &&handover::eligible(host,p,e)
     }
     fn deposit(host:&mut dyn ServerHost,slots:&AttachedItems,before:&Contents,r:&ItemResource,n:u32)
@@ -147,7 +147,7 @@ mod native {
         /// their start_using_item does not finish autonomously.
         pub fn auto_meal(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,now:u64)->Option<crate::metabolism::Meal>{
             if self.pending.lock().unwrap_or_else(|e|e.into_inner()).is_some()
-                ||host.server_max_players().is_some()||!p.is_singleplayer_owner(host)||host.player(p.uuid())!=Some(p)
+                ||!crate::body::private_world_owner(host,p)||host.player(p.uuid())!=Some(p)
                 ||!crate::body::registered(host,e)||crate::owner(host,e)!=Some(p.uuid()){return None;}
             let level=e.level(host).filter(|l|l.in_place(host))?;if p.entity().level(host)!=Some(level){return None;}
             let tick=level.game_time(host)?;let uuid=e.uuid(host)?;

@@ -91,7 +91,8 @@ impl ClientVoice{
     }
 }
 pub fn send(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,serial:u64,line:&str,tone:Tone){
-    if !p.is_singleplayer_owner(host)||p.entity().level(host)!=e.level(host)||super::owner(host,e)!=Some(p.uuid()){return;}
+    if host.player(p.uuid())!=Some(p)||p.entity().level(host)!=e.level(host)
+        ||!crate::body::registered_identity(host,e).is_some_and(|id|id.owner==p.uuid()){return;}
     let Some(s)=voice::spoken_text(line).and_then(|text|Speech::new(serial,e.id(),tone,&text))else{return;};
     // A private negotiated clientbound message; never broadcast or accept C2S text.
     let _=p.send_payload(host,&PayloadId(CHANNEL.into()),PayloadBytes(s.encode()));

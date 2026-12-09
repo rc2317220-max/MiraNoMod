@@ -20,7 +20,7 @@ mod native{
         scan_base:Option<f64>,scan_turns:u8,scan_after:u64,
     }
     pub fn authorized(host:&dyn Host,p:PlayerRef,e:EntityRef,level:LevelRef)->bool{
-        if host.player(p.uuid())!=Some(p)||!p.is_singleplayer_owner(host)
+        if host.player(p.uuid())!=Some(p)||!crate::body::integrated_owner(host,p)
             ||p.is_creative(host)!=Some(false)||p.is_spectator(host)!=Some(false)
             ||p.has_infinite_materials(host)!=Some(false)||p.entity().level(host)!=Some(level)
             ||e.level(host)!=Some(level)||!level.in_place(host)||super::super::owner(host,e)!=Some(p.uuid())

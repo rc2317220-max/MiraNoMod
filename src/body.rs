@@ -62,8 +62,19 @@ fn safe_site(host: &dyn ServerHost, level: LevelRef, p: PlayerRef) -> Option<[f6
 // Integrated owner is authoritative even when the game is opened to LAN.
 // A dedicated server has no singleplayer owner; require explicit server-side UUID.
 // Never infer ownership from operator status, client names, or join order.
+pub fn integrated_owner(host:&dyn Host,p:PlayerRef)->bool{
+    crate::identity::integrated_owner(p.uuid(),
+        host.players().singleplayer_profile().map(|profile|profile.uuid),
+        p.is_singleplayer_owner(host))
+}
+/// Physical actions requiring an isolated world retain the restriction until
+/// multiplayer transactions and permissions have passed in-game tests.
+pub fn private_world_owner(host:&dyn ServerHost,p:PlayerRef)->bool{
+    integrated_owner(host,p)&&host.server_max_players().is_none()
+}
 fn authorized(host:&dyn ServerHost,p:PlayerRef,world:&Path)->bool {
-    if p.is_singleplayer_owner(host){return true;}
+    if integrated_owner(host,p){return true;}
+    if host.players().singleplayer_profile().is_some(){return false;}
     let path=world.join("sunrise-mod-data").join("mira").join("server-owner.txt");
     let Ok(file)=File::open(path)else{return false;};
     let mut text=String::new();
@@ -109,7 +120,24 @@ pub fn registered_nearby(host:&mut dyn ServerHost,p:PlayerRef,r:f64)->Option<Ent
     if id.owner!=p.uuid(){return None;}
     let level=p.entity().level(host)?;
     let pos=p.entity().position(host)?;
-    let e=level.entity_by_uuid(host,EntityUuid(id.body))?;
+    let e=if let Some(e)=level.entity_by_uuid(host,EntityUuid(id.body)){e}else{
+        // Fallback for a resident custom entity not yet visible in the UUID
+        // lookup. Collect handles under shared access, then verify UUID with
+        // the mutable host; never choose by a tag alone.
+        let mut candidates=Vec::new();
+        let bounds=level.visit_entities_in(host,pos.map(|v|v-r),pos.map(|v|v+r),&mut |e|{
+            if super::is_mira(host,e)&&super::owner(host,e)==Some(id.owner){
+                if candidates.len()>=16{return ControlFlow::Break(());}
+                candidates.push(e);
+            }
+            ControlFlow::Continue(())
+        });
+        if !matches!(bounds,Ok(ControlFlow::Continue(()))){return None;}
+        let mut exact=candidates.into_iter().filter(|&e|e.uuid(host)==Some(id.body));
+        let e=exact.next()?;
+        if exact.next().is_some(){return None;}
+        e
+    };
     if e.level(host)!=Some(level)||host.living(e).and_then(|l|l.alive(host))!=Some(true)
         ||!e.position(host).is_some_and(|a|super::dist(a,pos)<=r){return None;}
     (registered_identity(host,e)==Some(id)).then_some(e)
@@ -137,7 +165,9 @@ mod owner_tests{
 }
 pub fn first_wake(host: &mut dyn ServerHost, p: PlayerRef) -> &'static str {
     if p.is_spectator(host)!=Some(false){return "Sistema Mira: despertar indisponível no modo espectador ou modo não confirmado.";}
-    if host.living(p.entity()).and_then(|l|l.alive(host))!=Some(true){return "Sistema Mira: não consegui confirmar que seu jogador está vivo.";}
+    if !crate::identity::alive(host.living(p.entity()).and_then(|l|l.alive(host)),p.entity().is_alive(host)){
+        return "Sistema Mira: não consegui confirmar que seu jogador está vivo.";
+    }
 
     let Some(level) = p.entity().level(host) else { return "Sistema Mira: mundo indisponível."; };
     if !level.in_place(host) {return "Sistema Mira: mundo indisponível."; }
@@ -145,7 +175,11 @@ pub fn first_wake(host: &mut dyn ServerHost, p: PlayerRef) -> &'static str {
     let journal=Journal::new(&world);
     let state=journal.state();
     if !matches!(state,Ok(State::Recorded(_)))&&!authorized(host,p,&world){
-        return "Sistema Mira: primeiro despertar exige o dono do mundo integrado ou UUID autorizado no servidor dedicado.";
+        eprintln!("[mira identity] wake denied: native_owner={}, profile_present={}, profile_uuid_matches={}, open_server={}, player_resolved={}",
+            p.is_singleplayer_owner(host),host.players().singleplayer_profile().is_some(),
+            host.players().singleplayer_profile().is_some_and(|profile|profile.uuid==p.uuid()),
+            host.server_max_players().is_some(),host.player(p.uuid())==Some(p));
+        return "Sistema Mira: não consegui confirmar que você é o dono deste mundo. Veja [mira identity] no log; em dedicado configure o UUID no servidor.";
     }
     let Some(tags)=p.entity().tags(host)else{return "Sistema Mira: vínculo indisponível.";};
     if !matches!(journal.state(),Ok(State::Recorded(_)))&&level.dimension().id(host)!=Some("minecraft:overworld"){return "Sistema Mira: primeiro despertar requer o Overworld ativo.";}
@@ -170,7 +204,7 @@ pub fn first_wake(host: &mut dyn ServerHost, p: PlayerRef) -> &'static str {
         },
         Err(_) => return "Sistema Mira: registro indisponível ou inválido; nada foi alterado.",
     }
-    // R01's binding persists independently from chunk residency. Do not erase it.
+    // Legacy binding persists independently from chunk residency. Do not erase it.
     let Some(tags) = p.entity().tags(host) else { return "Sistema Mira: vínculo indisponível."; };
     if tags.contains("mira:bonded") { return "Sistema Mira: vínculo anterior detectado; migração necessária."; }
     let candidate=match wake_candidate(host,level,p){
@@ -208,7 +242,7 @@ pub fn first_wake(host: &mut dyn ServerHost, p: PlayerRef) -> &'static str {
         Ok(e)
     });
     let Ok(e)=result else{return "Sistema Mira: despertar não confirmado; reserva mantida para reconciliação.";};
-    if e.level(host)!=Some(level)||host.living(e).and_then(|l|l.alive(host))!=Some(true)||!registered(host,e){
+    if e.level(host)!=Some(level)||!e.added_to_level(host)||host.living(e).and_then(|l|l.alive(host))!=Some(true)||!registered(host,e){
         return "Sistema Mira: ingresso do corpo não confirmado; identidade preservada.";
     }
     crate::visual::cue(host,e,crate::animation::Gesture::Wake);

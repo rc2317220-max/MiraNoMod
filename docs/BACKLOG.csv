@@ -1,6 +1,6 @@
 Workstream histórico ou novo,ID,Capacidade,Gate de aceitação,Estado
-F1 Corpo e identidade,ID-01,Registro UUID por mundo,Reload/restart com uma única entidade,Pendente de validação/implementação específica
-F1 Corpo e identidade,ID-02,Primeiro despertar por UI sem Token,"Uso concorrente, spawn recusado, chunk ausente; sem equipamentos grátis",Pendente de validação/implementação específica
+F1 Corpo e identidade,ID-01,Registro UUID por mundo,Reload/restart com uma única entidade,Alpha.15 candidato; regressão in-game anterior
+F1 Corpo e identidade,ID-02,Primeiro despertar por chat sem Token,"Uso concorrente, spawn recusado, chunk ausente; sem equipamentos grátis",Alpha.15 candidato; teste in-game pendente
 F1 Corpo e identidade,ID-03,Incapacitação e recuperação,"1 Token corpo intacto; 3 corpo destruído; memória intacta; sem duplicação",Pendente de validação/implementação específica
 F1 Corpo e identidade,ID-04,Template da entidade,"Sol, Pacífico, conversão, tags e efeitos corretos",Pendente de validação/implementação específica
 F1 Corpo e identidade,ID-05,Persistência e migração,Falha de leitura não sobrescreve; versão antiga migra,Pendente de validação/implementação específica

@@ -1,9 +1,9 @@
-Sistema,Escopo,Estado R01 (histórico),Limite e próximo requisito V3.0
-Identidade,Entidade Mira; UUID do jogador e modos,Candidato F01 + núcleo local testado,"Registro por save e UUID, reserva anterior ao spawn; integração e reconciliação de mundo antigo pendentes"
+Sistema,Escopo,Estado de evidência (histórico e atual),Limite e próximo requisito V3.0
+Identidade,Entidade Mira; UUID do jogador e modos,Alpha.15 candidato após regressão in-game,"UUID de lançamento e predicado nativo; journal e busca unificada; singleplayer e reload ainda exigem teste"
 Token,"Receita, item, textura, vínculo inicial",Rust/API + conteúdo,Receita e vínculo legados; migrar para Token exclusivo de reativação/reconstrução e testar idempotência
 Renderização,"Modelo R08, 17 OBJ, rig de 12 pivôs",Conversão + Rust/API,Animação procedural básica; bake e pose precisam de teste in game
 Locomoção,"Seguir, parar, livre, olhar e navegar",A* limitado e adaptador R06,"Coleta horizontal revalidada; desnível só núcleo, sem runtime"
-Social,Recusar ordens de saque e ataque indevido; confiança,Núcleo testado,Comandos legados a remover; comunicação estrita @Mira e contexto por UUID pendentes
+Social,Chat privado e recusa contextual,Alpha.15 candidato,"Filtro @Mira implementado; resposta depende do vínculo; teste in-game pendente"
 Memória,"Agressões recentes, expiração, perdão",Núcleo testado + hook de dano,Histórico de curto prazo em RAM; memória longa e por UUID pendentes
 GOAP,"7 ações simbólicas, custo, risco, orçamento",Núcleo testado,Planejador não aciona inventários; não habilitar ações sem executor
 Percepção,"Vida, posição, linha de visão, agressão real",Rust/API,Sem visão de chunks não carregados; campos ambientais ainda não preenchidos
@@ -39,7 +39,7 @@ Recuperação V3.0,"HP zero, incapacitação, 1 Token ou 3 Tokens",Pendente,"Pre
 Memória longa V3.0,"Locais, relações, fatos, estratégias",Núcleo puro testado e adaptador candidato (R06/F06),"256 observações históricas + 128 lugares nomeados com checksum, backup e ACL testados; relações, migração e runtime pendentes"
 Engenharia V3.0,"Geração paramétrica de farms e diagnóstico",Pendente,"Farm física com produção medida; módulos não presumidos funcionais"
 Personalidade V3.0,"Autonomia, negociação, recusa e reconciliação",Núcleo testado e adaptador candidato (F11),"Recusa fundamentada para lava, ataque injustificado, saque e demandas excessivas testada; negociação avançada e runtime pendentes"
-UI V3.0,"Perfil, inventário, tarefas, memórias, projetos e configurações",Pendente,"Sem comandos; animações e recovery pela interface"
+UI,Perfil e configurações de voz,Parcial,"Configuração de voz implementada; usuário relatou botão ausente; perfil e recuperação pendentes"
 Offline V3.0,"Cérebro, diálogo, voz, ações sem internet",Pendente,"Teste integral com rede desligada; sem LLM"
 Coleta R05,"Pilhas oferecidas pelo anfitrião",Candidato Rust integrado,"Transação e recibo posterior; chamada de residência atualizada para Preview 8; teste de conservação no jogo pendente"
 Mineração R05,"Progresso fracionário por tick",Núcleo puro testado,"FakePlayer depende de LAN; executor offline pendente"

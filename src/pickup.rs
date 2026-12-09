@@ -11,7 +11,7 @@ pub struct Pickup {
     pub job:work::Job, issued_tick:Option<i64>,nav:navigation::Navigator,
 }
 fn available(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,level:LevelRef)->bool{
-    if !level.in_place(host)||host.player(p.uuid())!=Some(p)||!p.is_singleplayer_owner(host)||host.server_max_players().is_some()
+    if !level.in_place(host)||host.player(p.uuid())!=Some(p)||!crate::body::private_world_owner(host,p)
         ||p.is_creative(host)!=Some(false)||p.is_spectator(host)!=Some(false)
         ||p.has_infinite_materials(host)!=Some(false)||p.entity().level(host)!=Some(level)
         ||e.level(host)!=Some(level)||super::owner(host,e)!=Some(p.uuid())||!super::body::registered(host,e){return false;}
