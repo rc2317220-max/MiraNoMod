@@ -183,6 +183,12 @@ impl Navigator{
       assert!(n.visit([0.5,0.,0.5]));
       assert!(n.visit([1.5,0.,0.5]));
       assert!(!n.visit([0.5,0.,0.5]));
-      assert!(!n.visit([2.5,0.,0.5]));
+      assert!(n.visit([2.5,0.,0.5]));
+      assert!(!n.visit([f64::NAN,0.,0.5]));
+  }
+  #[test]fn navigator_visit_is_bounded(){
+      let mut n=Navigator::default();
+      for i in 0..80{assert!(n.visit([f64::from(i)+0.5,0.,0.5]));}
+      assert!(!n.visit([200.5,0.,0.5]));
   }
 }

@@ -3,7 +3,6 @@
 use mod_api::*;
 use crate::construction::{Design,Material,Placement,Pos};
 
-#[cfg(not(mira_legacy_sdk_check))]
 mod native{
     use super::*;
     use crate::{construction::{self,Blueprint,Project,Snapshot,Observation,Cell,Next},navigation,pack::{Inventory,BuildReceipt,PreparationReceipt},mining,work::{self,Supply}};
@@ -281,29 +280,5 @@ mod native{
         }
     }
 }
-#[cfg(not(mira_legacy_sdk_check))]
 pub use native::{Anchor,Mark,Job,capture,valid_placement};
 
-#[cfg(mira_legacy_sdk_check)]
-pub struct Anchor;
-#[cfg(mira_legacy_sdk_check)]
-pub struct Mark;
-#[cfg(mira_legacy_sdk_check)]
-pub fn capture(_: &mut dyn ServerHost,_:PlayerRef,_:EntityRef)->Option<Anchor>{None}
-#[cfg(mira_legacy_sdk_check)]
-impl Mark{
-    pub fn create(_: &mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:&Anchor,_:Design,_:u64)->Option<Self>{None}
-    pub fn description(&self)->String{"Construção indisponível no SDK legado.".into()}
-    pub fn valid(&self,_:&mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:Design,_:u64)->bool{false}
-}
-#[cfg(mira_legacy_sdk_check)]
-pub struct Job{pub body:EntityRef,pub player:PlayerRef,pub level:LevelRef}
-#[cfg(mira_legacy_sdk_check)]
-impl Job{
-    pub fn start(_: &mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:Mark,_:u64,_:bool)->Option<Self>{None}
-    pub fn status(&self)->String{"Construção indisponível.".into()}
-    pub fn issued(&self)->bool{false}
-    pub fn expired(&self,_:u64)->bool{true}
-    pub fn clear(&mut self,_:&mut dyn ServerHost){}
-    pub fn tick(&mut self,_:&mut dyn ServerHost,_:&crate::pack::Inventory,_:MobRef,_:u64,_:bool)->Option<String>{Some("Mira: Construção indisponível.".into())}
-}

@@ -16,6 +16,24 @@ case "${1:-status}" in
     printf 'NDK: %s\n' "${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-not configured}}"
     ;;
  core) shift; exec bash scripts/test-core.sh "$@" ;;
+ apicheck)
+    # Type-check against the exact pinned engine source when the signed SDK is not available.
+    # Uses .work/ for the dependency (never a copy of this mod) and links the path the SDK uses.
+    shift
+    src=".work/starling-$ENGINE_COMMIT"
+    if [[ ! -d "$src/crates/sunrise-mod-api" ]]; then
+      mkdir -p .work
+      curl -fsSL -o ".work/starling-$ENGINE_COMMIT.zip" "https://codeload.github.com/starling-client/starling/zip/$ENGINE_COMMIT"
+      (cd .work && unzip -q "starling-$ENGINE_COMMIT.zip" && rm "starling-$ENGINE_COMMIT.zip")
+    fi
+    if [[ -e .sunrise/sdk/build && ! -L .sunrise/sdk/api ]]; then
+      echo "Signed SDK present in .sunrise/sdk; use: bash scripts/dev.sh check" >&2
+    else
+      mkdir -p .sunrise/sdk && ln -sfn "$PWD/$src" .sunrise/sdk/api
+    fi
+    cargo check "$@"
+    cargo check --no-default-features "$@"
+    ;;
  check|build) task="$1"; shift; exec cargo sunrise-mod "$task" "$@" ;;
- *) echo 'Usage: bash scripts/dev.sh {status|core|check|build}' >&2; exit 2 ;;
+ *) echo 'Usage: bash scripts/dev.sh {status|core|apicheck|check|build}' >&2; exit 2 ;;
 esac

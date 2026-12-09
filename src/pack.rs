@@ -14,7 +14,6 @@ pub fn capture_stock(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,request:Pa
     if stack.item().id(host)!=Some(id)||stack.count()<n||stack.count()>64{return None;}
     Some(StockOffer{slot,stack,body_uuid:e.uuid(host)?})
 }
-#[cfg(not(mira_legacy_sdk_check))]
 mod native {
     use super::*;
     use crate::{construction::Material,handover,crafting_plan};
@@ -1061,28 +1060,4 @@ mod native {
         }
     }
 }
-#[cfg(not(mira_legacy_sdk_check))]
 pub use native::{Inventory,MineReceipt,BuildReceipt,PreparationReceipt};
-#[cfg(mira_legacy_sdk_check)]
-#[derive(Default)]
-pub struct Inventory;
-#[cfg(mira_legacy_sdk_check)]
-impl Inventory{
-    pub fn register(&self,_:&mut dyn Registrar){}
-    pub fn pending_for(&self,_:EntityRef)->bool{false}
-    pub fn reset(&self){}
-    pub fn total_stock(&self,host:&mut dyn ServerHost,e:EntityRef,kind:crate::construction::Material)->Option<u32>{crate::handover::stock(host,e,kind)}
-    pub fn plain_logs(&self,_:&mut dyn ServerHost,_:EntityRef)->Option<u32>{None}
-    pub fn energy(&self,_:&mut dyn ServerHost,_:EntityRef)->Option<crate::metabolism::Energy>{None}
-    pub fn exert(&self,_:&mut dyn ServerHost,_:EntityRef,_:bool,_:bool){}
-    pub fn auto_meal(&self,_:&mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:u64)->Option<crate::metabolism::Meal>{None}
-    pub fn recover(&self,_:&mut dyn ServerHost,_:EntityRef)->bool{false}
-    pub fn has_plain_iron(&self,_:&mut dyn ServerHost,_:EntityRef)->bool{false}
-    pub fn iron_repair(&self,_:&mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:u64)->Result<(),&'static str>{Err("autorreparo indisponível neste SDK legado.")}
-    pub fn storage_request(&self,_:&mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:crate::storage_contract::Request,_:Option<&crate::storage::Anchor>,_:u64)->String{"Mira: Recipientes indisponíveis neste SDK legado.".into()}
-    pub fn dynamic_craft(&self,_:&mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:&crate::craft_request::Request,_:u64)->String{"Mira: Fabricação dinâmica indisponível neste SDK legado.".into()}
-    pub fn request(&self,_:&mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:PackRequest,_:Option<&StockOffer>,_:u64)->String{
-        "Mira: Inventário persistente indisponível neste SDK legado.".into()
-    }
-    pub fn reconcile(&self,_:&mut dyn ServerHost,_:LevelRef,_:i64,_:u64){}
-}

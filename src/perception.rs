@@ -26,7 +26,6 @@ pub fn walk_cell(host:&dyn Host,level:LevelRef,eye:[f64;3],at:[i32;3],forbidden:
     let above=[at[0],up,at[2]];let floor=[at[0],down,at[2]];
     if [at,above,floor].into_iter().any(|p|Some(p)==forbidden||level.entity_ticking(host,p)!=Some(true)){return false;}
     let x=f64::from(at[0]);let y=f64::from(at[1]);let z=f64::from(at[2]);
-    #[cfg(not(mira_legacy_sdk_check))]
     {
         let Some([min_x,min_z,max_x,max_z])=level.world_border(host)else{return false;};
         if !(x>=min_x&&z>=min_z&&x+1.<=max_x&&z+1.<=max_z){return false;}
@@ -74,10 +73,7 @@ impl Travel{
         };
         if !step.issue{return true;}
         let at=point(step.cell);
-        #[cfg(not(mira_legacy_sdk_check))]
         let accepted=mob.move_to_path(host,vec![PathNode::new(at)],speed).is_ok();
-        #[cfg(mira_legacy_sdk_check)]
-        let accepted=mob.move_to(host,at,speed);
         if accepted{self.nav.accepted(step.cell);true}
         else{
             self.nav.rejected(step.cell,now);let _=mob.stop(host);
@@ -140,7 +136,6 @@ pub fn follow(host:&mut dyn ServerHost,level:LevelRef,e:EntityRef,mob:MobRef,tar
 /// destination remains a proposal until every actual step is checked.
 /// Early warning uses only visible living mobs whose native target is Mira.
 pub fn imminent(host:&dyn Host,level:LevelRef,e:EntityRef,l:LivingRef)->Option<[f64;3]>{
-    #[cfg(not(mira_legacy_sdk_check))]
     {
         let pos=e.position(host)?;if !pos.iter().all(|v|v.is_finite()){return None;}
         let mut best:Option<(f64,[f64;3])>=None;let mut budget=48;
@@ -161,8 +156,6 @@ pub fn imminent(host:&dyn Host,level:LevelRef,e:EntityRef,l:LivingRef)->Option<[
         });
         if result.is_err(){return None;}best.map(|(_,p)|p)
     }
-    #[cfg(mira_legacy_sdk_check)]
-    {let _=(host,level,e,l);None}
 }
 pub fn routine_candidates(host:&dyn Host,level:LevelRef,e:EntityRef)->Vec<Cell>{
     let Some(origin)=e.position(host).and_then(cell)else{return Vec::new();};

@@ -8,12 +8,19 @@ pub struct Facts{
     pub health_fraction:f32,pub recent_hits:u8,
 }
 pub const INTERVAL:i64=20;
+/// Vanilla mobs that may deliberately damage Mira. Creepers are excluded on purpose: a melee
+/// answer at fuse range is the worst choice, so they always resolve to retreat. Neutral mobs
+/// that only fight back (piglin, enderman, bee, wolf…) are also excluded; Mira retreats instead
+/// of escalating. Zombified piglins are included because they only hit after being provoked
+/// and their whole group then pursues, so a guarded counter is safer than turning away.
 pub fn hostile_kind(id:&str)->bool{
-    matches!(id,"minecraft:zombie"|"minecraft:husk"|"minecraft:drowned"|
-        "minecraft:skeleton"|"minecraft:stray"|"minecraft:bogged"|
-        "minecraft:spider"|"minecraft:cave_spider"|"minecraft:slime"|
-        "minecraft:magma_cube"|"minecraft:pillager"|"minecraft:vindicator"|
-        "minecraft:silverfish"|"minecraft:endermite"|"minecraft:phantom")
+    let Some(name)=id.strip_prefix("minecraft:")else{return false;};
+    matches!(name,"zombie"|"husk"|"drowned"|"zombie_villager"|"zombified_piglin"|
+        "skeleton"|"stray"|"bogged"|"wither_skeleton"|"parched"|
+        "spider"|"cave_spider"|"slime"|"magma_cube"|"silverfish"|"endermite"|"phantom"|
+        "pillager"|"vindicator"|"evoker"|"illusioner"|"ravager"|"vex"|"witch"|
+        "hoglin"|"zoglin"|"piglin_brute"|"blaze"|"ghast"|"breeze"|"creaking"|
+        "guardian"|"elder_guardian"|"shulker"|"warden"|"wither")
 }
 pub fn choose(f:Facts,tick:i64,last:Option<i64>)->Action{
     if !f.confirmed_damage||!f.hostile||!f.visible||!f.reach||!f.alive||!f.same_level||!f.same_attacker

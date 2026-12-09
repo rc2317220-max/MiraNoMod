@@ -1,7 +1,6 @@
 //! Native container adapter, not a forced player menu.
 use mod_api::*;
 use crate::storage_contract::Container;
-#[cfg(not(mira_legacy_sdk_check))]
 mod native{
     use super::*;
     use std::ops::ControlFlow;
@@ -38,7 +37,7 @@ mod native{
             if !l.in_place(host)||l.entity_ticking(host,pos)!=Some(true)||l.block_state(host,pos)!=Some(self.state)
                 ||host.block_entity(l,pos)!=Some(self.entity)||l.block(host,pos).and_then(|b|b.id(host))!=Some(self.kind.block()){return false;}
             let Some(data)=self.entity.data(host)else{return false;};
-            if data.get("LootTable").is_some()||data.get("LootTableSeed").is_some()||data.get("loot_table").is_some()
+            if ["LootTable","LootTableSeed","loot_table"].iter().any(|k|data.contains_key(&(*k).into()))
                 ||self.entity.lock(host).is_some()||!self.entity.viewers(host).is_some_and(|v|v.is_empty()){return false;}
             if self.kind==Container::Chest{
                 if l.block_property(host,pos,"type")!=Some("single"){return false;}
@@ -75,9 +74,4 @@ mod native{
         a.len()==b.len()&&a.iter().zip(b).all(|(x,y)|crate::handover::same(x,y))
     }
 }
-#[cfg(not(mira_legacy_sdk_check))]
 pub use native::*;
-#[cfg(mira_legacy_sdk_check)]
-pub struct Anchor;
-#[cfg(mira_legacy_sdk_check)]
-pub fn capture(_: &mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:Container)->Option<Anchor>{None}

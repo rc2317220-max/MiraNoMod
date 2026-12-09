@@ -37,7 +37,6 @@ fn safe_site(host: &dyn ServerHost, level: LevelRef, p: PlayerRef) -> Option<[f6
         let floor = [b[0], y.checked_sub(1)?, b[2]];
         let above = [b[0], y.checked_add(1)?, b[2]];
         if [floor,b,above].into_iter().any(|v|level.entity_ticking(host,v)!=Some(true)){continue;}
-        #[cfg(not(mira_legacy_sdk_check))]
         {
             let [min_x,min_z,max_x,max_z]=level.world_border(host)?;
             if f64::from(b[0])<min_x||f64::from(b[2])<min_z||f64::from(b[0])+1.>max_x||f64::from(b[2])+1.>max_z{continue;}

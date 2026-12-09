@@ -3,7 +3,6 @@
 use mod_api::*;
 use crate::work::MineKind;
 
-#[cfg(not(mira_legacy_sdk_check))]
 mod native{
     use super::*;
     use crate::{work::{self,Dig,Alternatives},navigation,handover,pack::{Inventory,MineReceipt,PreparationReceipt},survival::Danger};
@@ -255,17 +254,5 @@ mod native{
         }
     }
 }
-#[cfg(not(mira_legacy_sdk_check))]
 pub use native::{Job,Target,authorized,local_rules,valid,tool_and_speed,reachable};
 
-#[cfg(mira_legacy_sdk_check)]
-pub struct Job{pub body:EntityRef,pub player:PlayerRef,pub level:LevelRef}
-#[cfg(mira_legacy_sdk_check)]
-impl Job{
-    pub fn start(_: &mut dyn ServerHost,_:PlayerRef,_:EntityRef,_:MineKind,_:u32,_:u64)->Option<Self>{None}
-    pub fn status(&self)->String{"Mineração indisponível no SDK legado.".into()}
-    pub fn issued(&self)->bool{false}
-    pub fn expired(&self,_:u64)->bool{true}
-    pub fn clear(&mut self,_:&mut dyn ServerHost){}
-    pub fn tick(&mut self,_:&mut dyn ServerHost,_:&crate::pack::Inventory,_:MobRef,_:u64,_:bool)->Option<String>{Some("Mira: Mineração indisponível.".into())}
-}

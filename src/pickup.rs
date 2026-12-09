@@ -91,7 +91,7 @@ impl Pickup{
             let same_body=self.body.uuid(host)==Some(self.body_uuid)&&super::body::registered(host,self.body);
             let source_exact=if self.target.uuid(host)==Some(self.target_uuid){
                 self.target.level(host)==Some(self.level)&&handover::matches_count(host,&src,&self.stack,self.left)
-            }else{self.left==0&&host.entity_residency(self.target)==EntityResidency::Gone};
+            }else{self.left==0&&self.target.residency(&*host)==EntityResidency::Gone};
             let exact=same_body&&self.body.level(host)==Some(self.level)&&handover::matches_count(host,&dst,&self.stack,self.total);
             self.job.receipt(true,source_exact,exact);
             return Some(if self.job.state==work::State::Complete{format!("Mira: Recolhi {n} blocos; agora tenho {} na mão secundária. Deixei {} da pilha original no chão.",self.total,self.left)}else{"Mira: A coleta não foi confirmada no tick seguinte. Confira os materiais; não repetirei automaticamente.".into()});

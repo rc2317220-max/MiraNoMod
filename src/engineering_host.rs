@@ -2,7 +2,6 @@
 use mod_api::*;
 use crate::engineering::{self,Farm};
 
-#[cfg(not(mira_legacy_sdk_check))]
 pub fn advise(host:&dyn Host,e:EntityRef,kind:Farm)->String {
     use crate::engineering::{Bounds,Survey,Rules,SiteKind};
     use std::ops::ControlFlow;
@@ -88,7 +87,7 @@ pub fn advise(host:&dyn Host,e:EntityRef,kind:Farm)->String {
         let scan=level.visit_entities_in(host,min,max,&mut |other|{
             if remaining==0{return ControlFlow::Break(());}
             remaining-=1;
-            if other.kind(host).and_then(|k|k.id(host))==Some("minecraft:villager")
+            if other.kind(host).and_then(|k|k.id(host)).is_some_and(|id|id=="minecraft:villager")
                 &&host.living(other).and_then(|l|l.alive(host))==Some(true)
                 &&living.has_line_of_sight(host,other)==Some(true) {
                 if let Some(p)=other.position(host).filter(|p|crate::dist(eye,*p)<=8.)
@@ -136,8 +135,4 @@ pub fn advise(host:&dyn Host,e:EntityRef,kind:Farm)->String {
     if kind==Farm::Gunpowder{line.push_str(" Para pólvora ainda preciso projetar seleção de creepers e coleta.");}
     line.push_str(" Não conheço todas as cavernas, a cota máxima do terreno, a distância de simulação, os demais jogadores nem as permissões. Preciso verificar esses dados e a geometria completa; não alterei o mundo.");
     line
-}
-#[cfg(mira_legacy_sdk_check)]
-pub fn advise(_host:&dyn Host,_e:EntityRef,_kind:Farm)->String {
-    "Mira: Sensores de engenharia indisponíveis no SDK legado.".into()
 }

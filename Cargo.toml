@@ -14,3 +14,6 @@ sunrise-mod-api = { path = ".sunrise/sdk/api/crates/sunrise-mod-api" }
 [features]
 default = ["voice-elevenlabs"]
 voice-elevenlabs = ["dep:ureq", "dep:serde_json"]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(mira_host_voice)'] }

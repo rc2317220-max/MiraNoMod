@@ -806,7 +806,6 @@ impl MiraMod {
                     let _=perception::follow(host,level,e,mob,target,&mut travel,route_now);
                 }
             }
-            #[cfg(not(mira_legacy_sdk_check))]
             Intent::Defend=>{
                 // A native strike is attempted only after a real damage event, against its
                 // currently visible hostile source in melee range. No pursuit or target AI.
@@ -839,7 +838,7 @@ impl MiraMod {
                     let _=perception::flee(host,level,e,mob,retreat_from,danger,&mut travel,route_now);
                 }
             }
-            Intent::Retreat|Intent::Defend|Intent::SeekAir=>{
+            Intent::Retreat|Intent::SeekAir=>{
                 let _=perception::flee(host,level,e,mob,retreat_from,danger,&mut travel,route_now);
             }
             _=>{travel.clear();let _=mob.stop(host);}
@@ -883,9 +882,6 @@ impl Hooks for MiraMod {
     }
     fn entity_join_level(&self,host:&mut dyn ServerHost,event:&mut EntityJoinLevelEvent<'_>)->Flow{
         if event.kind==KIND{
-            #[cfg(mira_legacy_sdk_check)]
-            let entity=host.entity(event.entity);
-            #[cfg(not(mira_legacy_sdk_check))]
             let entity=Some(event.subject);
             if let Some(e)=entity{
                 tune_mob(host,e);
@@ -999,8 +995,8 @@ impl Hooks for MiraMod {
         }
         if tick%100==0{
             let active=self.work.lock().unwrap_or_else(|e|e.into_inner()).as_ref().map(|j|j.body);
-            if let Some(body)=active{if host.entity_residency(body)==EntityResidency::Gone{self.cancel_work(host,body);}}
-            let gone:Vec<_>=tracked.into_iter().filter(|e|host.entity_residency(*e)==EntityResidency::Gone).collect();
+            if let Some(body)=active{if body.residency(&*host)==EntityResidency::Gone{self.cancel_work(host,body);}}
+            let gone:Vec<_>=tracked.into_iter().filter(|e|e.residency(&*host)==EntityResidency::Gone).collect();
             let mut rt=self.runtime.lock().unwrap_or_else(|e|e.into_inner());
             for e in gone{rt.remove(&e);}
         }

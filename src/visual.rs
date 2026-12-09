@@ -5,12 +5,9 @@ use crate::animation::{Cue,Gesture};
 struct Group {id:&'static str,offset:usize,count:usize,bone:usize,emissive:bool}
 include!("mesh_generated.rs");
 static MODELS:RwLock<Vec<ModelRef>>=RwLock::new(Vec::new());
-#[cfg(not(mira_legacy_sdk_check))]
 static CUES:RwLock<Option<AttachmentKey<Cue>>>=RwLock::new(None);
-#[cfg(not(mira_legacy_sdk_check))]
 static FRAMES:std::sync::Mutex<Option<std::collections::HashMap<u32,(Cue,f32,f32)>>>=std::sync::Mutex::new(None);
 pub fn register_cues(r:&mut dyn Registrar){
-    #[cfg(not(mira_legacy_sdk_check))]
     {
         let key=r.register_attachment_type(AttachmentDescriptor::new("mira:gesture_v1",Cue::default).sync(AttachmentSyncCodec::new(
             |c:&Cue,_,_|Ok(Some([("kind".into(),Tag::Int(c.gesture.code())),("tick".into(),Tag::Long(c.tick))].into())),
@@ -21,12 +18,10 @@ pub fn register_cues(r:&mut dyn Registrar){
         ))).ok();
         *CUES.write().unwrap_or_else(|e|e.into_inner())=key;
     }
-    #[cfg(mira_legacy_sdk_check)]let _=r;
 }
 /// Presentation follows accepted actions. The sync attachment is deliberately
 /// not persisted, so a world reload cannot resurrect a combat animation.
 pub fn cue(host:&mut dyn ServerHost,e:EntityRef,gesture:Gesture){
-    #[cfg(not(mira_legacy_sdk_check))]
     {
         let Some(key)=CUES.read().unwrap_or_else(|e|e.into_inner()).clone()else{return;};
         let Some(tick)=e.level(host).filter(|l|l.in_place(host)).and_then(|l|l.game_time(host)).filter(|&t|t>=0)else{return;};
@@ -35,10 +30,8 @@ pub fn cue(host:&mut dyn ServerHost,e:EntityRef,gesture:Gesture){
             old.gesture==gesture&&tick>=old.tick&&tick-old.tick<gesture.duration()){return;}
         let _=key.set(host,holder,Cue{gesture,tick});
     }
-    #[cfg(mira_legacy_sdk_check)]let _=(host,e,gesture);
 }
 pub fn expire(host:&mut dyn ServerHost,e:EntityRef,tick:i64){
-    #[cfg(not(mira_legacy_sdk_check))]
     {
         let Some(key)=CUES.read().unwrap_or_else(|e|e.into_inner()).clone()else{return;};
         let holder=Holder::Entity(e.id());
@@ -47,13 +40,10 @@ pub fn expire(host:&mut dyn ServerHost,e:EntityRef,tick:i64){
             let _=key.set(host,holder,Cue{gesture:Gesture::None,tick:tick.max(0)});
         }
     }
-    #[cfg(mira_legacy_sdk_check)]let _=(host,e,tick);
 }
 pub fn reset_frames(){
-    #[cfg(not(mira_legacy_sdk_check))]
     {FRAMES.lock().unwrap_or_else(|e|e.into_inner()).take();}
 }
-#[cfg(not(mira_legacy_sdk_check))]
 fn frame_cue(e:&EntityRenderState)->(Gesture,f32,bool){
     let Some(key)=CUES.read().unwrap_or_else(|e|e.into_inner()).clone()else{return (Gesture::None,0.,false);};
     let Some(attachments)=e.attachments.as_ref()else{return (Gesture::None,0.,false);};
@@ -87,10 +77,8 @@ impl EntityRenderer for MiraRenderer {
         let mut input=crate::animation::Input{age:e.age,..Default::default()};
         if let Some(s)=state{
             input.walk_pos=s.walk_animation_pos;input.speed=s.walk_animation_speed;input.head_yaw=s.y_rot;input.head_pitch=s.x_rot;input.death=s.death_time;
-            #[cfg(not(mira_legacy_sdk_check))]
             {input.swimming=s.is_in_water;input.hurt=s.has_red_overlay;}
         }
-        #[cfg(not(mira_legacy_sdk_check))]
         {let (gesture,age,synced)=frame_cue(e);input.gesture=gesture;input.gesture_age=age;input.synced=synced;}
         let pose=crate::animation::sample(input);
         draw.push();

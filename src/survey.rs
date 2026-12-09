@@ -2,9 +2,7 @@
 use mod_api::*;
 use crate::{materials::Search,spatial::{Memory,Kind}};
 use std::path::PathBuf;
-#[cfg(not(mira_legacy_sdk_check))]
 use crate::materials;
-#[cfg(not(mira_legacy_sdk_check))]
 use std::collections::BTreeSet;
 
 fn kind(goal:Search)->Kind{match goal{Search::Wood=>Kind::Wood,Search::Stone=>Kind::Stone}}
@@ -29,7 +27,6 @@ pub fn recall(host:&mut dyn ServerHost,e:EntityRef,goal:Search)->String{
     }else{format!("Mira: Não tenho uma lembrança válida de {} nesta dimensão.",goal.label())}
 }
 
-#[cfg(not(mira_legacy_sdk_check))]
 pub fn observe(host:&mut dyn ServerHost,e:EntityRef,goal:Search)->String{
     let Some(level)=e.level(host).filter(|l|l.in_place(host)) else{return "Mira: Não consigo observar este lugar agora.".into();};
     let Some(eye)=e.eye_position(host) else{return "Mira: Não consegui verificar minha visão.".into();};
@@ -72,13 +69,8 @@ pub fn observe(host:&mut dyn ServerHost,e:EntityRef,goal:Search)->String{
     }
 }
 
-#[cfg(mira_legacy_sdk_check)]
-pub fn observe(_host:&mut dyn ServerHost,_e:EntityRef,_goal:Search)->String{
-    "Mira: Sensor visual indisponível nesta checagem de SDK antigo.".into()
-}
 
 // A real, visible station within reach of the body; never infer from stored items.
-#[cfg(not(mira_legacy_sdk_check))]
 pub fn crafting_station(host:&dyn Host,e:EntityRef,level:LevelRef)->Option<[i32;3]>{
     if e.level(host)!=Some(level)||!level.in_place(host){return None;}
     let eye=e.eye_position(host)?;let [_,pitch]=e.rotation(host)?;let yaw=e.head_yaw(host)?;
