@@ -85,7 +85,9 @@ impl Routine{
         let mut candidates=options();
         candidates.retain(|p|{
             let d=distance(pos,*p);let h=distance(home,*p);
-            (2..=9).contains(&d)&&p[1].abs_diff(pos[1])<=1
+            // A narrow corridor may offer only one verified inward step.
+            // Keep the minimum exploration distance, but allow adjacent return.
+            ((if returning{1}else{2})..=9).contains(&d)&&p[1].abs_diff(pos[1])<=1
                 &&!self.rejected.iter().any(|(r,_)|r==p)
                 &&if returning{h<current_distance}else{h<=RADIUS}
         });
@@ -120,6 +122,14 @@ mod tests{
         let mut r=Routine::default();r.decide(0,[0;3],1.,Vec::new);
         r.decide(40,[0;3],1.,||vec![[3,0,0]]);r.failed([3,0,0],41);
         assert_eq!(r.decide(71,[0;3],1.,||vec![[3,0,0],[-3,0,0]]),Action::Roam([-3,0,0]));
+    }
+    #[test]fn return_can_use_single_adjacent_inward_step(){
+        let mut r=Routine::default();r.decide(0,[0;3],1.,Vec::new);
+        assert_eq!(r.decide(40,[15,0,0],1.,||vec![[16,0,0],[14,0,0]]),Action::Return([14,0,0]));
+    }
+    #[test]fn exploration_still_requires_non_adjacent_goal(){
+        let mut r=Routine::default();r.decide(0,[0;3],1.,Vec::new);
+        assert!(matches!(r.decide(40,[0;3],1.,||vec![[1,0,0]]),Action::Observe(_)));
     }
     #[test]fn bounded_range_and_recovery(){
         let mut r=Routine::default();r.decide(0,[0;3],1.,Vec::new);

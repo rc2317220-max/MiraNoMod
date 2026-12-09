@@ -79,7 +79,13 @@ impl Travel{
         #[cfg(mira_legacy_sdk_check)]
         let accepted=mob.move_to(host,at,speed);
         if accepted{self.nav.accepted(step.cell);true}
-        else{self.nav.rejected(step.cell,now);let _=mob.stop(host);false}
+        else{
+            self.nav.rejected(step.cell,now);let _=mob.stop(host);
+            // Roaming owns a longer-lived goal. Retain its navigator (and
+            // rejected cell) while a bounded alternative route is still possible.
+            // True here means the goal remains active, not that movement occurred.
+            kind==TravelKind::Roam&&self.nav.can_retry()
+        }
     }
 }
 pub fn point(c:Cell)->[f64;3]{[f64::from(c[0])+0.5,f64::from(c[1]),f64::from(c[2])+0.5]}

@@ -118,6 +118,18 @@ impl Navigator{
     assert_eq!(n.plan_height([0.6,0.,0.5],[1,1,0],150,true,|_,_|false),None);
  }
  #[test]fn rejected_route_changes(){let mut n=Navigator::default();let a=n.plan([0.5,0.,0.5],[3,0,0],0,flat).unwrap();n.rejected(a.cell,1);assert_eq!(n.plan([0.5,0.,0.5],[3,0,0],2,flat).unwrap().cell,[0,0,1]);}
+ #[test]fn rejected_waypoint_retains_goal_with_alternate_path(){
+    let mut n=Navigator::default();
+    let goal=[3,0,0];
+    let first=n.plan([0.5,0.,0.5],goal,0,flat).unwrap();
+    assert_eq!(first.cell,[1,0,0]);
+    n.rejected(first.cell,1);
+    assert!(n.can_retry());
+    let second=n.plan([0.5,0.,0.5],goal,100,flat).unwrap();
+    assert_eq!(second,Step{cell:[0,0,1],issue:true});
+    n.accepted(second.cell);
+    assert_eq!(n.plan([0.5,0.,0.6],goal,200,flat),Some(Step{cell:second.cell,issue:false}));
+ }
  #[test]fn no_reissue_until_needed(){let mut n=Navigator::default();let a=n.plan([0.5,0.,0.5],[3,0,0],0,flat).unwrap();n.accepted(a.cell);assert!(!n.plan([0.6,0.,0.5],[3,0,0],500,flat).unwrap().issue);}
  #[test]fn stall_tries_another_route(){let mut n=Navigator::default();let a=n.plan([0.5,0.,0.5],[3,0,0],0,flat).unwrap();n.accepted(a.cell);let b=n.plan([0.5,0.,0.5],[3,0,0],1200,flat).unwrap();assert_ne!(a.cell,b.cell);}
  #[test]fn progress_renews_waypoint(){let mut n=Navigator::default();let a=n.plan([0.5,0.,0.5],[3,0,0],0,flat).unwrap();n.accepted(a.cell);let b=n.plan([0.8,0.,0.5],[3,0,0],1100,flat).unwrap();assert_eq!(a.cell,b.cell);assert_eq!(n.plan([0.8,0.,0.5],[3,0,0],2000,flat).unwrap().cell,a.cell);}

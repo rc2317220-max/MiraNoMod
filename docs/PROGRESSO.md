@@ -300,3 +300,8 @@ Baú simples/barril: inspeção, transferência real com journal e recibo bilate
 - Corrige falso sucesso quando o heal nativo recusa ou não altera HP; exige identidade, saúde máxima e ganho observado de até 4 HP. Recusa explícita com HP intacto permite restituição transacional da barra nos mesmos slots, com conferência de inventário antes/depois.
 - Resultado ambíguo, débito/restituição ou recibo não confirmados bloqueiam novas tentativas daquele corpo durante a sessão; erro é comunicado. Cooldown anterior preservado. Sem atomicidade entre heal nativo e journal em caso de crash.
 - Dois testes puros novos para classificação de cura; não executados (rustc e SDK indisponíveis no ambiente). Sem Actions, SMOD ou validação Android. Próximo gate: testes de núcleo e fault injection no SDK Preview 8 (recusa, cura parcial, desconexão, crash entre débito e cura).
+
+## R16 — continuidade de navegação autônoma (2026-12-09)
+- A recusa de um waypoint não abandona imediatamente o objetivo de exploração: preserva o Navigator e a célula rejeitada, com até quatro falhas por tentativa, permitindo A* alternativo na próxima decisão. A ausência de rota continua encerrando a tentativa; sem teleporte, carregamento de chunks ou relaxamento de sensores.
+- Retorno à área de referência pode aceitar um destino adjacente verificado quando só há uma célula de aproximação, sem reduzir o mínimo de exploração livre.
+- Três testes puros adicionados (alternativa após recusa, retorno adjacente, distância mínima de exploração); não executados, sem rustc/SDK. Próximo gate: confirmar recusa de move_to_path e detour no Preview 8 com corredores e obstáculos reais.
