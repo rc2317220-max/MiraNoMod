@@ -25,7 +25,7 @@ mod native {
     pub struct Inventory{key:Mutex<Option<Key>>,energy:Mutex<Option<AttachmentKey<crate::metabolism::Energy>>>,meal_blocked:Mutex<Option<u128>>,repair_blocked:Mutex<std::collections::HashSet<u128>>,pending:Mutex<Option<Receipt>>}
     struct Receipt{player:PlayerRef,body:EntityRef,uuid:u128,level:LevelRef,tick:i64,deadline:u64,
         after:Contents,resource:ItemResource,expected:Destination,line:String}
-    enum Destination{Hand(u32),MainHand(u32),PlayerSlot{slot:usize,count:u32},StorageOnly,Repair,FarmPlant{at:[i32;3]},Container{anchor:crate::storage::Anchor,after:Vec<Option<ItemStack>>},Meal(crate::metabolism::Energy)}
+    enum Destination{Hand(u32),MainHand(u32),PlayerSlot{slot:usize,count:u32},StorageOnly,Repair,FarmPlant{at:[i32;3]},RegistryPlacement{at:[i32;3],state:BlockState,hand:Option<ItemStack>},Container{anchor:crate::storage::Anchor,after:Vec<Option<ItemStack>>},Meal(crate::metabolism::Energy)}
     /// Owned by the active physical job, not the dialogue receipt queue.
     /// This prevents the next phase from starting merely because a string was returned.
     pub struct PreparationReceipt(Receipt);
@@ -1036,6 +1036,45 @@ mod native {
             *self.pending.lock().unwrap_or_else(|e|e.into_inner())=Some(Receipt{player:p,body:e,uuid,level,tick,deadline:now.saturating_add(5000),after,resource,expected:Destination::FarmPlant{at},line:format!("Mira: Plantei e conferi uma cana em ({}, {}, {}).",at[0],at[1],at[2])});
             "Mira: Estou conferindo o plantio.".into()
         }
+        /// Place any matching normal block item at a reachable, supported cell.
+        /// No generated items, replacement, arbitrary block NBT or hidden target.
+        pub fn place_id(&self,host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,id:&str,at:[i32;3],now:u64)->String{
+            let Some(level)=e.level(host)else{return "Mundo indisponível.".into();};
+            if self.pending_for(e)||!crate::mining::authorized(host,p,e,level)||!crate::mining::local_rules(host,level)
+                ||!crate::body::registered(host,e)||!crate::slot_knowledge::valid(id){return "Corpo ou autorização indisponível.".into();}
+            let Some(state)=host.block_states().key(id).and_then(|k|host.block_states().default_state(k).ok())else{return "Esse ID não corresponde a um bloco registrado.".into();};
+            if !crate::building::valid_registry_placement(host,e,level,at,state){return "Posição fora do alcance, ocupada, sem apoio visível ou estado inadequado.".into();}
+            let (Some(key),Some(uuid),Some(tick))=(self.key(),e.uuid(host),level.game_time(host))else{return "Identidade ou inventário indisponível.".into();};
+            let Some(before)=read(&key,host,e)else{return "Mochila indisponível.".into();};
+            let place=hand(e);let Some(held)=handover::read_place(host,&place)else{return "Mão indisponível.".into();};
+            let use_hand=held.as_ref().is_some_and(|s|s.item().id(host)==Some(id)&&s.same_components(&ItemStack::of(s.item())));
+            let slots=AttachedItems::new(&key,Holder::Entity(e.id()),SLOTS,64,|_|true);
+            let (resource,after,changes,expected_hand)=if use_hand{
+                let Some(s)=held.as_ref()else{return "Mão indisponível.".into();};let resource=ItemResource::of(s);
+                let Some(left)=s.count().checked_sub(1)else{return "Pilha inválida.".into();};
+                let expected=if left==0{None}else{let Some(stack)=resource.to_stack(left)else{return "Pilha inválida.".into();};Some(stack)};
+                (resource,before.clone(),Vec::new(),expected)
+            }else{
+                let Some((r,after,changes))=before.values().filter(|(r,_)|item_is(host,r,id)&&Self::default_components(host,r))
+                    .find_map(|(r,_)|withdraw(&before,r,1).map(|(a,c)|(r.clone(),a,c)))else{return "Bloco ausente no inventário.".into();};
+                (r,after,changes,held.clone())
+            };
+            let result=host.transaction(|host,tx|->Result<(),()>{
+                if !crate::mining::authorized(host,p,e,level)||!crate::mining::local_rules(host,level)||!crate::body::registered(host,e)
+                    ||e.uuid(host)!=Some(uuid)||!crate::building::valid_registry_placement(host,e,level,at,state)
+                    ||read(&key,host,e).as_ref()!=Some(&before)
+                    ||!handover::read_place(host,&place).is_some_and(|s|handover::same(&held,&s)){return Err(());}
+                if use_hand{if place.extract(host,tx,&resource,1).map_err(|_|())?!=1{return Err(());}}
+                else{for &(i,n) in &changes{if slots.extract_at(host,tx,i,&resource,n).map_err(|_|())?!=n{return Err(());}}}
+                if !level.place_block(host,at,state,true).map_err(|_|())?{return Err(());}
+                if level.block_state(host,at)!=Some(state)||read(&key,host,e).as_ref()!=Some(&after)
+                    ||!handover::read_place(host,&place).is_some_and(|s|handover::same(&expected_hand,&s)){return Err(());}
+                Ok(())
+            });
+            if result.is_err(){return "Colocação ou consumo não confirmados; não repita sem observar.".into();}
+            *self.pending.lock().unwrap_or_else(|e|e.into_inner())=Some(Receipt{player:p,body:e,uuid,level,tick,deadline:now.saturating_add(5000),after,resource,expected:Destination::RegistryPlacement{at,state,hand:expected_hand},line:format!("Coloquei {id} em {at:?}; estoque confirmado.")});
+            "Colocação solicitada; aguardando confirmação.".into()
+        }
         pub fn plain_stock(&self,host:&mut dyn ServerHost,e:EntityRef,kind:Material)->Option<u32>{
             if self.pending_for(e)||!crate::body::registered(host,e){return None;}
             let key=self.key()?;let stored=read(&key,host,e)?;
@@ -1188,6 +1227,7 @@ mod native {
                     Destination::MainHand(n)=>exact_place(host,&main_hand(r.body),&r.resource,*n),
                     Destination::StorageOnly|Destination::Repair=>true,
                     Destination::FarmPlant{at}=>level.block(host,*at).and_then(|b|b.id(host))==Some("minecraft:sugar_cane"),
+                    Destination::RegistryPlacement{at,state,hand:expected}=>level.block_state(host,*at)==Some(*state)&&handover::read_place(host,&hand(r.body)).is_some_and(|s|handover::same(expected,&s)),
                     Destination::Meal(energy)=>self.energy(host,r.body)==Some(*energy),
                     Destination::Container{anchor,after}=>anchor.snapshot(host).is_some_and(|s|crate::storage::same(&s,after)),
                     Destination::PlayerSlot{slot,count}=>host.player(r.player.uuid())==Some(r.player)
