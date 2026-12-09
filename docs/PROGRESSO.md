@@ -312,3 +312,5 @@ Baú simples/barril: inspeção, transferência real com journal e recibo bilate
 - Quatro incompatibilidades E0308 identificadas por inspeção do código exato, mais uma chamada residual E0599. Rust 1.99.1 recuperado; tentativa offline de resolução do SDK interrompida por dependências ausentes (`image`, `bytemuck_derive`). Sem compilação integral, pacote ou teste ARM64. Main e branch de pacote anteriores preservadas. Ver evidence/voice-elevenlabs-test.md.
 
 R22: catálogo de engenharia técnica, seleção ambiental por evidência e posições de cana em margem; 39 métodos, 36 objetivos novos. Integração candidata, sem build/execução; ver docs/ENGINEERING.md.
+
+R23: layout paramétrico candidato de cana, casca de mob trap e piso de ferro; 9 testes puros aprovados em Rust 1.99.1. Sem build integrado.

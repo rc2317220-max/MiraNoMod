@@ -108,7 +108,13 @@ pub fn advise(host:&dyn Host,e:EntityRef,kind:Farm)->String {
             return "Mira: As plataformas candidatas ultrapassam a borda do mundo.".into();
         };
         let [x,y,z]=best.platform.min();let [xx,_,zz]=best.platform.max();
-        return format!("Mira: Observei {} aldeões e comparei plataformas. A candidata ({x}, {y}, {z}) até ({xx}, {y}, {zz}) cruza a região de geração de {} deles; {} pares de superfícies locais ainda podem competir. São apenas hipóteses geométricas: preciso confirmar espaço para golems, camas, sono, pânico ou socialização, transporte, coleta e autorização. Não construí nada.",villagers.len(),best.geometry.villagers_with_platform,best.geometry.competing_pairs);
+        let mut reply=format!("Mira: Observei {} aldeões e comparei plataformas. A candidata ({x}, {y}, {z}) até ({xx}, {y}, {zz}) cruza a região de geração de {} deles; {} pares de superfícies locais ainda podem competir. São apenas hipóteses geométricas: preciso confirmar espaço para golems, camas, sono, pânico ou socialização, transporte, coleta e autorização. Não construí nada.",villagers.len(),best.geometry.villagers_with_platform,best.geometry.competing_pairs);
+        if let Some(floor)=engineering::layout::platform(best.platform.min(),best.platform.max(),false){
+            if floor.blocks.iter().all(|p|p.at[1]>=min_y&&p.at[1]<max_y_exclusive&&Bounds::new(p.at,p.at).is_some_and(within)){
+                reply.push_str(&format!(" Orçamento geométrico inicial do piso abaixo do plano de spawn: {} blocos. Ainda não inclui transporte, aldeões, camas, proteção e coleta.",floor.blocks.len()));
+            }
+        }
+        return reply;
     }
     // These are native read-only gates, not permission to spawn anything.
     if level.difficulty(host)==Some("peaceful")
@@ -142,6 +148,16 @@ pub fn advise(host:&dyn Host,e:EntityRef,kind:Farm)->String {
         engineering::catalog::Terrain::Mountain=>"Avaliarei o desnível natural e possíveis superfícies concorrentes.",
         _=>"Amostra de bioma não prova isolamento.",
     }));
+    if let Some(shell)=engineering::layout::platform(best.spawn.min(),[best.spawn.max()[0],best.spawn.min()[1],best.spawn.max()[2]],true){
+        // Include the extra one-block perimeter in the border check. These
+        // coordinates are geometric only, not confirmed clear/authorized.
+        let inside=|p|Bounds::new(p,p).is_some_and(within)&&p[1]>=min_y&&p[1]<max_y_exclusive;
+        if shell.blocks.iter().all(|p|inside(p.at))&&shell.reserved.iter().copied().all(inside){
+            use engineering::layout::Part;
+            let bill=shell.bill();let count=|p|bill.get(&p).copied().unwrap_or(0);
+            line.push_str(&format!(" Casca candidata: {} blocos de piso, {} de teto, {} de parede e {} células internas reservadas. Faltam canais, abate, controle de luz, proteção anti-spawn, acesso, coleta e espaço confirmado; não é uma farm pronta.",count(Part::Floor),count(Part::Roof),count(Part::Wall),shell.reserved.len()));
+        }
+    }
     if kind==Farm::Gunpowder{line.push_str(" Para pólvora ainda preciso projetar seleção de creepers e coleta.");}
     line.push_str(" Não conheço todas as cavernas, a cota máxima do terreno, a distância de simulação, os demais jogadores nem as permissões. Preciso verificar esses dados e a geometria completa; não alterei o mundo.");
     line
@@ -211,8 +227,13 @@ fn advise_technical(host:&dyn Host,e:EntityRef,level:LevelRef,goal:engineering::
     // Limit proposals to loaded, visible air inside known world bounds.
     let bounds=level.world_border(host).filter(|b|b.iter().all(|v|v.is_finite()));
     let vertical=level.height(host).and_then(|(min,h)|min.checked_add(h).map(|max|(min,max)));
-    let sites=if goal==Goal::Cane&&dimension==Dimension::Overworld{
-        catalog::cane_sites(&soil,&water,|p|{
+    let mut known_air=std::collections::BTreeMap::new();
+    let mut clearance_budget=320usize;
+    let mut clear=|p:[i32;3]| {
+            if let Some(&v)=known_air.get(&p){return v;}
+            if clearance_budget==0{return false;}
+            clearance_budget-=1;
+            let result=(||{
             let Some(b)=bounds else{return false;};
             let Some((min,max))=vertical else{return false;};
             let [x,y,z]=p;
@@ -220,8 +241,16 @@ fn advise_technical(host:&dyn Host,e:EntityRef,level:LevelRef,goal:engineering::
                 &&f64::from(x)+1.<=b[2]&&f64::from(z)+1.<=b[3]
                 &&matches!(level.block(host,p).and_then(|k|k.id(host)),Some("minecraft:air"|"minecraft:cave_air"))
                 &&level.line_of_sight(host,eye,p.map(|v|f64::from(v)+0.5))==Some(true)
-        })
+            })();
+            known_air.insert(p,result);
+            result
+    };
+    let sites=if goal==Goal::Cane&&dimension==Dimension::Overworld{
+        catalog::cane_sites(&soil,&water,&mut clear)
     }else{Vec::new()};
+    let automatic=if goal==Goal::Cane{
+        engineering::layout::cane_automatic(&sites,&mut clear)
+    }else{engineering::layout::Draft::default()};
     let peaceful=level.difficulty(host)==Some("peaceful");
     let monsters_blocked=peaceful||level.spawn_flags(host).is_some_and(|f|!f.monsters)
         ||level.spawn_limits(host).is_some_and(|f|f.monster==0)
@@ -237,6 +266,18 @@ fn advise_technical(host:&dyn Host,e:EntityRef,level:LevelRef,goal:engineering::
     if !sites.is_empty(){
         let coords=sites.iter().take(6).map(|[x,y,z]|format!("({x}, {y}, {z})")).collect::<Vec<_>>().join(", ");
         out.push_str(&format!(" Para cana, gerei {} posições iniciais junto à água existente: {coords}. Verificarei altura final, sobrevivência do bloco e acesso antes de plantar.",sites.len()));
+        if automatic.modules>0{
+            use engineering::layout::Part;
+            let bill=automatic.bill();
+            let count=|p|bill.get(&p).copied().unwrap_or(0);
+            out.push_str(&format!(" Para automatizar parte da margem, projetei {} módulos sem sobreposição, com {} canas, {} pistões, {} observadores, {} blocos sólidos e {} pós de redstone. A coleta e a alimentação de materiais ainda não fazem parte desse orçamento.",automatic.modules,count(Part::Cane),count(Part::Piston),count(Part::Observer),count(Part::Solid),count(Part::Dust)));
+            if let Some(p)=automatic.blocks.iter().find(|p|p.part==Part::Piston){
+                if let Some([dx,_,dz])=p.facing{let [x,y,z]=p.at;out.push_str(&format!(" Primeiro pistão em ({x}, {y}, {z}) voltado para ({dx}, 0, {dz})."));}
+            }
+            out.push_str(" O circuito de colheita é hipótese: validar pulsos, suporte, quedas de itens e acesso antes de executar.");
+        }else{
+            out.push_str(" Não consegui confirmar espaço livre para um módulo automático; manteria colheita manual ou examinaria outra margem.");
+        }
     }
     out.push_str(" Não confirmei cavernas ocultas, estruturas completas, mob cap, jogadores reais, materiais, permissões ou rendimento. Não construí nada.");
     out
