@@ -1,5 +1,7 @@
 # MIRA — MiraNoMod
 
+> **Direção atual: Manus Lite remoto + Rust + ElevenLabs.** Veja [configuração e teste](docs/MANUS_SETUP.md). O cliente e as ações integradas estão em revisão experimental, ainda sem SMOD validado. A antiga especificação offline abaixo é histórica quando contradiz a direção atual.
+
 Companheira artificial autônoma para Minecraft, em Rust, destinada a Starling/Sunrise Preview 8.
 
 **Especificação vigente: [Plano Diretor V3.0](docs/PLANO_DIRETOR.md).** O código remoto é uma migração experimental da R01 para o contrato V3.0, ainda sem SMOD validado. Os recursos OBJ e texturas runtime R08 estão versionados; fontes artísticas editáveis, SDK e catálogos completos são externos.
@@ -8,7 +10,7 @@ Companheira artificial autônoma para Minecraft, em Rust, destinada a Starling/S
 [Estado atual](docs/ESTADO_ATUAL.md) · [Ferramentas e fontes](docs/FERRAMENTAS.md) · [AGENTS.md](AGENTS.md) · [CLAUDE.md](CLAUDE.md). Trabalhe diretamente no projeto existente. As seções R01–R18 abaixo são histórico, não estado atual.
 
 ## Produto-alvo
-- Inteligência simbólica própria offline, sem LLM nem API cognitiva. Voz opcional via ElevenLabs (rede e credencial apenas para fala).
+- Cognição Manus Lite remota opt-in, executor físico Rust e voz ElevenLabs. O legado simbólico permanece como compatibilidade de instalações não configuradas.
 - Conversa exclusivamente por chat com menção literal `@Mira`, resposta em texto e voz feminina PT-BR.
 - Nenhum comando do mod. Autonomia, memória persistente, sobrevivência, inventário, navegação, combate, farms e habilidades vanilla.
 - Único item novo: Token, para reativação/reconstrução. Primeiro despertar gratuito pelo chat: `@mira, apareca`. Sem comunicador ou totem de memória.
