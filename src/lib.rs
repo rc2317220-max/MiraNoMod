@@ -549,7 +549,7 @@ impl MiraMod {
             {
                 let mut g=self.goal.lock().unwrap_or_else(|e|e.into_inner());
                 if let Some(run)=g.as_mut().filter(|run|run.body==j.body&&run.player==p&&run.mining){
-                    if j.completed(){run.mining=false;}
+                    if j.completed(){run.mining=false;run.breaks=run.breaks.saturating_add(j.confirmed_blocks());}
                     else{g.take();drop(g);if host.player(p.uuid())==Some(p){reply(host,p,&format!("Mira: Meta interrompida. {line}"));}return;}
                 }
             }
@@ -599,8 +599,11 @@ impl MiraMod {
         run.steps+=1;
         match step{
             cognition::Action::Gather(kind,count)=>{
+                let remaining=128u32.saturating_sub(run.breaks);
+                if remaining==0{finish(host,"Mira: Atingi meu orçamento de extração para esta meta.");return;}
+                let count=count.min(remaining);
                 let Some(job)=mining::Job::start_goal(host,p,e,kind,count,now)else{finish(host,"Mira: Não consegui autorizar a extração necessária.");return;};
-                let mut m=self.mining.lock().unwrap_or_else(|e|e.into_inner());if m.is_some(){return;}*m=Some(job);run.mining=true;
+                let mut m=self.mining.lock().unwrap_or_else(|e|e.into_inner());if m.is_some(){return;}*m=Some(job);drop(m);run.mining=true;
                 finish(host,&format!("Mira: Para avançar na meta, preciso obter {count} {}.",kind.label()));
             }
             cognition::Action::Craft(product,count)=>{
@@ -642,7 +645,7 @@ impl MiraMod {
                     if plan.is_empty(){return format!("Mira: Já tenho a quantidade solicitada de {} na mochila.",goal.label());}
                     let mut g=self.goal.lock().unwrap_or_else(|e|e.into_inner());
                     if g.is_some(){return "Mira: Já tenho uma meta ativa.".into();}
-                    *g=Some(cognition::Run{goal,body:e,player:p,level,deadline:self.clock_ms().saturating_add(240_000),steps:0,mining:false,receipt:None});
+                    *g=Some(cognition::Run{goal,body:e,player:p,level,deadline:self.clock_ms().saturating_add(240_000),steps:0,breaks:0,mining:false,receipt:None});
                     format!("Mira: Minha meta é obter {} {}. Tracei {} etapas iniciais; vou revisar o plano conforme meus resultados.",goal.count,goal.label(),plan.len())
                 }
             },
@@ -831,7 +834,7 @@ impl MiraMod {
         if let (Some(p),Some(line))=(player,alert){self.private_reply(host,p,e,&format!("Mira: {line}"),voice::Tone::Alert);}
         // Active mining has its own per-tick executor; do not overwrite its path.
         if safe&&(self.goal_active(e)||self.mining_active(e)||self.building_active(e)||self.pack.pending_for(e)){
-            if settling||self.pack.pending_for(e){let _=mob.stop(host);}
+            if settling||self.pack.pending_for(e)||(self.goal_active(e)&&!self.mining_active(e)){let _=mob.stop(host);}
             if let Some(r)=self.runtime.lock().unwrap_or_else(|e|e.into_inner()).get_mut(&e){r.travel.clear();r.routine.interrupt();}
             return;
         }

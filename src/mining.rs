@@ -18,6 +18,7 @@ mod native{
         alternatives:Alternatives,preparation:Option<PreparationReceipt>,tool_bound:bool,paused:bool,
         protected:BTreeSet<work::Cell>,supply:bool,usable:u32,
         scan_base:Option<f64>,scan_turns:u8,scan_after:u64,
+        experience:Option<crate::knowledge::Experience>,target_started:u64,
     }
     pub fn authorized(host:&dyn ServerHost,p:PlayerRef,e:EntityRef,level:LevelRef)->bool{
         if host.player(p.uuid())!=Some(p)||!crate::body::integrated_owner(host,p)
@@ -84,7 +85,7 @@ mod native{
         e.eye_position(host).and_then(|eye|ray(host,e,level,eye,t.at)).is_some_and(|d|d<=3.)
             &&e.on_ground(host)==Some(true)&&e.is_in_water(host)==Some(false)
     }
-    fn select(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,level:LevelRef,kind:MineKind,alternatives:&Alternatives,protected:&BTreeSet<work::Cell>,supply:bool)->Option<Target>{
+    fn select(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,level:LevelRef,kind:MineKind,alternatives:&Alternatives,protected:&BTreeSet<work::Cell>,supply:bool,experience:Option<&crate::knowledge::Experience>)->Option<Target>{
         let eye=e.eye_position(host)?;let [_,pitch]=e.rotation(host)?;let yaw=e.head_yaw(host)?;
         let mut candidates=Vec::new();
         let mut rays=crate::materials::rays(eye,f64::from(yaw),f64::from(pitch))?;
@@ -97,9 +98,12 @@ mod native{
             if hit.miss||hit.inside||hit.world_border||alternatives.contains(hit.block)||protected.contains(&hit.block)||candidates.iter().any(|(_,t):&(f64,Target)|t.at==hit.block){continue;}
             let Some(state)=level.block_state(host,hit.block)else{continue;};
             let t=Target{at:hit.block,state,kind};
-            if !valid(host,p,e,level,t)||(supply&&!state.block().id(host).is_some_and(|id|kind.supply_source(id))){continue;}
+            if !valid(host,p,e,level,t)||(supply&&!protected.is_empty()&&!state.block().id(host).is_some_and(|id|kind.supply_source(id))){continue;}
             let Some(d)=ray(host,e,level,eye,t.at).filter(|d|*d<=8.)else{continue;};
-            if host.block_states().destroy_speed(t.state).is_some_and(|h|h.is_finite()&&h>0.){candidates.push((d,t));}
+            if host.block_states().destroy_speed(t.state).is_some_and(|h|h.is_finite()&&h>0.){
+                let cost=state.block().id(host).and_then(|id|experience.map(|m|m.penalty(kind,id))).unwrap_or(2.);
+                candidates.push((d+cost*0.5,t));
+            }
         }
         candidates.sort_by(|a,b|a.0.total_cmp(&b.0));candidates.first().map(|(_,t)|*t)
     }
@@ -135,10 +139,12 @@ mod native{
             let level=e.level(host)?;
             if !(1..=16).contains(&goal)||!authorized(host,p,e,level)||!local_rules(host,level)||!crate::body::registered(host,e){return None;}
             let alternatives=Alternatives::default();
-            let target=select(host,p,e,level,kind,&alternatives,&protected,supply);
+            let experience=host.world_dir().and_then(|world|level.dimension().id(host).map(|dim|(world,dim.to_owned())))
+                .and_then(|(world,dim)|crate::knowledge::Experience::open(&world,p.uuid(),dim).ok());
+            let target=select(host,p,e,level,kind,&alternatives,&protected,supply,experience.as_ref());
             Some(Self{body:e,player:p,level,uuid:e.uuid(host)?,kind,goal,done:0,loot:0,deadline:now.saturating_add(90_000),
                 target,dig:Dig::default(),tool:None,receipt:None,nav:navigation::Navigator::default(),crack:None,last_stage:-1,
-                alternatives,preparation:None,tool_bound:false,paused:false,protected,supply,usable:0,scan_base:None,scan_turns:0,scan_after:now})
+                alternatives,preparation:None,tool_bound:false,paused:false,protected,supply,usable:0,scan_base:None,scan_turns:0,scan_after:now,experience,target_started:now})
         }
         pub fn completed(&self)->bool{!self.issued()&&if self.supply{self.usable>=self.goal}else{self.done>=self.goal}}
         pub fn confirmed_blocks(&self)->u32{self.done}
@@ -154,6 +160,7 @@ mod native{
         }
         fn finish(&mut self,host:&mut dyn ServerHost,why:&str)->Option<String>{
             self.clear(host);
+            if let Some(memory)=self.experience.as_mut(){if memory.save().is_err(){eprintln!("[mira cognition] experience save refused");}}
             Some(if self.supply{format!("Mira: {why} Obtive {}/{} unidades úteis, de {} blocos confirmados.",self.usable,self.goal,self.done)}
             else{format!("Mira: {why} Minerei {}/{} blocos confirmados e recolhi {} unidades.",self.done,self.goal,self.loot)})
         }
@@ -176,6 +183,9 @@ mod native{
                     None if !self.expired(now)=>return None,
                     Some(true)=>{
                         let usable=receipt.usable();
+                        if let (Some(memory),Some(target))=(self.experience.as_mut(),self.target){
+                            if let Some(source)=target.state.block().id(host){memory.observe(self.kind,source,usable,now.saturating_sub(self.target_started));}
+                        }
                         self.done+=1;self.loot=self.loot.saturating_add(receipt.count());self.usable=self.usable.saturating_add(usable);
                         self.receipt=None;self.target=None;self.tool=None;self.tool_bound=false;self.dig=Dig::default();self.nav=navigation::Navigator::default();
                         if self.supply&&usable==0{return self.finish(host,"O bloco não produziu o material comum necessário; parei a aquisição.");}
@@ -199,7 +209,7 @@ mod native{
             if self.target.is_none(){
                 if now<self.scan_after{return None;}
                 let _=mob.stop(host);
-                self.target=select(host,self.player,self.body,self.level,self.kind,&self.alternatives,&self.protected,self.supply);
+                self.target=select(host,self.player,self.body,self.level,self.kind,&self.alternatives,&self.protected,self.supply,self.experience.as_ref());
                 if self.target.is_none(){
                     if self.scan_turns>=4{return self.finish(host,"Não encontrei outro bloco adequado nas direções examinadas.");}
                     let Some(yaw)=self.body.head_yaw(host).map(f64::from).filter(|v|v.is_finite())else{return self.finish(host,"Não consegui confirmar a direção do olhar.");};
@@ -212,12 +222,12 @@ mod native{
                     self.scan_after=now.saturating_add(500);
                     return None;
                 }
-                self.scan_base=None;self.scan_turns=0;self.scan_after=now;
+                self.scan_base=None;self.scan_turns=0;self.scan_after=now;self.target_started=now;
             }
             let Some(t)=self.target else{return self.finish(host,"Alvo indisponível.");};
             let Some(eye)=self.body.eye_position(host)else{return self.finish(host,"Não consigo confirmar minha visão.");};
             if self.protected.contains(&t.at)||!valid(host,self.player,self.body,self.level,t)
-                ||(self.supply&&!t.state.block().id(host).is_some_and(|id|self.kind.supply_source(id)))
+                ||(self.supply&&!self.protected.is_empty()&&!t.state.block().id(host).is_some_and(|id|self.kind.supply_source(id)))
                 ||ray(host,self.body,self.level,eye,t.at).is_none_or(|d|d>8.){
                 return self.replace_target(host,mob,t,"Esgotei as alternativas de alvos visíveis.");
             }

@@ -76,7 +76,7 @@ pub fn plan(goal:Goal,stock:&Stock,station:bool)->Result<Vec<Action>,Error>{
 #[cfg(not(mira_legacy_sdk_check))]
 pub struct Run{
     pub goal:Goal,pub body:mod_api::EntityRef,pub player:mod_api::PlayerRef,pub level:mod_api::LevelRef,
-    pub deadline:u64,pub steps:u32,pub mining:bool,pub receipt:Option<crate::pack::PreparationReceipt>,
+    pub deadline:u64,pub steps:u32,pub breaks:u32,pub mining:bool,pub receipt:Option<crate::pack::PreparationReceipt>,
 }
 #[cfg(test)]mod tests{
     use super::*;
