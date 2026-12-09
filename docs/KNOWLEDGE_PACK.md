@@ -20,3 +20,13 @@ Próximo gate: API Preview 8 para catálogo ativo, alternativas/tags, geração 
 
 ## Guias estratégicos fornecidos
 Ver [STRATEGIC_KNOWLEDGE.md](STRATEGIC_KNOWLEDGE.md) para o grafo de referências e divergências; não confundir com catálogo de receitas ativas.
+
+## Importação do Minecraft-data 3.119.0 fornecido pelo proprietário
+
+    python tools/import_prismarine.py minecraft-data-3.119.0.zip --version 26.1 --out knowledge-local
+
+O ZIP real contém Java até 26.1. A conversão para 26.1 produziu 1.684 projeções de receitas sem rejeições, referentes a 887 produtos, e 14 categorias declarativas (mais version). A tentativa de escolher 26.3 é recusada explicitamente. blockLoot/entityLoot são herdados de 1.20; não presumir precisão atual. IDs numéricos são resolvidos no catálogo de origem; IDs de receitas gerados têm namespace prismarine:reference e NÃO existem necessariamente na engine. Saídas locais reference-only, sem carregamento automático; manifest registra versão e caminhos. README upstream declara MIT com ressalva sobre dados provenientes de terceiros; preservar dados apenas localmente até verificar redistribuição. Evidência em evidence/prismarine-3.119.0.json.
+
+## Índices MineDojo fornecidos
+- reddit.json: SHA256 f7406a602a38dd06e20d3b08fcce0c36857697474dae47c01161a116a59f0f19; 345.876 registros id/type, sem corpo de publicação (227.452 imagens, 54.590 vídeos, 50.684 textos, 13.150 links).
+- youtube_full.json: SHA256 e0b84b491daee6d91ca4ae6de6ad4f7146d32b1fd54b4575509061b488a1a216; 736.940 registros id/title/link/view_count/like_count/duration/fps, sem transcrição ou vídeo. Títulos não são evidência de procedimentos ou regras; nenhum conteúdo desses índices foi importado para o grafo cognitivo.

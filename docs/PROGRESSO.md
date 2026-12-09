@@ -316,3 +316,6 @@ Baú simples/barril: inspeção, transferência real com journal e recibo bilate
 
 ## Conhecimento estratégico — fontes fornecidas (2026-12-09)
 - 19 arquivos MHTML, 14 artigos únicos por URL. 17 regras de referência originais em knowledge/strategy.tsv, indexadas por resultado; expansão de dependências simbólicas com alternativas e lacunas em strategy.rs. Divergências explicitadas em STRATEGIC_KNOWLEDGE.md. Sem corpus bruto, sem autorização de execução. Seis testes escritos; não executados. Integração com chat/engine pendente.
+
+## KNOW-01 — importação Prismarine fornecida (2026-12-09)
+- Importador específico para dataPaths.json e receitas numéricas do Minecraft-data. Conversão real Python da versão Java 26.1: 1.684 projeções, 1.506 itens, 1.168 blocos, 157 entidades; pedido 26.3 recusado. Proveniência por categoria preservada, incluindo loot legado de 1.20. Índices Reddit/YouTube analisados integralmente, sem textos ou transcrições. Não distribuídos dados brutos nem adicionada autoridade de execução. Rust e integração Sunrise não verificados.

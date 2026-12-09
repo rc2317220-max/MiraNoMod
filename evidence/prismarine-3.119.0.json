@@ -1,0 +1,34 @@
+{
+  "archive_sha256": "b26b76c45c04f9a263e607d6e1661a97603cd1c67453359f65f9a9c49b23e38a",
+  "authority": "reference_only",
+  "declared_java_version": "26.1",
+  "recipe_projections": 1684,
+  "skipped_recipes": 0,
+  "synthetic_recipe_ids": true,
+  "counts": {
+    "items": 1506,
+    "blocks": 1168,
+    "biomes": 65,
+    "entities": 157,
+    "foods": 44,
+    "attributes": 35,
+    "effects": 40,
+    "enchantments": 43,
+    "materials": 25,
+    "recipes": 887,
+    "blockLoot": 925,
+    "entityLoot": 81,
+    "blockCollisionShapes": 2,
+    "language": 7886,
+    "version": 4
+  },
+  "older_fields": {
+    "blockLoot": "pc/1.20",
+    "entityLoot": "pc/1.20"
+  },
+  "validation": {
+    "conversion_real_archive": "passed",
+    "reject_26_3": "passed",
+    "rust_runtime": "not run"
+  }
+}

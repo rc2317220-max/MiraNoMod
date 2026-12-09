@@ -72,3 +72,5 @@ Aprendizado LEARN-01,"Estimativa empírica de estratégia por contexto e geraç�
 Conhecimento KNOW-01,"Ingestão local e planejamento por IDs arbitrários",Candidato isolado não testado,"Dados reais e integração Preview 8 pendentes"
 
 Conhecimento estratégico,"Grafo de alternativas de farms e comércio a partir de referências",Candidato isolado não testado,"17 regras; sem execução, quantidades ou integração Host"
+
+Conhecimento Prismarine,"Importação de catálogo Java 26.1 e 1684 variantes de receita",Conversão Python real aprovada,"26.3 recusado; referência local; Rust e SDK pendentes"

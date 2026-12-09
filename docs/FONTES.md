@@ -24,3 +24,6 @@ Pesquisa externa e limites de reaproveitamento documentados em [COGNITION.md](CO
 
 ## Catálogo de referência local
 [KNOWLEDGE_PACK.md](KNOWLEDGE_PACK.md) registra fontes por versão, limitações e licenças. Não redistribuídos dados externos.
+
+## Arquivos externos fornecidos em 2026-12-09
+Minecraft-data 3.119.0 (SHA256 em evidence/prismarine-3.119.0.json); índices Reddit e YouTube (metadados e hashes em KNOWLEDGE_PACK.md). Importador local, sem redistribuição do corpus nem execução de dados.
