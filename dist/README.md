@@ -1,7 +1,7 @@
-# Mira Manus — Alpha.23
+# Mira Manus — Alpha.24
 
-`Mira-Manus-Preview8-alpha23.smod` is the unified source package for Starling/Sunrise Preview 8 (26.3). Install it in the launcher, build the game with the mod enabled, then open that built instance. Config opens from Options > Mods > Mira or the independent Mira | Config button on Options. The package is not an ARM64 binary or evidence of a successful native compilation. No credentials are included.
+Install only Mira-Manus-Preview8-alpha24.smod; rebuild the instance in Starling Preview 8 / Minecraft 26.3. This is a source SMOD, not a validated native binary.
 
-The old Alpha.20 file is historical and should not be installed alongside Alpha.23.
+Alpha.24 removes the silent offline dialogue fallback; all addressed chat enters the remote queue, apart from first body awakening. Config uses the actual server config directory. Save both API settings with "Salvar tudo e voltar"; Testar API Manus is read-only and the result appears when pressed again. Set steps to 0 for no configured chain ceiling. In game, [Manus] API confirmou means the provider accepted the actual message. System errors are explicit, not fabricated Mira replies. Only the authorized owner is allowed; dedicated server requires server-owner.txt and server-side config. Voice waits for complete PCM, with a longer network timeout. Generic inventory, panoramas and registry block placement are implemented. Native action coverage remains incomplete.
 
-Alpha.23 fixes E0689 in the coordinate parser by explicitly specifying i32 for the array and parser. Source package only; native compilation remains to be verified.
+No ARM64 compilation or live API test performed in this session; package integrity is verified separately. No credentials bundled.
