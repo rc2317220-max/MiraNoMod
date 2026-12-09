@@ -105,6 +105,8 @@ mod native{
         pub fn issued(&self)->bool{self.receipt.is_some()||self.preparation.is_some()||self.gather_job.as_ref().is_some_and(mining::Job::issued)}
         pub fn clear(&mut self,host:&mut dyn ServerHost){if let Some(j)=&mut self.gather_job{j.clear(host);}}
         pub fn expired(&self,now:u64)->bool{now>=self.deadline}
+        /// Every blueprint block placed and confirmed; used only for learning from outcomes.
+        pub fn completed(&self)->bool{!self.blueprint.blocks.is_empty()&&self.built.len()==self.blueprint.blocks.len()}
         fn finish(&self,why:&str)->Option<String>{Some(format!("Mira: {why} {} de {} blocos do projeto foram colocados e confirmados; {} blocos extraídos em lotes confirmados.",self.built.len(),self.blueprint.blocks.len(),self.harvested))}
         fn scan(&mut self,host:&dyn Host,tick:u64)->Result<bool,String>{
             if self.cursor==0{self.snapshot=Snapshot{scope:self.uuid,now:tick,safe:true,executor:true,..Snapshot::default()};}

@@ -13,7 +13,7 @@ pub enum Refusal {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Intent {
-    Summon, Attention, Greeting, Follow, Stay, Autonomous, Status, ReceiveTool, ReturnTool, Transfer(crate::materials::Transfer), Pack(crate::materials::PackRequest), DynamicCraft(crate::craft_request::Request), Storage(crate::storage_contract::Request), Survey(crate::materials::Search), Recall(crate::materials::Search), Landmark(crate::landmarks::Request), Work(crate::work::Request), Build(crate::construction::Design), FarmPlan(crate::engineering::Farm), MarkBuild, ExecuteBuild, ExecuteBuildWithGather, Language(crate::language::Request), Refuse(Refusal), Suggest(&'static str), Clarify,
+    Summon, Attention, Greeting, Follow, Stay, Autonomous, Status, ReceiveTool, ReturnTool, Transfer(crate::materials::Transfer), Pack(crate::materials::PackRequest), DynamicCraft(crate::craft_request::Request), Storage(crate::storage_contract::Request), Survey(crate::materials::Search), Recall(crate::materials::Search), Landmark(crate::landmarks::Request), Work(crate::work::Request), Build(crate::construction::Design), FarmPlan(crate::engineering::Farm), MarkBuild, ExecuteBuild, ExecuteBuildWithGather, Language(crate::language::Request), Refuse(Refusal), Experience, Suggest(&'static str), Clarify,
 }
 
 fn identifier(c: char) -> bool {
@@ -77,6 +77,8 @@ pub fn parse(raw: &str) -> Option<Intent> {
         "faça o que quiser" | "pode fazer o que quiser" => Intent::Autonomous,
         "como você está" | "como voce esta" | "quanto de vida você tem" |
         "qual é sua vida" | "qual seu estado" => Intent::Status,
+        "o que você aprendeu" | "o que voce aprendeu" | "mostre sua experiência" | "mostre sua experiencia" |
+        "qual é sua experiência" | "qual sua experiência" | "o que você já aprendeu" => Intent::Experience,
         "pegue minha ferramenta" | "pega minha ferramenta" |
         "pegue a ferramenta da minha mão" | "receba a ferramenta da minha mão" => Intent::ReceiveTool,
         "devolva minha ferramenta" | "devolve minha ferramenta" => Intent::ReturnTool,
@@ -203,6 +205,7 @@ mod tests {
         }
     }
     #[test] fn informal_chat_is_understood_conservatively() {
+        assert_eq!(parse("@Mira, o que você aprendeu?"), Some(Intent::Experience));
         assert_eq!(parse("@Mira vem cmg"), Some(Intent::Follow));
         assert_eq!(parse("@Mira, fik aki pfv"), Some(Intent::Stay));
         assert_eq!(parse("@Mira n me segue"), Some(Intent::Stay));

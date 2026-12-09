@@ -89,6 +89,20 @@ struct MiraMod {
     building:Mutex<Option<building::Job>>,
     build_mark:Mutex<Option<building::Mark>>,
     pack:pack::Inventory,
+    learning:Mutex<Learning>,
+}
+/// Verified task outcomes, persisted per world and owner. Only finished jobs teach;
+/// cancellations and lost bodies are not evidence.
+#[derive(Default)]
+struct Learning{journal:Option<(u128,bool,experience::Experience)>,started:[Option<(experience::Key,u64)>;3]}
+const LEARN_MINE:usize=0;const LEARN_BUILD:usize=1;const LEARN_COLLECT:usize=2;
+fn learned_tasks()->[(experience::Key,&'static str);4]{
+    use experience::{Key,family};
+    [(Key::task(family::MINE,"wood"),"Minerar troncos"),(Key::task(family::MINE,"stone"),"Minerar pedra"),
+     (Key::task(family::BUILD,"blueprint"),"Construir projetos"),(Key::task(family::COLLECT,"offered_stack"),"Recolher pilhas oferecidas")]
+}
+fn mine_key(kind:work::MineKind)->experience::Key{
+    experience::Key::task(experience::family::MINE,match kind{work::MineKind::Wood=>"wood",work::MineKind::Stone=>"stone"})
 }
 struct PendingDialogue{
     player:PlayerRef,
@@ -102,7 +116,7 @@ struct PendingDialogue{
 impl Default for MiraMod{
     fn default()->Self{
         Self{runtime:Mutex::new(HashMap::new()),dialogue_rate:Mutex::new(HashMap::new()),
-            dialogue_pending:Mutex::new(pending::Queue::new(32)),clock:Instant::now(),context:Mutex::new(language::Store::new()),work:Mutex::new(None),mining:Mutex::new(None),building:Mutex::new(None),build_mark:Mutex::new(None),pack:pack::Inventory::default(),
+            dialogue_pending:Mutex::new(pending::Queue::new(32)),clock:Instant::now(),context:Mutex::new(language::Store::new()),work:Mutex::new(None),mining:Mutex::new(None),building:Mutex::new(None),build_mark:Mutex::new(None),pack:pack::Inventory::default(),learning:Mutex::new(Learning::default()),
             #[cfg(feature="voice-elevenlabs")]
             voice_client:voice_client::ClientVoice::default(),
             #[cfg(feature="voice-elevenlabs")]
@@ -289,6 +303,7 @@ fn handle_dialogue(agent:&MiraMod,host:&mut dyn ServerHost,p:PlayerRef,intent:di
                 },
             };
         },
+        D::Experience=>return agent.experience_report(host,p.uuid()),
         D::Suggest(phrase)=>return format!("Mira: Acho que você quis dizer \u{201c}@Mira, {phrase}\u{201d}. Como isso muda o mundo, preciso que você escreva exatamente assim para eu agir."),
         D::Clarify=>return "Mira: Ainda não consigo interpretar esse pedido com segurança. Pode reformular?".into(),
         D::Status=>{
@@ -491,9 +506,12 @@ impl MiraMod {
         let Some(job)=building::Job::start(host,p,e,mark,now,gather)else{return "Mira: Não consegui iniciar a construção neste mundo.".into();};
         let mut g=self.building.lock().unwrap_or_else(|e|e.into_inner());
         if g.is_some(){return "Mira: Já existe uma construção ativa.".into();}
-        *g=Some(job);
-        if gather{"Mira: Vou verificar a obra e o estoque, depois tentar obter apenas o déficit de materiais visíveis fora das células e apoios do projeto. Limite: 128 quebras nesta obra, em lotes de até 16. Não há garantia de encontrar todos os recursos.".into()}
-        else{"Mira: Vou verificar o volume marcado, os materiais e as faces de apoio. Se faltarem tábuas, tentarei fabricá-las com os troncos comuns que já possuo. Não farei extração adicional sem autorização.".into()}
+        *g=Some(job);drop(g);
+        let key=learned_tasks()[2].0;self.learn_start(LEARN_BUILD,key);
+        let hint=self.experience_hint(host,p.uuid(),key);
+        let base:String=if gather{"Mira: Vou verificar a obra e o estoque, depois tentar obter apenas o déficit de materiais visíveis fora das células e apoios do projeto. Limite: 128 quebras nesta obra, em lotes de até 16. Não há garantia de encontrar todos os recursos.".into()}
+        else{"Mira: Vou verificar o volume marcado, os materiais e as faces de apoio. Se faltarem tábuas, tentarei fabricá-las com os troncos comuns que já possuo. Não farei extração adicional sem autorização.".into()};
+        base+&hint
     }
     fn building_active(&self,e:EntityRef)->bool{self.building.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e)}
     fn mining_active(&self,e:EntityRef)->bool{self.mining.lock().unwrap_or_else(|e|e.into_inner()).as_ref().is_some_and(|j|j.body==e)}
@@ -516,6 +534,46 @@ impl MiraMod {
         if cancelled{if let Some(m)=host.mob(e){let _=m.stop(host);}}
         cancelled
     }
+    fn with_journal<R>(&self,host:&dyn ServerHost,owner:u128,f:impl FnOnce(&mut experience::Experience,&mut bool)->R)->R{
+        let mut l=self.learning.lock().unwrap_or_else(|e|e.into_inner());
+        if !l.journal.as_ref().is_some_and(|(o,_,_)|*o==owner){
+            // A corrupt or foreign journal is kept on disk untouched; learning stays in memory.
+            let loaded=host.world_dir().map(|w|experience::Experience::load(&w,owner));
+            l.journal=Some(match loaded{Some(Ok(e))=>(owner,true,e),_=>(owner,false,experience::Experience::default())});
+        }
+        let (_,persist,e)=l.journal.as_mut().expect("journal initialised");
+        f(e,persist)
+    }
+    fn learn_start(&self,slot:usize,key:experience::Key){
+        self.learning.lock().unwrap_or_else(|e|e.into_inner()).started[slot]=Some((key,self.clock_ms()));
+    }
+    fn learn_end(&self,host:&dyn ServerHost,slot:usize,owner:u128,success:bool){
+        let Some((key,start))=self.learning.lock().unwrap_or_else(|e|e.into_inner()).started[slot].take()else{return;};
+        let ticks=u32::try_from(self.clock_ms().saturating_sub(start)/50).unwrap_or(u32::MAX);
+        let outcome=if success{experience::Outcome::ConfirmedSuccess}else{experience::Outcome::ConfirmedFailure};
+        let world=host.world_dir();
+        self.with_journal(host,owner,|e,persist|{
+            e.observe(key,outcome,ticks);
+            if *persist&&let Some(w)=world&&e.save(&w,owner).is_err(){*persist=false;}
+        });
+    }
+    fn experience_hint(&self,host:&dyn ServerHost,owner:u128,key:experience::Key)->String{
+        let label=learned_tasks().iter().find(|(k,_)|*k==key).map_or("Tarefa",|(_,l)|*l);
+        self.with_journal(host,owner,|e,_|{
+            let s=e.estimate(key);
+            if s.samples()<2{return String::new();}
+            let mut line=format!(" Pela minha experiência — {}",e.describe(key,label).unwrap_or_default());
+            if s.successes()*3<s.samples(){line.push_str(" Costumo falhar nisso aqui; fique por perto.");}
+            line
+        })
+    }
+    fn experience_report(&self,host:&dyn ServerHost,owner:u128)->String{
+        self.with_journal(host,owner,|e,persist|{
+            let lines:Vec<String>=learned_tasks().iter().filter_map(|(k,l)|e.describe(*k,l)).collect();
+            if lines.is_empty(){return "Mira: Ainda não terminei tarefas verificadas neste mundo, então não tenho experiência para relatar.".into();}
+            format!("Mira: O que aprendi com resultados confirmados: {}{}",lines.join(" "),if *persist{""}else{" (Não consegui salvar esta memória no disco; ela vale só nesta sessão.)"})
+        })
+    }
     fn advance_build(&self,host:&mut dyn ServerHost,level:LevelRef){
         let mut j={
             let mut g=self.building.lock().unwrap_or_else(|e|e.into_inner());
@@ -530,6 +588,7 @@ impl MiraMod {
         let safe=self.ready_for_work(host,j.body);
         if let Some(line)=j.tick(host,&self.pack,mob,self.clock_ms(),safe){
             if safe{let _=mob.stop(host);}
+            self.learn_end(host,LEARN_BUILD,p.uuid(),j.completed());
             if host.player(p.uuid())==Some(p){reply(host,p,&line);}
         }else{
             let mut g=self.building.lock().unwrap_or_else(|e|e.into_inner());
@@ -550,6 +609,7 @@ impl MiraMod {
         let safe=self.ready_for_work(host,j.body);
         if let Some(line)=j.tick(host,&self.pack,mob,now,safe){
             if safe{let _=mob.stop(host);}
+            self.learn_end(host,LEARN_MINE,p.uuid(),j.completed());
             if host.player(p.uuid())==Some(p){reply(host,p,&line);}
         }else{
             let mut g=self.mining.lock().unwrap_or_else(|e|e.into_inner());
@@ -575,7 +635,9 @@ impl MiraMod {
                 };
                 let mut g=self.mining.lock().unwrap_or_else(|e|e.into_inner());
                 if g.is_some(){return "Mira: Já tenho uma mineração ativa.".into();}
-                *g=Some(j);format!("Mira: Vou tentar minerar {count} {} visíveis. Vou verificar e preparar minhas ferramentas se necessário e guardar os drops reais. Esta habilidade é experimental.",kind.label())
+                *g=Some(j);drop(g);
+                self.learn_start(LEARN_MINE,mine_key(kind));
+                format!("Mira: Vou tentar minerar {count} {} visíveis. Vou verificar e preparar minhas ferramentas se necessário e guardar os drops reais. Esta habilidade é experimental.{}",kind.label(),self.experience_hint(host,p.uuid(),mine_key(kind)))
             },
             work::Request::Collect(kind)=>{
                 if self.mining_active(e)||self.building_active(e){return "Mira: Já tenho uma tarefa física ativa.".into();}
@@ -585,7 +647,9 @@ impl MiraMod {
                 let Some(j)=pickup::Pickup::start(host,p,e,kind,self.clock_ms())else{return "Mira: Não encontrei uma pilha oferecida, visível e disponível, ou minha mão secundária está cheia ou contém itens incompatíveis. Esta coleta só está disponível ao anfitrião.".into();};
                 let mut w=self.work.lock().unwrap_or_else(|e|e.into_inner());
                 if w.is_some(){return "Mira: Já tenho uma tarefa ativa.".into();}
-                *w=Some(j);"Mira: Vou tentar recolher a pilha que observei.".into()
+                *w=Some(j);drop(w);
+                let key=learned_tasks()[3].0;self.learn_start(LEARN_COLLECT,key);
+                format!("Mira: Vou tentar recolher a pilha que observei.{}",self.experience_hint(host,p.uuid(),key))
             }
         }
     }
@@ -597,6 +661,7 @@ impl MiraMod {
         let terminal=j.tick(host,mob,self.clock_ms(),safe);
         if let Some(line)=terminal{
             if safe{let _=mob.stop(host);}
+            self.learn_end(host,LEARN_COLLECT,j.player.uuid(),j.job.state==work::State::Complete);
             if host.player(j.player.uuid())==Some(j.player){reply(host,j.player,&line);}
         }else{
             let mut w=self.work.lock().unwrap_or_else(|e|e.into_inner());
