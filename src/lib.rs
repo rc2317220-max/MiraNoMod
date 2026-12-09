@@ -486,12 +486,28 @@ impl MiraMod {
                 if !e.eye_position(host).is_some_and(|pos|dist(pos,point)<=12.){return "Alvo fora do alcance.".into();}
                 let Some(mob)=host.mob(e)else{return "Corpo indisponível.".into();};
                 if !set_mode(host,e,Mode::Stay){return "Não confirmei o modo de movimento.".into();}
-                return if mob.look_at(host,point).is_ok(){"Solicitação de olhar aceita; a próxima observação mostrará o resultado.".into()}else{"O corpo recusou a rotação.".into()};
+                let _=mob.look_at(host,point);return "Rotação solicitada; a próxima observação mostrará o resultado.".into();
             },
             "store"=>Some(D::Pack(materials::PackRequest::Store)),
             "stow"=>Some(D::Pack(materials::PackRequest::StowTool)),
             "equip"=>materials::CraftProduct::ALL.into_iter().find(|k|k.output_id()==d.item.as_str()&&k.station()).map(|k|D::Pack(materials::PackRequest::Equip(k))),
             "survey"=>match d.item.as_str(){"minecraft:oak_log"=>Some(D::Survey(materials::Search::Wood)),"minecraft:cobblestone"=>Some(D::Survey(materials::Search::Stone)),_=>None},
+            "break_block"=>{
+                if self.has_work(e)||!self.ready_for_work(host,e){return "Quebra indisponível: tarefa ativa ou perigo.".into();}
+                let Some(at)=manus_motion::target(&d.item)else{return "Coordenadas inválidas.".into();};
+                let Some(job)=mining::Job::start_at(host,p,e,at,self.clock_ms())else{return "Alvo exato não confirmado: precisa ser visível, suportado e autorizado.".into();};
+                *self.mining.lock().unwrap_or_else(|e|e.into_inner())=Some(job);
+                return format!("Quebra iniciada em {at:?}; aguarde confirmação.");
+            },
+            "place_block"=>{
+                if self.has_work(e)||!self.ready_for_work(host,e){return "Colocação indisponível: tarefa ativa ou perigo.".into();}
+                let Some((id,coords))=d.item.split_once('@')else{return "Use id_do_bloco@x,y,z.".into();};
+                let material=match id{"minecraft:oak_planks"=>construction::Material::Oak,"minecraft:cobblestone"=>construction::Material::Cobble,_=>return "Material de colocação ainda não suportado pelo executor.".into()};
+                let Some(at)=manus_motion::target(coords)else{return "Coordenadas inválidas.".into();};
+                let Some(job)=building::Job::start_at(host,p,e,at,material,self.clock_ms())else{return "Não confirmei uma célula vazia e acessível para colocar o bloco.".into();};
+                *self.building.lock().unwrap_or_else(|e|e.into_inner())=Some(job);
+                return format!("Colocação iniciada em {at:?}; aguarde confirmação.");
+            },
             "mine" if (1..=16).contains(&d.count)=>knowledge::by_name(&d.item).map(|k|D::Work(work::Request::Mine(k,d.count))),
             "acquire" if (1..=64).contains(&d.count)=>{
                 if let Some(item)=cognition::known_id(&d.item){Some(D::Work(work::Request::Acquire(cognition::Goal{item,count:d.count})))}
