@@ -6,8 +6,7 @@ pub(crate) fn project(host:&mut dyn ServerHost,place:&ItemPlace)->Option<ItemSta
     place.with_stack(host,|s|s.project()).flatten()
 }
 pub(crate) fn eligible(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef)->bool{
-    if p.is_creative(host)!=Some(false)||p.has_infinite_materials(host)!=Some(false)
-        ||p.is_spectator(host)!=Some(false){return false;}
+    if p.is_spectator(host)!=Some(false){return false;}
     if !super::is_mira(host,e)||super::owner(host,e)!=Some(p.uuid())||!super::body::registered(host,e){return false;}
     let Some(level)=e.level(host) else{return false;};
     if p.entity().level(host)!=Some(level)||!level.in_place(host){return false;}
