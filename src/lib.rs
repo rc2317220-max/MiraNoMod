@@ -570,7 +570,11 @@ impl MiraMod {
                 continue;
             }
             let cfg=match manus::Config::load(host.config_dir()){Ok(c)=>c,Err(msg)=>{reply(host,p,&format!("Sistema Manus: {msg}"));continue;}};
-            let Some(e)=body::registered_nearby(host,p,64.)else{reply(host,p,body::dialogue_diagnostic(host,p));continue;};
+            let Some(e)=body::registered_nearby(host,p,64.)else{
+                let diagnostic=body::dialogue_diagnostic(host,p);
+                reply(host,p,diagnostic);
+                continue;
+            };
             if !self.admit_body(host,e){reply(host,p,"Sistema Mira: vínculo do corpo indisponível.");continue;}
             let Some(uuid)=e.uuid(host)else{reply(host,p,"Sistema Mira: identidade do corpo indisponível.");continue;};
             let context=self.cloud_context(host,p,e);

@@ -1,7 +1,9 @@
-# Mira Manus — Alpha.24
+# Mira Manus — Alpha.25
 
-Install only Mira-Manus-Preview8-alpha24.smod; rebuild the instance in Starling Preview 8 / Minecraft 26.3. This is a source SMOD, not a validated native binary.
+Install only Mira-Manus-Preview8-alpha25.smod; rebuild the instance in Starling Preview 8 / Minecraft 26.3. This is a source SMOD, not a validated native binary.
 
-Alpha.24 removes the silent offline dialogue fallback; all addressed chat enters the remote queue, apart from first body awakening. Config uses the actual server config directory. Save both API settings with "Salvar tudo e voltar"; Testar API Manus is read-only and the result appears when pressed again. Set steps to 0 for no configured chain ceiling. In game, [Manus] API confirmou means the provider accepted the actual message. System errors are explicit, not fabricated Mira replies. Only the authorized owner is allowed; dedicated server requires server-owner.txt and server-side config. Voice waits for complete PCM, with a longer network timeout. Generic inventory, panoramas and registry block placement are implemented. Native action coverage remains incomplete.
+Alpha.25 removes the silent offline dialogue fallback; all addressed chat enters the remote queue, apart from first body awakening. Config uses the actual server config directory. Save both API settings with "Salvar tudo e voltar"; Testar API Manus is read-only and the result appears when pressed again. Set steps to 0 for no configured chain ceiling. In game, [Manus] API confirmou means the provider accepted the actual message. System errors are explicit, not fabricated Mira replies. Only the authorized owner is allowed; dedicated server requires server-owner.txt and server-side config. Voice waits for complete PCM, with a longer network timeout. Generic inventory, panoramas and registry block placement are implemented. Native action coverage remains incomplete.
 
 No ARM64 compilation or live API test performed in this session; package integrity is verified separately. No credentials bundled.
+
+Alpha.25 fixes E0499 in cloud_dispatch by computing the diagnostic before borrowing the server host for reply. No runtime or compiler validation performed in this environment.
