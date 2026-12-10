@@ -12,9 +12,9 @@ pub fn snapshot(host:&mut dyn ServerHost,e:EntityRef)->Value{
     // One sensory panorama per remote request, never per game tick.
     // Include the ground and all directions, not merely the old forward cone.
     let yaw=f64::from(e.head_yaw(host).unwrap_or(0.));
-    for turn in [0.,45.,90.,135.,180.,225.,270.,315.]{
+    for turn in [0.,22.5,45.,67.5,90.,112.5,135.,157.5,180.,202.5,225.,247.5,270.,292.5,315.,337.5]{
         let y=(yaw+turn).to_radians();
-        for pitch in [-60_f64,-30.,0.,30.,60.,82.]{
+        for pitch in [-60_f64,-30.,-15.,0.,15.,30.,60.,82.]{
             let p=pitch.to_radians();
             let end=[eye[0]-12.*y.sin()*p.cos(),eye[1]-12.*p.sin(),eye[2]+12.*y.cos()*p.cos()];
             match level.clip(host,eye,end,ClipBlock::Outline,ClipFluid::Any,CollisionContext::Entity(e)){
@@ -35,11 +35,12 @@ pub fn snapshot(host:&mut dyn ServerHost,e:EntityRef)->Value{
         for dx in -2_i32..=2{for dz in -2_i32..=2{
             let (Some(x),Some(z))=(origin[0].checked_add(dx),origin[2].checked_add(dz))else{continue;};
             let Some(y)=origin[1].checked_sub(1)else{continue;};
-            let at=[x,y,z];if !seen.insert(at){continue;}
+            let at=[x,y,z];if seen.contains(&at){continue;}
             if level.entity_ticking(host,at)!=Some(true){continue;}
             let center=at.map(|n|f64::from(n)+0.5);
             if let Ok(ClipOutcome::Hit(hit))=level.clip(host,eye,center,ClipBlock::Outline,ClipFluid::Any,CollisionContext::Entity(e)){
                 if hit.block==at&&!hit.miss&&!hit.world_border{
+                    seen.insert(at);
                     if let Some(id)=level.block(host,at).and_then(|b|b.id(host)){blocks.push(json!([id,at]));}
                 }
             }
@@ -66,7 +67,46 @@ pub fn snapshot(host:&mut dyn ServerHost,e:EntityRef)->Value{
             }
         }
     }
+    blocks.sort_by(|a,b|{
+        let dist=|v:&Value|->f64{
+            let point=[v[1][0].as_f64().unwrap_or(eye[0])+0.5,v[1][1].as_f64().unwrap_or(eye[1])+0.5,v[1][2].as_f64().unwrap_or(eye[2])+0.5];
+            crate::dist(eye,point)
+        };
+        dist(a).total_cmp(&dist(b))
+    });
+    entities.sort_by(|a,b|{
+        let dist=|v:&Value|->f64{crate::dist(pos,[v["pos"][0].as_f64().unwrap_or(pos[0]),v["pos"][1].as_f64().unwrap_or(pos[1]),v["pos"][2].as_f64().unwrap_or(pos[2])])};
+        dist(a).total_cmp(&dist(b))
+    });
     let main=crate::handover::read_place(host,&ItemPlace::Equipment{entity:e.id(),slot:EquipmentSlot::MainHand}).flatten().and_then(|s|s.item().id(host).map(|id|json!({"id":id,"count":s.count()})));
     let off=crate::handover::read_place(host,&ItemPlace::Equipment{entity:e.id(),slot:EquipmentSlot::OffHand}).flatten().and_then(|s|s.item().id(host).map(|id|json!({"id":id,"count":s.count()})));
     json!({"available":true,"dimension":level.dimension().id(host),"game_time":level.game_time(host),"eye":eye,"visible_blocks_id_xyz":blocks,"walkable":walkable,"unresolved_rays":unknown,"visible_entities":entities,"main_hand":main,"off_hand":off})
+}
+
+// Generic survey is based on the same panorama supplied to Manus, not the
+// legacy front-facing wood/stone parser. Exact identifiers remain exact.
+fn matches_query(query:&str,id:&str)->bool{
+    match query{
+        ""=>true,
+        "wood"|"log"=>id.ends_with("_log")||id.ends_with("_stem")||id.ends_with("_wood")||id.ends_with("_hyphae"),
+        "stone"|"minecraft:cobblestone"=>matches!(id,"minecraft:stone"|"minecraft:cobblestone"|"minecraft:deepslate"|"minecraft:cobbled_deepslate"),
+        _=>id==query
+    }
+}
+pub fn survey(host:&mut dyn ServerHost,e:EntityRef,query:&str)->String{
+    let scene=snapshot(host,e);
+    let Some(blocks)=scene["visible_blocks_id_xyz"].as_array()else{return "Observação indisponível.".into();};
+    let hits:Vec<_>=blocks.iter().filter(|v|v[0].as_str().is_some_and(|id|matches_query(query,id))).take(12).cloned().collect();
+    if hits.is_empty(){return format!("Nenhum bloco {query} confirmado no panorama de 12 blocos; não prova ausência no terreno.");}
+    format!("Blocos visíveis para {query}, mais próximos primeiro (ID e XYZ, acesso ainda não confirmado): {}",json!(hits))
+}
+#[cfg(test)]mod tests{
+    use super::*;
+    #[test]fn generic_queries(){
+        assert!(matches_query("minecraft:dirt","minecraft:dirt"));
+        assert!(!matches_query("minecraft:dirt","minecraft:grass_block"));
+        assert!(matches_query("wood","minecraft:birch_log"));
+        assert!(!matches_query("minecraft:oak_log","minecraft:birch_log"));
+        assert!(matches_query("minecraft:cobblestone","minecraft:stone"));
+    }
 }

@@ -19,9 +19,9 @@ impl Motion{
     pub fn tick(&mut self,host:&mut dyn ServerHost,mob:MobRef,now:u64,safe:bool)->Option<String>{
         let valid=host.player(self.player.uuid())==Some(self.player)&&self.player.entity().level(host)==Some(self.level)&&self.body.level(host)==Some(self.level)
             &&self.body.uuid(host)==Some(self.body_uuid)&&crate::body::registered_identity(host,self.body).is_some_and(|id|id.owner==self.player.uuid());
-        if !valid||now>=self.deadline{return Some("Movimento interrompido: prazo ou identidade.".into());}
+        if !valid||now>=self.deadline{let _=mob.stop(host);return Some("Movimento interrompido: prazo ou identidade.".into());}
         if !safe{self.travel.clear();return Some("Movimento interrompido por perigo; reavalie a rota.".into());}
-        let pos=self.body.position(host)?;
+        let Some(pos)=self.body.position(host)else{let _=mob.stop(host);return Some("Movimento interrompido: posição do corpo indisponível.".into());};
         if crate::perception::cell(pos)==Some(self.goal){let _=mob.stop(host);return Some(format!("Chegada confirmada em {:?}.",self.goal));}
         if !crate::perception::roam(host,self.level,self.body,mob,self.goal,&mut self.travel,now){let _=mob.stop(host);return Some("Movimento não confirmado: caminho ou destino inacessível.".into());}
         let _=mob.look_at(host,crate::perception::point(self.goal));None

@@ -10,12 +10,12 @@ type Scope=(LevelRef,EntityRef);
 pub struct ClientVoice{state:Arc<Mutex<State>>}
 struct Playing{handle:AudioStreamRef,scope:Scope,tone:Tone,feed:Arc<StreamFeed>,started:Instant}
 struct Pending{job:voice::Job<Scope>,feed:Arc<StreamFeed>,submitted:u64}
-struct State{clock:Instant,level:Option<LevelRef>,queue:Queue<Scope>,worker:Option<Worker<Scope>>,pending:Option<Pending>,playing:Option<Playing>,backend_failed:bool}
+struct State{clock:Instant,level:Option<LevelRef>,queue:Queue<Scope>,worker:Option<Worker<Scope>>,pending:Option<Pending>,playing:Option<Playing>,backend_failed:bool,retry_after:u64}
 impl State{
     fn now(&self)->u64{self.clock.elapsed().as_millis().min(u128::from(u64::MAX)) as u64}
-    fn reset(&mut self,level:Option<LevelRef>){if let Some(w)=&self.worker{w.cancel();}self.level=level;self.queue.reset();if let Some(p)=self.pending.take(){p.feed.abort();}if let Some(p)=self.playing.take(){p.feed.abort();}self.backend_failed=false;}
+    fn reset(&mut self,level:Option<LevelRef>){if let Some(w)=&self.worker{w.cancel();}self.level=level;self.queue.reset();if let Some(p)=self.pending.take(){p.feed.abort();}if let Some(p)=self.playing.take(){p.feed.abort();}self.backend_failed=false;self.retry_after=0;}
 }
-impl Default for ClientVoice{fn default()->Self{Self{state:Arc::new(Mutex::new(State{clock:Instant::now(),level:None,queue:Queue::new(),worker:None,pending:None,playing:None,backend_failed:false}))}}}
+impl Default for ClientVoice{fn default()->Self{Self{state:Arc::new(Mutex::new(State{clock:Instant::now(),level:None,queue:Queue::new(),worker:None,pending:None,playing:None,backend_failed:false,retry_after:0}))}}}
 struct Source(voice::StreamClip);
 impl AudioStream for Source{fn read(&mut self,pcm:&mut[i16])->usize{self.0.read(pcm)}}
 fn level(host:&dyn ClientHost)->Option<LevelRef>{host.local_player()?.entity().level(host)}
@@ -76,19 +76,25 @@ impl ClientVoice{
             },Err(reason)=>{p.feed.abort();eprintln!("[mira voice] mixer refused: {reason}");}}
             return;
         }
-        if state.worker.as_ref().is_some_and(Worker::failed){state.worker=None;state.backend_failed=true;eprintln!("[mira voice] worker disconnected");}
+        if state.worker.as_ref().is_some_and(Worker::failed){
+            state.worker=None;
+            if let Some(p)=state.pending.take(){p.feed.abort();}
+            state.backend_failed=true;state.retry_after=now.saturating_add(5_000);
+            eprintln!("[mira voice] worker disconnected; recover after cooldown");
+        }
+        if state.backend_failed&&now>=state.retry_after{state.backend_failed=false;}
         if state.pending.is_some()||state.backend_failed{return;}
         if state.worker.as_ref().is_some_and(|w|!w.idle()){return;}
         let Some(job)=state.queue.take(now)else{return;};
         if !scope_valid(host,job.scope){return;}
         if state.worker.is_none(){
             let backend=crate::voice_elevenlabs::ElevenLabs::new(host.config_dir().join("mira/voice/elevenlabs.json"));
-            match Worker::new(backend){Ok(w)=>state.worker=Some(w),Err(_)=>{state.backend_failed=true;eprintln!("[mira voice] worker creation failed");return;}}
+            match Worker::new(backend){Ok(w)=>state.worker=Some(w),Err(_)=>{state.backend_failed=true;state.retry_after=now.saturating_add(5_000);eprintln!("[mira voice] worker creation failed");return;}}
         }
         let feed=Arc::new(StreamFeed::new());
         if state.worker.as_mut().is_some_and(|w|w.submit_progressive(job.clone(),feed.clone())){
             state.pending=Some(Pending{job,feed,submitted:now});
-        }else{state.backend_failed=true;}
+        }else{state.backend_failed=true;state.retry_after=now.saturating_add(5_000);}
     }
 }
 pub fn send(host:&mut dyn ServerHost,p:PlayerRef,e:EntityRef,serial:u64,line:&str,tone:Tone){

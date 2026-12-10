@@ -462,7 +462,7 @@ impl MiraMod {
             "follow"=>Some(D::Follow),"stay"=>Some(D::Stay),"autonomous"=>Some(D::Autonomous),
             "status"=>Some(D::Status),"inventory"=>Some(D::Pack(materials::PackRequest::Status)),"experience"=>Some(D::Experience),
             "cancel"=>Some(D::Work(work::Request::Cancel)),
-            "observe"=>return format!("Observação real: {}",self.cloud_context(host,p,e)),
+            "observe"=>return "Observação atualizada; o próximo contexto inclui o panorama completo.".into(),
             "move_to"=>{
                 if self.has_work(e)||!self.ready_for_work(host,e){return "Movimento indisponível: tarefa ativa ou perigo.".into();}
                 let Some(target)=manus_motion::target(&d.item)else{return "Coordenadas inválidas.".into();};
@@ -486,7 +486,7 @@ impl MiraMod {
             },
             "stow"=>Some(D::Pack(materials::PackRequest::StowTool)),
             "equip"=>materials::CraftProduct::ALL.into_iter().find(|k|k.output_id()==d.item.as_str()&&k.station()).map(|k|D::Pack(materials::PackRequest::Equip(k))),
-            "survey"=>match d.item.as_str(){"minecraft:oak_log"=>Some(D::Survey(materials::Search::Wood)),"minecraft:cobblestone"=>Some(D::Survey(materials::Search::Stone)),_=>None},
+            "survey"=>return manus_perception::survey(host,e,&d.item),
             "break_block"=>{
                 if self.has_work(e)||!self.ready_for_work(host,e){return "Quebra indisponível: tarefa ativa ou perigo.".into();}
                 let Some(at)=manus_motion::target(&d.item)else{return "Coordenadas inválidas.".into();};
@@ -557,15 +557,26 @@ impl MiraMod {
         self.manus.lock().unwrap_or_else(|e|e.into_inner()).record(line);
     }
     fn cloud_dispatch(&self,host:&mut dyn ServerHost,level:LevelRef){
-        let (expired,inputs)={let mut q=self.cloud_input.lock().unwrap_or_else(|e|e.into_inner());let now=self.clock_ms();(q.drain_expired(now),q.take_matching(now,1,|d|d.1==level))};
+        let busy=self.manus.lock().unwrap_or_else(|e|e.into_inner()).busy();
+        let (expired,inputs)={let mut q=self.cloud_input.lock().unwrap_or_else(|e|e.into_inner());let now=self.clock_ms();(q.drain_expired(now),q.take_matching(now,1,|d|d.1==level&&(!busy||manus::emergency_stop(&d.2))))};
         for (p,_,_) in expired{if host.player(p.uuid())==Some(p){reply(host,p,"Sistema Manus: pedido expirou antes de chegar à API.");}}
         for (p,_,message) in inputs{
             if host.player(p.uuid())!=Some(p)||p.entity().level(host)!=Some(level){continue;}
             if !body::private_world_owner(host,p){reply(host,p,"Sistema Manus: proprietário do mundo não autorizado.");continue;}
+            // Explicit emergency stop is administrative, not local cognition.
+            if manus::emergency_stop(&message){
+                self.manus.lock().unwrap_or_else(|e|e.into_inner()).cancel();
+                if let Some(e)=body::registered_nearby(host,p,64.){
+                    self.cancel_work(host,e);
+                    let _=set_mode(host,e,Mode::Stay);
+                }
+                reply(host,p,"Sistema Mira: sequência cancelada; decisões pendentes serão descartadas. Operações já emitidas podem precisar de reconciliação.");
+                continue;
+            }
             // Only awakening a missing body is a native administrative operation.
             if dialogue::parse(&message)==Some(dialogue::Intent::Summon)&&body::registered_nearby(host,p,64.).is_none(){
                 let line=body::first_wake(host,p);
-                reply(host,p,&format!("Sistema Mira: {line}"));
+                reply(host,p,line);
                 if let Some(e)=body::registered_nearby(host,p,64.){self.admit_body(host,e);}
                 continue;
             }
@@ -585,6 +596,15 @@ impl MiraMod {
         }
     }
     fn cloud_poll(&self,host:&mut dyn ServerHost,level:LevelRef){
+        // A disconnected or dimension-changed player cannot leave the global
+        // worker slot occupied forever. Drain the old result without executing.
+        let pending=self.manus.lock().unwrap_or_else(|e|e.into_inner()).pending_scope();
+        if let Some((p,l,_))=pending{
+            if host.player(p.uuid())!=Some(p)||p.entity().level(host)!=Some(l){
+                let mut brain=self.manus.lock().unwrap_or_else(|e|e.into_inner());
+                brain.cancel();let _=brain.poll(|_|true);
+            }
+        }
         let delivery=self.manus.lock().unwrap_or_else(|e|e.into_inner()).take_delivery(|scope|scope.1==level);
         if let Some((p,_,_))=delivery{
             if host.player(p.uuid())==Some(p){reply(host,p,"[Manus] API confirmou: mensagem entregue à sua conversa.");}
@@ -619,7 +639,7 @@ impl MiraMod {
         }
         let Some(e)=body::registered_nearby(host,p,64.)else{self.manus.lock().unwrap_or_else(|e|e.into_inner()).cancel();return;};
         if e.uuid(host)!=Some(uuid){self.manus.lock().unwrap_or_else(|e|e.into_inner()).cancel();return;}
-        if self.has_work(e){return;}
+        if self.has_work(e)||self.cloud_input.lock().unwrap_or_else(|e|e.into_inner()).contains(&p.uuid(),self.clock_ms()){return;}
         let cfg=match manus::Config::load(host.config_dir()){Ok(c)=>c,Err(msg)=>{self.manus.lock().unwrap_or_else(|e|e.into_inner()).cancel();reply(host,p,&format!("Sistema Manus: {msg}"));return;}};
         let context=self.cloud_context(host,p,e);
         if let Err(msg)=self.manus.lock().unwrap_or_else(|e|e.into_inner()).continue_goal(scope,cfg,context){reply(host,p,&format!("Mira: {msg}"));}
@@ -1369,7 +1389,14 @@ impl Hooks for MiraMod {
             return Flow::Continue;
         }
         let Some(level)=p.entity().level(host)else{event.replies.push(Text::literal("Sistema Mira: mundo indisponível."));return Flow::Continue;};
-        if !self.cloud_input.lock().unwrap_or_else(|e|e.into_inner()).insert(p.uuid(),(p,level,event.raw_text.to_owned()),self.clock_ms(),15_000){
+        let busy=self.manus.lock().unwrap_or_else(|e|e.into_inner()).busy();
+        let accepted={
+            let mut queue=self.cloud_input.lock().unwrap_or_else(|e|e.into_inner());
+            if manus::emergency_stop(event.raw_text){queue.remove_key(&p.uuid());}
+            queue.insert(p.uuid(),(p,level,event.raw_text.to_owned()),self.clock_ms(),260_000)
+        };
+        if accepted&&busy&&!manus::emergency_stop(event.raw_text){event.replies.push(Text::literal("Sistema Manus: pedido na fila enquanto a resposta anterior termina."));}
+        if !accepted{
             event.replies.push(Text::literal("Sistema Manus: já existe um pedido na fila."));
         }
         Flow::Continue

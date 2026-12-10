@@ -154,6 +154,9 @@ impl ElevenLabs{
     fn render(&mut self,s:&Speech,cancel:&AtomicBool,feed:Option<&voice::StreamFeed>)->Result<Pcm,&'static str>{
         if cancel.load(Ordering::Relaxed){return Err("voice cancelled");}
         let path=&self.path;
+        // Missing/disabled configuration is not a permanent failure. Re-read on
+        // a later utterance, without retrying any paid synthesis request.
+        if self.session.as_ref().is_some_and(Result::is_err){self.session=None;}
         match self.session.get_or_insert_with(||Session::load(path)){
             Ok(session)=>{
                 let current=read_config(path)?;

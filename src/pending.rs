@@ -27,6 +27,8 @@ impl<K:Eq,V> Queue<K,V>{
         }
         self.entries=remaining;out
     }
+    pub fn contains(&self,key:&K,now:u64)->bool{self.entries.iter().any(|(k,_,until)|k==key&&now<*until)}
+    pub fn remove_key(&mut self,key:&K){self.entries.retain(|(k,_,_)|k!=key);}
     pub fn clear(&mut self){self.entries.clear();}
 }
 #[cfg(test)]
